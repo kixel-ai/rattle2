@@ -19,6 +19,56 @@ fn stops::reference(_0: non_null) -> usize {
     term t0 = u32
     return 0:usize
 }
+type stops::Err { variant() }
+type core::option::Option<t0> { variant() variant(t0) }
+type core::slice::MutSlice<t0> { variant(non_null, usize) }
+fn stops::result_ref(_0: t2) -> usize {
+    term t0 = non_null
+    term t1 = stops::Err
+    term t2 = core::result::Result<t0, t1>
+    return 0:usize
+}
+fn "stops::extern-write_flags"(_0: t1) -> unit {
+    term t0 = bool
+    term t1 = core::slice::MutSlice<t0>
+    return 0:unit
+}
+fn "stops::extern-read_flag"<t0>() -> non_null {
+    let _0: non_null
+    return _0
+}
+fn "stops::extern-read_optional"() -> t1 {
+    term t0 = non_null
+    term t1 = core::option::Option<t0>
+    let _0: t1
+    return _0
+}
+fn "stops::extern-read_result"() -> t2 {
+    term t0 = non_null
+    term t1 = stops::Err
+    term t2 = core::result::Result<t0, t1>
+    let _0: t2
+    return _0
+}
+fn stops::from_c(_0: t1) -> usize {
+    term t0 = bool
+    term t1 = core::slice::MutSlice<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = stops::Err
+    term t5 = core::result::Result<t2, t4>
+    term t6 = u32
+    let _1: unit
+    let _2: non_null
+    let _3: t3
+    let _4: t5
+    _1 = call "stops::extern-write_flags"(_0)
+    _2 = call "stops::extern-read_flag"<t0>()
+    _2 = call "stops::extern-read_flag"<t6>()
+    _3 = call "stops::extern-read_optional"()
+    _4 = call "stops::extern-read_result"()
+    return 0:usize
+}
 type stops::Bool { variant(bool) }
 fn stops::invalid_bool(_0: t0) -> usize {
     term t0 = stops::Bool

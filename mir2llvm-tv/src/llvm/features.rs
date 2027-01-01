@@ -30,8 +30,16 @@ impl Target {
             enabled.extend(implied.iter().copied().map(String::from));
         }
         // LLVM's AArch64 generic processor has NEON. An unknown one gets nothing.
-        if arm && matches!(cpu, None | Some("generic")) {
-            enabled.insert("neon".into());
+        if arm {
+            match cpu {
+                None | Some("generic") => {
+                    enabled.insert("neon".into());
+                }
+                Some("apple-m1") | Some("neoverse-n1") => {
+                    enabled.extend(["neon", "aes", "sha2"].into_iter().map(String::from));
+                }
+                _ => {}
+            }
         }
         for flag in flags.into_iter().flat_map(|list| list.split(',')) {
             let name = flag

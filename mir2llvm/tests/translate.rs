@@ -523,13 +523,18 @@ fn an_opaque_type_is_only_an_address() {
     }
     let within = |outer: &str| format!("t::Owned term t2 = t::Token term t3 = {outer}");
     let result = within("core::result::Result<t0, t2>").replace("t::Owned", "non_null");
-    let made = to_c(
+    let [opaque, handle] = translated_c(
         &result,
         "\"Result<&Object, Token>\" \"t::Object\" \"t::Token\"",
         OPAQUE,
         OPAQUE_SHAPES,
-    );
-    made.expect("null is the error");
+    )
+    .expect("null is the error");
+    for (opaque, handle) in opaque.iter().zip(handle) {
+        assert!(opaque.contains("icmp eq ptr"), "{opaque}");
+        assert!(!opaque.contains("ptrtoint ptr"), "{opaque}");
+        assert!(handle.contains("ptrtoint ptr"), "{handle}");
+    }
     for (ty, written, message) in [
         (
             "t::Object",
@@ -1098,6 +1103,17 @@ fn c_entry_values_are_checked() {
 fn jni_entry_values_are_checked() {
     let bool_text = crosses_jni("bool", "", "\"bool\"", "u32", "").expect("a JNI bool");
     assert!(bool_text.contains("icmp ugt i64"), "{bool_text}");
+    let result_text = crosses_jni_with_binding(
+        "t2",
+        "term t0 = non_null term t1 = t::Err term t2 = core::result::Result<t0, t1>",
+        "\"Result<&u32, Err>\"",
+        "u32",
+        "type core::result::Result<t0, t1> { variant(t0) variant(t1) } type t::Err { variant() }",
+        "public_type t::Err {\nfield \"set\" \"()\" private\n}\n",
+        Binding::default(),
+    )
+    .expect("a JNI Result reference");
+    assert!(result_text.contains("ptrtoint ptr"), "{result_text}");
 
     let slice_text = crosses_jni(
         "t1",
@@ -1487,20 +1503,60 @@ fn a_slice_of_references_to_what_one_side_knows() {
     );
 }
 
+#[test]
+fn result_reference_parameters_are_checked() {
+    let text = crosses(
+        "non_null term t1 = t::Err term t2 = core::result::Result<t0, t1>",
+        "\"Result<&u32, Err>\"",
+        "type core::result::Result<t0, t1> { variant(t0) variant(t1) } type t::Err { variant() }",
+        "public_type t::Err {\nfield \"set\" \"()\" private\n}\n",
+        Binding::default(),
+    )
+    .expect("a Result reference parameter");
+    let body = from_c(&text);
+    assert!(body.contains("ptrtoint ptr"), "{body}");
+    assert!(body.contains("and i64"), "{body}");
+}
+
 /// C gives a slice that may be missing as a struct, whose address is null then. It gets none of ours that way.
 #[test]
 fn an_import_may_give_a_slice() {
-    let ty = "term t0 = non_null term t1 = bool term t2 = core::slice::RefSlice<t1> term t3 = core::option::Option<t2>";
+    let ty = "term t0 = non_null term t1 = bool term t2 = core::slice::RefSlice<t1> term t3 = core::option::Option<t2> term t4 = t::Err term t5 = non_null term t6 = core::result::Result<t5, t4>";
     let mir = format!(
         "fn \"t::extern-g\"(_0: non_null) -> t3 {{ {ty} let _1: t3 _1 = call \"t::extern-g\"(_0) return _1 }}
-        fn t::f(_0: non_null) -> u32 {{ {ty} let _1: t3 _1 = call \"t::extern-g\"(_0) return 0:u32 }}
+        fn \"t::extern-r\"(_0: non_null) -> t6 {{ {ty} let _1: t6 _1 = call \"t::extern-r\"(_0) return _1 }}
+        fn t::f(_0: non_null) -> u32 {{ {ty}
+            let _1: t3
+            let _2: t6
+            _1 = call \"t::extern-g\"(_0)
+            _2 = call \"t::extern-r\"(_0)
+            return 0:u32 }}
         fn t::h(_0: non_null) -> t3 {{ {ty} let _1: t3 _1 = call t::h(_0) return _1 }}
         type core::slice::RefSlice<t0> {{ variant(non_null, usize) }}
-        type core::option::Option<t0> {{ variant() variant(t0) }}"
+        type core::option::Option<t0> {{ variant() variant(t0) }}
+        type core::result::Result<t0, t1> {{ variant(t0) variant(t1) }}
+        type t::Err {{ variant() }}"
     );
-    let shape = "public_fn t::g {\nparameter it \"&'static u8\"\nresult \"Option<&'static [bool]>\"\n}\n\
-        public_fn t::h {\nparameter it \"&'static u8\"\nresult \"Option<&'static [bool]>\"\n}\n\
-        public_fn t::f {\nparameter it \"&'static u8\"\nresult \"u32\"\n}\n";
+    let shape = r#"public_fn t::g {
+parameter it "&'static u8"
+result "Option<&'static [bool]>"
+}
+public_fn t::h {
+parameter it "&'static u8"
+result "Option<&'static [bool]>"
+}
+public_fn t::r {
+parameter it "&'static u8"
+result "Result<&'static u32, Err>"
+}
+public_fn t::f {
+parameter it "&'static u8"
+result "u32"
+}
+public_type t::Err {
+field "set" "()" private
+}
+"#;
     let mut interface = rattle_fixtures::interface("t", shape).expect("an interface");
     let make = |interface: &Interface, binding: Binding| {
         let binding = kit::checked(&binding, &parse(&mir)?, interface)?;
@@ -1511,7 +1567,6 @@ fn an_import_may_give_a_slice() {
         };
         kit::translate(&mir, &request, NativeOptions::new(NativeTarget::LinuxX64))
     };
-    let names = || BTreeMap::from([("t::g".to_string(), "g".to_string())]);
     let exported = Binding {
         exports: BTreeMap::from([("t::h".to_string(), "h".to_string())]),
         ..Binding::default()
@@ -1523,18 +1578,28 @@ fn an_import_may_give_a_slice() {
     );
     let signature = interface.functions.remove("t::g").expect("it");
     interface.imports.insert("t::g".into(), signature);
+    let signature = interface.functions.remove("t::r").expect("it");
+    interface.imports.insert("t::r".into(), signature);
     let imported = Binding {
         exports: BTreeMap::from([("t::f".to_string(), "f".to_string())]),
-        imports: names(),
+        imports: BTreeMap::from([
+            ("t::g".to_string(), "g".to_string()),
+            ("t::r".to_string(), "r".to_string()),
+        ]),
         ..Binding::default()
     };
     let text = make(&interface, imported).expect("C's struct");
     assert!(text.contains("declare { ptr, i64 } @g(ptr"), "{text}");
     assert!(text.contains("icmp eq ptr"), "{text}");
     assert!(text.contains("icmp ugt i8"), "{text}");
+    assert!(text.contains("declare ptr @r(ptr"), "{text}");
+    assert!(text.contains("ptrtoint ptr"), "{text}");
     let windows_binding = Binding {
         exports: BTreeMap::from([("t::f".to_string(), "f".to_string())]),
-        imports: names(),
+        imports: BTreeMap::from([
+            ("t::g".to_string(), "g".to_string()),
+            ("t::r".to_string(), "r".to_string()),
+        ]),
         ..Binding::default()
     };
     let program = parse(&mir).expect("MIR");
@@ -1555,6 +1620,39 @@ fn an_import_may_give_a_slice() {
     let before_return = after.split_once("ret ").expect("the wrapper returns").0;
     assert!(before_return.contains("icmp eq ptr"), "{after}");
     assert!(before_return.contains("icmp ugt i8"), "{after}");
+}
+
+/// Mutable C-import slices are rescanned after the call, since C may write invalid element bytes.
+#[test]
+fn an_import_may_write_a_mut_slice() {
+    let types = "term t0 = bool term t1 = core::slice::MutSlice<t0> term t2 = t1";
+    let mir = format!(
+        "fn \"t::extern-m\"(_0: t1) -> unit {{ {types} let _1: unit _1 = call \"t::extern-m\"(_0) return _1 }}
+         fn t::f(_0: t1) -> u32 {{ {types} let _1: unit _1 = call \"t::extern-m\"(_0) return 0:u32 }}
+         type core::slice::MutSlice<t0> {{ variant(non_null, usize) }}"
+    );
+    let shape = "public_fn t::m {\nparameter it \"&'static mut [bool]\"\nresult \"()\"\n}\n\
+        public_fn t::f {\nparameter it \"&'static mut [bool]\"\nresult \"u32\"\n}\n";
+    let mut interface = rattle_fixtures::interface("t", shape).expect("an interface");
+    let signature = interface.functions.remove("t::m").expect("the import");
+    interface.imports.insert("t::m".into(), signature);
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".to_string(), "f".to_string())]),
+        imports: BTreeMap::from([("t::m".to_string(), "m".to_string())]),
+        ..Binding::default()
+    };
+    let binding =
+        kit::checked(&binding, &parse(&mir).expect("MIR"), &interface).expect("a checked binding");
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    let text = kit::translate(&mir, &request, NativeOptions::new(NativeTarget::LinuxX64))
+        .expect("the mutable slice import");
+    let call = text.find("call void @m(ptr").expect("the C import call");
+    assert!(text[call..].contains("icmp ugt i8"), "{text}");
+    assert!(text[call..].contains("icmp ugt i64"), "{text}");
 }
 
 /// Nothing looks for null in a struct, so a slice is no field there, and no element.

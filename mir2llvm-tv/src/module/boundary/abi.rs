@@ -353,6 +353,7 @@ impl Module<'_> {
     fn reference_target(&mut self, ty: &Written) -> Step<Id> {
         use rattle_ir::syntax::Int;
         let target = match ty {
+            Written::Unit => Type::Unit,
             Written::Named {
                 path, arguments, ..
             } if matches!(
@@ -405,18 +406,31 @@ impl Module<'_> {
             Written::Named {
                 path, arguments, ..
             } if path == interface::OPTION => (true, arguments.first().ok_or("empty Option")?),
+            Written::Named {
+                path, arguments, ..
+            } if path == interface::RESULT => {
+                let inner = arguments.first().ok_or("empty Result")?;
+                let nullable = if matches!(inner, Written::Reference { .. }) {
+                    let error = arguments.get(1).ok_or("Result without an error")?;
+                    let error = self.reference_target(error)?;
+                    self.shape(error)?.size == 0
+                } else {
+                    false
+                };
+                (nullable, if nullable { inner } else { written })
+            }
             _ => (false, written),
         };
-        if !result
-            && !is_room
-            && let Written::Reference { target, access, .. } = written
-        {
+        if !is_room && let Written::Reference { target, access, .. } = written {
             mode = match &**target {
-                Written::Named { path, .. } if !jni && binding.borrows.contains(path) && !maybe => {
+                Written::Named { path, .. }
+                    if !result && !jni && binding.borrows.contains(path) && !maybe =>
+                {
                     Mode::LentBorrow
                 }
                 Written::Named { path, .. }
-                    if !jni
+                    if !result
+                        && !jni
                         && binding.pointers.contains(path)
                         && *access == interface::Access::Shared =>
                 {

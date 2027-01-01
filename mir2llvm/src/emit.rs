@@ -55,7 +55,7 @@ pub struct Emitter<'t> {
     pub tag: String,
     pub options: &'t Options,
     /// The declarations of the functions of C's that the program calls.
-    pub imported: Vec<String>,
+    imported: BTreeMap<String, String>,
     pub forms: HashMap<Id, Rc<Form>>,
     /// `None` if nobody asked for it.
     pub debug: Option<Debug<'t>>,
@@ -247,7 +247,7 @@ impl<'t> Emitter<'t> {
             is_helper: false,
             tag: String::new(),
             options,
-            imported: Vec::new(),
+            imported: BTreeMap::new(),
             forms: HashMap::new(),
             debug: options.has_debug().then(|| Debug::new(options)),
             lines: request.lines,
@@ -265,6 +265,28 @@ impl<'t> Emitter<'t> {
 
     pub fn is_hosted(&self) -> bool {
         self.image == Image::Executable
+    }
+
+    /// Different monomorphizations can call the same symbol, but LLVM
+    /// requires a single declaration with a single ABI per module.
+    pub fn declare_import(
+        &mut self,
+        symbol: &str,
+        result: &str,
+        parameters: &[String],
+    ) -> Result<()> {
+        let declaration = format!(
+            "declare {result} @{symbol}({}) nounwind\n",
+            parameters.join(", ")
+        );
+        if let Some(previous) = self.imported.get(symbol) {
+            if previous != &declaration {
+                return Err(format!("conflicting declarations for C symbol `{symbol}`"));
+            }
+        } else {
+            self.imported.insert(symbol.into(), declaration);
+        }
+        Ok(())
     }
 
     /// All functions that C calls.
@@ -326,7 +348,7 @@ impl<'t> Emitter<'t> {
         if self.image == Image::Executable {
             crate::hosted::declarations(&mut text);
         }
-        text.extend(std::mem::take(&mut self.imported));
+        text.extend(std::mem::take(&mut self.imported).into_values());
         text += &self.attributes();
         self.debug = self.options.has_debug().then(|| Debug::new(self.options));
         Module {

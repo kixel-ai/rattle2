@@ -173,8 +173,13 @@ impl<'t> Emitter<'t> {
                 arguments.push(format!("ptr {at}"));
                 continue;
             }
-            let nullable = option_of(&arg.ty).is_some();
-            let output = is_output(option_of(&arg.ty).unwrap_or(&arg.ty));
+            let nullable = self.is_nullable(&arg.ty)?;
+            let reference = if nullable {
+                nullable_of(&arg.ty).unwrap_or(&arg.ty)
+            } else {
+                &arg.ty
+            };
+            let output = is_output(reference);
             // A borrow's address has to be checked before reading its four-word
             // representation. This also covers a borrow passed by value, where
             // `lent` is absent but the MIR parameter is still the borrow type.
@@ -183,7 +188,6 @@ impl<'t> Emitter<'t> {
                 // Unique references are caller-owned output storage. It may be
                 // uninitialized until the callee writes it, so check the slot's
                 // address without loading its old contents.
-                let reference = option_of(&arg.ty).unwrap_or(&arg.ty);
                 let target = self.output_target(reference)?;
                 self.check_entering_address(&mut code, target, &at, nullable)?;
             } else if is_borrow {
@@ -206,8 +210,7 @@ impl<'t> Emitter<'t> {
             }
             if lent.is_some()
                 || matches!(arg.ty, interface::Type::Reference { .. })
-                || option_of(&arg.ty)
-                    .is_some_and(|it| matches!(it, interface::Type::Reference { .. }))
+                || (nullable && matches!(reference, interface::Type::Reference { .. }))
             {
                 arguments.push(format!("ptr {at}"));
             } else {

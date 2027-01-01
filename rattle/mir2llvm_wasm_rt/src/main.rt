@@ -241,21 +241,36 @@ pub fn pop(heap: &mut Heap, index: u32, link: u32)
 // that can rewind the bump pointer needs no link.
 pub fn release(heap: &mut Heap, raw: u32, size: u32, align: u32) -> u32
     ensures count {
-        0 < heap.old.live → specs.padded size align ≤ types.MOST → heap.new.live + 1 ≡ heap.old.live
+        0 < heap.old.live → size ≢ 0 → specs.power_of_two align →
+        ¬ ((16 < align) × (align % 16 ≢ 0)) →
+        specs.padded size align ≤ types.MOST → heap.new.live + 1 ≡ heap.old.live
     }
     ensures aligned { heap.old.next % 16 ≡ 0 → heap.new.next % 16 ≡ 0 }
     ensures returned {
-        0 < heap.old.live → specs.padded size align ≤ types.MOST →
+        0 < heap.old.live → size ≢ 0 → specs.power_of_two align →
+        ¬ ((16 < align) × (align % 16 ≢ 0)) →
+        specs.padded size align ≤ types.MOST →
         (i : ℕ) × specs.fits (specs.padded size align) i (specs.width i)
           × (raw + specs.width i ≡ heap.old.next → (heap.new.next ≡ raw) × (heap.new.heads ≡ heap.old.heads))
           × (raw + specs.width i ≢ heap.old.next → (heap.new.next ≡ heap.old.next)
             × (get_elem? heap.old.heads i ≡ Some result) × (heap.new.heads ≡ set heap.old.heads i raw))
     }
+    ensures invalid_live { heap.old.live ≡ 0 → result ≡ 2 ^ 32 - 1 }
+    ensures invalid_size { size ≡ 0 → result ≡ 2 ^ 32 - 1 }
+    ensures invalid_room { specs.padded size align > types.MOST → result ≡ 2 ^ 32 - 1 }
+    ensures invalid_align_zero { align ≡ 0 → result ≡ 2 ^ 32 - 1 }
+    ensures invalid_align_bits { ¬ specs.power_of_two align → result ≡ 2 ^ 32 - 1 }
+    ensures invalid_align_over { 16 < align × align % 16 ≢ 0 → result ≡ 2 ^ 32 - 1 }
 {
-    let Some(room) = with_room(size, align) else { return 0; };
-    if heap.live == 0 { return 0; }
-    heap.live -= 1;
+    if size == 0 || align == 0 || !align.is_power_of_two()
+        || (align > 16 && align % 16 != 0) { return u32::MAX; }
+    let Some(room) = with_room(size, align) else { return u32::MAX; };
     let (index, whole) = class_of(room);
+    // The driver treats `u32::MAX` as the invalid-release sentinel. Valid
+    // blocks are below the 65535-page linear-memory ceiling, so this value
+    // cannot be a free-list address.
+    if heap.live == 0 { return u32::MAX; }
+    heap.live -= 1;
     if raw <= heap.next && heap.next - raw == whole {
         heap.next = raw;
         return 0;

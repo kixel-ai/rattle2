@@ -9,6 +9,9 @@ pub const MOST: u64 = 16;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Piece {
     Term(T),
+    /// A spilled pointer whose provenance differs from its address. Equal
+    /// addresses in two slots need not have the same provenance.
+    Pointer(T, Option<T>),
     /// Bytes of a space, from an address and an offset.
     Slice(Space, T, i64),
     /// This byte in each.
@@ -111,6 +114,47 @@ impl Rope {
         }
     }
 
+    /// MIR records only the address when matching locals to LLVM allocas.
+    /// Use this representation only to score candidate pairs, never for a load.
+    pub fn for_pairing(&self, terms: &Terms) -> Rope {
+        let mut bytes = Rope::new();
+        for (len, piece) in &self.pieces {
+            match piece {
+                Piece::Pointer(address, _) => bytes.push_term(terms, *address),
+                _ => bytes.push(*len, piece.clone()),
+            }
+        }
+        bytes
+    }
+
+    /// Offsets and sizes of stored pointers without provenance.
+    pub fn missing_origins(&self) -> impl Iterator<Item = (u64, u64)> {
+        let mut at = 0;
+        self.pieces.iter().filter_map(move |&(len, ref piece)| {
+            let start = at;
+            at += len;
+            matches!(piece, Piece::Pointer(_, None)).then_some((start, len))
+        })
+    }
+
+    /// A fresh value for a join must still lack provenance wherever one
+    /// predecessor stored a pointer without it.
+    pub fn keep_missing_origins(&mut self, terms: &mut Terms, before: &Rope) -> Result<(), String> {
+        for (at, len) in before.missing_origins() {
+            let bytes = self.part(terms, at, len)?;
+            if !bytes.is_hole() {
+                let (address, holes) = bytes.whole(terms)?;
+                if !holes.is_empty() {
+                    return Err("joining a partially initialized pointer".into());
+                }
+                let mut pointer = Rope::new();
+                pointer.push(len, Piece::Pointer(address, None));
+                self.write(terms, at, &pointer)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The bytes from `start` on.
     pub fn part(&self, terms: &mut Terms, start: u64, len: u64) -> Result<Rope, String> {
         let end = start + len;
@@ -142,6 +186,10 @@ impl Rope {
             Piece::Term(it) => {
                 let it = terms.extract(*it, 8 * from as u32, 8 * len as u32);
                 self.push_term(terms, it);
+            }
+            Piece::Pointer(it, _) => {
+                let it = terms.extract(*it, 8 * from as u32, 8 * len as u32);
+                self.push(len, Piece::Pointer(it, None));
             }
             Piece::Slice(space, address, offset) => {
                 self.push(len, Piece::Slice(*space, *address, offset + from as i64))
@@ -214,7 +262,7 @@ impl Rope {
         let (mut parts, mut holes) = (Vec::new(), Vec::new());
         for (len, piece) in &self.pieces {
             match piece {
-                Piece::Term(it) => parts.push(*it),
+                Piece::Term(it) | Piece::Pointer(it, _) => parts.push(*it),
                 Piece::Slice(space, address, offset) => {
                     parts.push(terms.load(*space, *address, *offset, *len))
                 }
@@ -274,9 +322,20 @@ impl Rope {
                 } else if own.is_hole() || other.is_hole() {
                     return Err("one of two values has a hole where the other has none".into());
                 } else {
-                    let (own, other) = (own.whole(terms)?.0, other.whole(terms)?.0);
-                    let it = terms.pick(condition, own, other);
-                    found.push_term(terms, it);
+                    let (x, y) = (own.whole(terms)?.0, other.whole(terms)?.0);
+                    let it = terms.pick(condition, x, y);
+                    match (own.pieces(), other.pieces()) {
+                        ([(_, Piece::Pointer(_, Some(a)))], [(_, Piece::Pointer(_, Some(b)))]) => {
+                            found.push(
+                                count,
+                                Piece::Pointer(it, Some(terms.pick(condition, *a, *b))),
+                            );
+                        }
+                        ([(_, Piece::Pointer(..))], _) | (_, [(_, Piece::Pointer(..))]) => {
+                            found.push(count, Piece::Pointer(it, None));
+                        }
+                        _ => found.push_term(terms, it),
+                    }
                 }
                 at += count;
             }

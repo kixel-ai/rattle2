@@ -1,5 +1,7 @@
 use super::*;
 use crate::module::Outcome;
+use mir2llvm::CheckedBinding;
+use std::collections::BTreeMap;
 
 fn root() -> std::path::PathBuf {
     Path::new("..").to_path_buf()
@@ -15,6 +17,72 @@ fn c_module() -> (Subject, String) {
     .unwrap();
     let module = subject.translate(&subject.exports).unwrap();
     (subject, module)
+}
+
+fn synthetic_c(
+    source: &str,
+    mir: &str,
+    binding: Binding,
+) -> (Program, Interface, CheckedBinding, String) {
+    let Package { program, interface } = rattle_fixtures::package("t", source, mir).unwrap();
+    let axioms = binding
+        .axioms(&interface)
+        .unwrap()
+        .lines()
+        .flat_map(|line| {
+            if line.starts_with("axiom ") {
+                vec![line, "    // Why: synthetic TV boundary control"].into_iter()
+            } else {
+                vec![line].into_iter()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let binding = binding.verify_text(&axioms, &program, &interface).unwrap();
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    let module = mir2llvm::translate(
+        UnprovedProgram::new(&program).assume_proven_for_testing(),
+        &request,
+        Subject::options(mir2llvm::NativeTarget::LinuxX64.into(), Build::Plain).unwrap(),
+    )
+    .unwrap()
+    .text;
+    (program, interface, binding, module)
+}
+
+fn synthetic_clean(
+    program: &Program,
+    interface: &Interface,
+    binding: &CheckedBinding,
+    module: &str,
+) {
+    let reports = walk_c(program, module, interface, binding).unwrap();
+    let (verdicts, _) = crate::verdict::settle(&[reports], 20, None).unwrap();
+    assert!(
+        verdicts[0].iter().all(|it| it.findings.is_empty()),
+        "valid synthetic boundary failed: {:?}",
+        verdicts[0]
+    );
+}
+
+fn mutate_export(module: &str, name: &str, from: &str, to: &str) -> String {
+    let at = module
+        .find(&format!("@{name}("))
+        .unwrap_or_else(|| panic!("no export {name}"));
+    let start = module[..at].rfind("\ndefine ").unwrap();
+    let end = start + module[start..].find("\n}").unwrap();
+    let own = &module[start..end];
+    assert!(own.contains(from), "{name} has no {from}");
+    format!(
+        "{}{}{}",
+        &module[..start],
+        own.replacen(from, to, 1),
+        &module[end..]
+    )
 }
 
 fn c_fails(subject: &Subject, module: &str, path: &str, reason: &str) {
@@ -70,6 +138,245 @@ fn catches_null_slice_without_nonzero_guard() {
         "c_abi::nth",
         "null and nonzero-length guard",
     );
+}
+
+#[test]
+fn catches_omitted_slice_length_cap() {
+    let (subject, module) = c_module();
+    let wrong = module.replacen(
+        "icmp ugt i64 %a1, 2305843009213693951",
+        "icmp ugt i64 %a1, 2305843009213693952",
+        1,
+    );
+    c_fails(
+        &subject,
+        &wrong,
+        "c_abi::nth",
+        "null and nonzero-length guard",
+    );
+}
+
+#[test]
+fn catches_omitted_reference_alignment_check() {
+    let (subject, module) = c_module();
+    let start = module.find("define i32 @c_abi_peeked").unwrap();
+    let end = start + module[start..].find("\n}\n").unwrap();
+    let own = &module[start..end];
+    let wrong = format!(
+        "{}{}{}",
+        &module[..start],
+        own.replacen("and i64 %v11, 3", "and i64 %v11, 0", 1),
+        &module[end..]
+    );
+    c_fails(
+        &subject,
+        &wrong,
+        "c_abi::peeked",
+        "bypassed before the call",
+    );
+}
+
+#[test]
+fn catches_omitted_result_reference_parameter_check() {
+    let source = r#"
+public_fn t::f {
+parameter it "Result<&u32, Err>"
+result "u32"
+}
+public_type t::Err {
+field "set" "()" private
+}
+"#;
+    let mir = r#"
+fn t::f(_0: t2) -> u32 {
+term t0 = non_null term t1 = t::Err term t2 = core::result::Result<t0, t1>
+return 0:u32
+}
+type core::result::Result<t0, t1> { variant(t0) variant(t1) }
+type t::Err { variant() }
+"#;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        ..Binding::default()
+    };
+    let (program, interface, binding, module) = synthetic_c(source, mir, binding);
+    synthetic_clean(&program, &interface, &binding, &module);
+    let wrong = mutate_export(&module, "f", ", 3", ", 0");
+    let reports = walk_c(&program, &wrong, &interface, &binding).unwrap();
+    let (verdicts, _) = crate::verdict::settle(&[reports], 20, None).unwrap();
+    assert!(
+        verdicts[0]
+            .iter()
+            .any(|it| { it.path.contains("t::f") && !it.findings.is_empty() }),
+        "Result reference alignment mutation was accepted: {:?}",
+        verdicts[0]
+    );
+}
+
+#[test]
+fn catches_omitted_mutable_slice_post_call_scan() {
+    let source = r#"
+public_import t::m {
+unsafe
+parameter it "&'static mut [bool]"
+result "()"
+}
+public_fn t::f {
+parameter it "&'static mut [bool]"
+result "u32"
+}
+"#;
+    let mir = r#"
+fn "t::extern-m"(_0: t1) -> unit {
+term t0 = bool term t1 = core::slice::MutSlice<t0>
+let _1: unit
+_1 = call "t::extern-m"(_0)
+return _1
+}
+fn t::f(_0: t1) -> u32 {
+term t0 = bool term t1 = core::slice::MutSlice<t0>
+let _1: unit
+_1 = call "t::extern-m"(_0)
+return 0:u32
+}
+type core::slice::MutSlice<t0> { variant(non_null, usize) }
+"#;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        imports: BTreeMap::from([("t::m".into(), "m".into())]),
+        ..Binding::default()
+    };
+    let (program, interface, binding, module) = synthetic_c(source, mir, binding);
+    synthetic_clean(&program, &interface, &binding, &module);
+    let wrong = mutate_export(&module, "f", "icmp ugt i8", "icmp eq i8");
+    let reports = walk_c(&program, &wrong, &interface, &binding).unwrap();
+    let (verdicts, _) = crate::verdict::settle(&[reports], 20, None).unwrap();
+    assert!(
+        verdicts[0].iter().any(|it| {
+            it.path.contains("t::f")
+                && it
+                    .findings
+                    .iter()
+                    .any(|finding| finding.why.contains("after an invalid"))
+        }),
+        "mutable post-call scan mutation was accepted: {:?}",
+        verdicts[0]
+    );
+}
+
+#[test]
+fn catches_omitted_reference_import_return_check() {
+    let source = r#"
+public_import t::m {
+unsafe
+result "Result<&u32, Err>"
+}
+
+public_fn t::f {
+result "u32"
+}
+public_type t::Err {
+field "set" "()" private
+}
+"#;
+    let mir = r#"
+fn "t::extern-m"() -> t2 {
+term t0 = non_null term t1 = t::Err term t2 = core::result::Result<t0, t1>
+let _0: t2
+_0 = call "t::extern-m"()
+return _0
+}
+fn t::f() -> u32 {
+term t0 = non_null term t1 = t::Err term t2 = core::result::Result<t0, t1>
+let _0: t2
+_0 = call "t::extern-m"()
+return 0:u32
+}
+type core::result::Result<t0, t1> { variant(t0) variant(t1) }
+type t::Err { variant() }
+"#;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        imports: BTreeMap::from([("t::m".into(), "m".into())]),
+        ..Binding::default()
+    };
+    let (program, interface, binding, module) = synthetic_c(source, mir, binding);
+    synthetic_clean(&program, &interface, &binding, &module);
+    let wrong = module.replacen("icmp ne i64 %v12, 0", "icmp ne i64 %v12, 1", 1);
+    let reports = walk_c(&program, &wrong, &interface, &binding).unwrap();
+    let (verdicts, _) = crate::verdict::settle(&[reports], 20, None).unwrap();
+    assert!(
+        verdicts[0]
+            .iter()
+            .any(|it| { it.path.contains("t::extern-m") && !it.findings.is_empty() }),
+        "reference import return mutation was accepted: {:?}",
+        verdicts[0]
+    );
+}
+
+#[test]
+fn accepts_checked_aligned_reference_import_return_with_bool() {
+    let source = r#"
+public_import t::m {
+unsafe
+result "Result<&Pair, Err>"
+}
+public_fn t::f {
+result "u32"
+}
+public_type t::Pair {
+repr "C"
+field "flag" "bool" public
+}
+public_type t::Err {
+field "set" "()" private
+}
+"#;
+    let mir = r#"
+fn "t::extern-m"() -> t3 {
+term t0 = non_null term t1 = t::Pair term t2 = t::Err term t3 = core::result::Result<t0, t2>
+let _0: t3
+_0 = call "t::extern-m"()
+return _0
+}
+fn t::f() -> u32 {
+term t0 = non_null term t1 = t::Pair term t2 = t::Err term t3 = core::result::Result<t0, t2>
+let _0: t3
+_0 = call "t::extern-m"()
+return 0:u32
+}
+type core::result::Result<t0, t1> { variant(t0) variant(t1) }
+type t::Pair { term t0 = bool variant(t0) }
+type t::Err { variant() }
+"#;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        imports: BTreeMap::from([("t::m".into(), "m".into())]),
+        ..Binding::default()
+    };
+    let (program, interface, binding, module) = synthetic_c(source, mir, binding);
+    synthetic_clean(&program, &interface, &binding, &module);
+    let wrong = module.replacen("icmp ugt i8 %v17, 1", "icmp ugt i8 %v17, 2", 1);
+    let reports = walk_c(&program, &wrong, &interface, &binding).unwrap();
+    let (verdicts, _) = crate::verdict::settle(&[reports], 20, None).unwrap();
+    assert!(
+        verdicts[0]
+            .iter()
+            .any(|it| { it.path.contains("t::extern-m") && !it.findings.is_empty() }),
+        "reference return element validation mutation was accepted: {:?}",
+        verdicts[0]
+    );
+}
+
+#[test]
+fn catches_memory_access_without_pointer_provenance() {
+    let (subject, module) = c_module();
+    let wrong = module.replacen(
+        "  %v6 = getelementptr i8, ptr %a0, i64 %v5",
+        "  %v6 = inttoptr i64 %v5 to ptr",
+        1,
+    );
+    c_fails_reason(&subject, &wrong, "provenance");
 }
 
 #[test]
@@ -570,6 +877,23 @@ fn a_callback_needs_a_binding_that_has_one() {
     assert!(error.contains("unexpected call attribute"), "{error}");
 }
 
+#[test]
+fn boundary_ranges_wrap_at_the_register_width() {
+    let (subject, module) = glue("lent_c");
+    let name = "@lent_Vec_Mark_push";
+    // The checked bool is 0 or 1. A range starting at 255 must wrap to
+    // include those two values, while the exclusive end 1 excludes true.
+    let valid = changed(&module, name, "!range !1", "!range !{i8 255, i8 2}");
+    synthetic_clean(
+        &subject.program,
+        subject.interface.as_ref().unwrap(),
+        subject.binding.as_ref().unwrap(),
+        &valid,
+    );
+    let wrong = changed(&module, name, "!range !1", "!range !{i8 255, i8 1}");
+    c_fails(&subject, &wrong, &name[1..], "`!range`");
+}
+
 /// `lent::cases::Mark` is a `u32`, a `bool` and three bytes of padding, in one register of C's.
 #[test]
 fn only_padding_may_be_undefined() {
@@ -708,47 +1032,47 @@ fn catches_a_wrong_scan_of_a_slice() {
     for (from, to, why) in [
         // It starts after the first element, or has another stride.
         ("store i64 0, ptr", "store i64 1, ptr", "first element"),
-        ("= mul i64 %v24, 8", "= mul i64 %v24, 16", "another stride"),
+        ("= mul i64 %v26, 8", "= mul i64 %v26, 16", "another stride"),
         // It skips each second element, or never goes on.
-        ("= add i64 %v24, 1", "= add i64 %v24, 2", "skips an element"),
-        ("= add i64 %v24, 1", "= add i64 %v24, 0", "skips an element"),
+        ("= add i64 %v26, 1", "= add i64 %v26, 2", "skips an element"),
+        ("= add i64 %v26, 1", "= add i64 %v26, 0", "skips an element"),
         // It leaves after the first, or runs past the last.
         (
-            "br i1 %v32, label %done21, label %scan21",
-            "br i1 %v32, label %scan21, label %done21",
+            "br i1 %v34, label %done23, label %scan23",
+            "br i1 %v34, label %scan23, label %done23",
             "before the last element",
         ),
         (
-            "%v32 = icmp eq i64 %v31, %a2",
-            "%v32 = icmp eq i64 %v31, 7",
+            "%v34 = icmp eq i64 %v33, %a2",
+            "%v34 = icmp eq i64 %v33, 7",
             "after the last element",
         ),
         // It takes null as an element, or stops at each that isn't.
         (
-            "%v28 = icmp eq ptr %v27, null",
-            "%v28 = icmp ne ptr %v27, null",
+            "%v30 = icmp eq ptr %v29, null",
+            "%v30 = icmp ne ptr %v29, null",
             "after an invalid element",
         ),
         (
-            "%v28 = icmp eq ptr %v27, null",
-            "%v28 = icmp ne ptr %v27, null",
+            "%v30 = icmp eq ptr %v29, null",
+            "%v30 = icmp ne ptr %v29, null",
             "abort on a valid",
         ),
         // It looks at no element, or at those of a slice that may not be there.
         (
-            "br i1 %v23, label %done21, label %scan21",
-            "br i1 %v23, label %scan21, label %done21",
+            "br i1 %v25, label %done23, label %scan23",
+            "br i1 %v25, label %scan23, label %done23",
             "that C may not have there",
         ),
         (
-            "%v23 = icmp eq i64 %a2, 0",
-            "%v23 = icmp eq i64 %a2, 1",
+            "%v25 = icmp eq i64 %a2, 0",
+            "%v25 = icmp eq i64 %a2, 1",
             "bypassed before the call",
         ),
         // It loops over C's own address, which may be null.
         (
-            "getelementptr i8, ptr %v20, i64 %v25",
-            "getelementptr i8, ptr %a1, i64 %v25",
+            "getelementptr i8, ptr %v22, i64 %v27",
+            "getelementptr i8, ptr %a1, i64 %v27",
             "none of C's slices",
         ),
     ] {
@@ -902,7 +1226,7 @@ fn checks_jni_guards_loads_and_writes() {
         ),
         (copy, "icmp ne i64 %p5, 0", "icmp ne i64 %p5, 1", guard),
         (copy, "inttoptr (i64 1 to ptr)", "null", "source byte"),
-        (copy, "or i1 %v31, %v34", "or i1 false, %v34", guard),
+        (copy, "or i1 %v33, %v36", "or i1 false, %v36", guard),
     ] {
         let wrong = changed(&module, name, from, to);
         c_fails(&subject, &wrong, &name.replace("_1", "_"), why);

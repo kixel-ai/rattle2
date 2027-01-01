@@ -89,7 +89,37 @@ function allocator(own, below) {
 	for (const size of [1, 0x7fff_fff0, 0x8000_0010, 0xffff_ffff]) {
 		for (const name of ["allocate", "mir2llvm_allocate_zeroed"]) assert(own[name](size, 0x8000_0000) === 0, `${name}(${size}) aligned to 2 GiB`);
 	}
+	const zero = own.live();
+	for (const align of [1, 8, 32]) {
+		assert(own.mir2llvm_allocate_zeroed(0, align) === align, `zero-sized allocation at ${align}`);
+		assert(own.live() === zero, `zero-sized allocation at ${align} changed live blocks`);
+		own.deallocate(align, 0, align);
+	}
 	assert(own.live() === start, "no block is no block");
+}
+
+function invalidDeallocations(own) {
+	const traps = (action, message) => {
+		try {
+			action();
+		} catch (error) {
+			if (error instanceof WebAssembly.RuntimeError) return;
+			throw error;
+		}
+		throw new Error(message);
+	};
+
+	// A zero-sized deallocation is the allocator's no-op, including a null pointer.
+	own.deallocate(0, 0, 16);
+	traps(() => own.deallocate(0, 1, 8), "a nonzero null deallocation did not trap");
+
+	const block = own.allocate(32, 8) >>> 0;
+	traps(() => own.deallocate(block, 32, 3), "a non-power-of-two alignment did not trap");
+	traps(() => own.deallocate(block, 32, 48), "a non-power-of-two over-alignment did not trap");
+	traps(() => own.deallocate(block, 32, 24), "a non-power-of-two alignment did not trap");
+	traps(() => own.deallocate(block, 0x8000_0000, 8), "an oversized deallocation did not trap");
+	own.deallocate(block, 32, 8);
+	traps(() => own.deallocate(block, 32, 8), "a double free did not trap");
 }
 
 function bytesInOrder(own, below) {
@@ -162,7 +192,7 @@ export async function runtime({ module, limited }, host) {
 	limitedGrowth((await WebAssembly.instantiate(await host.bytes(limited))).instance.exports);
 	const { instance } = await WebAssembly.instantiate(await host.bytes(module));
 	const below = random(20261227);
-	for (const part of [allocator, bytesInOrder, wide]) {
+	for (const part of [invalidDeallocations, allocator, bytesInOrder, wide]) {
 		part(instance.exports, below);
 		host.goes();
 	}

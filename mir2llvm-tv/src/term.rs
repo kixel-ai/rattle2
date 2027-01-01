@@ -281,6 +281,22 @@ impl Terms {
         (self.sum(parts, 0, width), signed(constant, width) as i64)
     }
 
+    /// Whether pointer arithmetic retains this exact provenance term.
+    pub fn has_additive_term(&self, address: T, provenance: T) -> bool {
+        if address == provenance {
+            return true;
+        }
+        match self.node(address) {
+            Node::Sum(parts, _) => parts
+                .iter()
+                .any(|&(part, _)| self.has_additive_term(part, provenance)),
+            Node::If(_, yes, no) => {
+                self.has_additive_term(*yes, provenance) && self.has_additive_term(*no, provenance)
+            }
+            _ => false,
+        }
+    }
+
     // ---- Bits
 
     pub fn extract(&mut self, a: T, low: u32, width: u32) -> T {

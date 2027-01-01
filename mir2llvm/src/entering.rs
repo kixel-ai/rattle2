@@ -310,6 +310,19 @@ impl Emitter<'_> {
         address: &str,
         len: &str,
     ) -> Result<()> {
+        // Element offsets are formed as `index * size` below. Keep that
+        // multiplication inside the target's signed address range so an
+        // inbounds GEP cannot wrap before the validity scan runs.
+        let isize_bits = self.options.target().width().bytes() * 8;
+        let isize_max = (1_u128 << (isize_bits - 1)) - 1;
+        let size = self.layout(element)?.size;
+        let cap = if size == 0 {
+            isize_max
+        } else {
+            isize_max / u128::from(size)
+        };
+        let oversized = code.value(format_args!("icmp ugt i64 {len}, {cap}"));
+        aborts_if(code, &oversized);
         let align = self.layout(element)?.align;
         if align > 1 {
             let has_elements = code.value(format_args!("icmp ne i64 {len}, 0"));

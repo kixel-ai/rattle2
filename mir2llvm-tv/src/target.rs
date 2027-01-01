@@ -220,7 +220,15 @@ impl<'p> Walk<'_, 'p> {
                 align,
                 order: None,
             } => {
-                let to = self.number(state, &Ty::Pointer, to)?;
+                let destination = self.operand(state, &Ty::Pointer, to)?;
+                let Reg::Pointer(to, Some(origin)) = destination else {
+                    return match destination {
+                        Reg::Pointer(_, None) => {
+                            failed("LLVM stores through a pointer without provenance")
+                        }
+                        _ => failed("LLVM stores to no address"),
+                    };
+                };
                 let it = self.operand(state, ty, value)?;
                 let bytes = self.bytes_of(ty, &it)?;
                 if bytes
@@ -231,7 +239,7 @@ impl<'p> Walk<'_, 'p> {
                     return Err("writing bits that fill no byte".into());
                 }
                 let align = align.map_or_else(|| own_align(ty, self.m.llvm.target), Ok)?;
-                self.reaches(state, to, bytes.len(), align, true)?;
+                self.reaches(state, to, bytes.len(), align, true, Some(origin))?;
                 Ok(Write { to, bytes })
             }
             Instruction::Call {
@@ -240,7 +248,15 @@ impl<'p> Walk<'_, 'p> {
                 is_fast: false,
                 ..
             } if WRITERS.iter().any(|it| self.writer(it) == *name) => {
-                let to = self.number(state, &Ty::Pointer, &arguments[0].value.1)?;
+                let destination = self.operand(state, &Ty::Pointer, &arguments[0].value.1)?;
+                let Reg::Pointer(to, Some(origin)) = destination else {
+                    return match destination {
+                        Reg::Pointer(_, None) => {
+                            failed("LLVM writes through a pointer without provenance")
+                        }
+                        _ => failed("LLVM writes to no address"),
+                    };
+                };
                 let size = arguments.get(2).ok_or("a call that writes no bytes")?;
                 let size = self.number(state, &size.value.0, &size.value.1)?;
                 let Some(size) = self.m.terms.known(size).map(|it| it as u64) else {
@@ -254,7 +270,7 @@ impl<'p> Walk<'_, 'p> {
                     self.copied(state, &arguments[1], size)?
                 };
                 if name.starts_with("llvm.memcpy")
-                    && let Reg::Pointer(from, _) =
+                    && let Reg::Pointer(from, Some(_)) =
                         self.operand(state, &Ty::Pointer, &arguments[1].value.1)?
                 {
                     let is_fine = self.are_apart(from, to, size)?;
@@ -262,7 +278,7 @@ impl<'p> Walk<'_, 'p> {
                         "`memcpy` between places that don't overlap".into()
                     });
                 }
-                self.reaches(state, to, size, arguments[0].align, true)?;
+                self.reaches(state, to, size, arguments[0].align, true, Some(origin))?;
                 Ok(Write { to, bytes })
             }
             _ => failed("LLVM doesn't write where MIR does"),
@@ -291,19 +307,27 @@ impl<'p> Walk<'_, 'p> {
     fn copied(&mut self, state: &mut State, from: &Argument, size: u64) -> Step<Rope> {
         match self.operand(state, &Ty::Pointer, &from.value.1)? {
             Reg::Private(it) => self.read_private(state, &it, size, from.align),
-            Reg::Pointer(it, _) => {
+            Reg::Pointer(it, Some(origin)) => {
                 self.is_set(state, it)?;
-                self.read(state, it, size, from.align)
+                self.read(state, it, size, from.align, Some(origin))
             }
+            Reg::Pointer(_, None) => failed("LLVM copies through a pointer without provenance"),
             _ => failed("LLVM copies from no address"),
         }
     }
 
-    fn read(&mut self, state: &mut State, from: T, size: u64, align: u64) -> Step<Rope> {
+    fn read(
+        &mut self,
+        state: &mut State,
+        from: T,
+        size: u64,
+        align: u64,
+        origin: Option<T>,
+    ) -> Step<Rope> {
         if state.is_writing {
             return Err("reading memory between two writes of one value".into());
         }
-        let space = self.reaches(state, from, size, align, false)?;
+        let space = self.reaches(state, from, size, align, false, origin)?;
         let (base, offset) = self.m.terms.split_address(from);
         Ok(Rope::slice(
             space.unwrap_or(state.space),
@@ -321,6 +345,7 @@ impl<'p> Walk<'_, 'p> {
         size: u64,
         align: u64,
         is_write: bool,
+        origin: Option<T>,
     ) -> Step<Option<crate::term::Space>> {
         let is_aligned = self.m.terms.is_aligned(address, align);
         self.must(state, is_aligned, &|| {
@@ -330,7 +355,7 @@ impl<'p> Walk<'_, 'p> {
             return Ok(None);
         }
         self.accessed(state, address, size, is_write)?;
-        self.may_touch(state, address, size, is_write)
+        self.may_touch(state, address, size, is_write, origin)
     }
 
     // ---- What nothing else sees
@@ -362,9 +387,12 @@ impl<'p> Walk<'_, 'p> {
                 let align = align.map_or_else(|| own_align(ty, self.m.llvm.target), Ok)?;
                 let bytes = match self.operand(state, &Ty::Pointer, from)? {
                     Reg::Private(it) => self.read_private(state, &it, size, align)?,
-                    Reg::Pointer(it, _) => {
+                    Reg::Pointer(it, Some(origin)) => {
                         self.is_set(state, it)?;
-                        self.read(state, it, size, align)?
+                        self.read(state, it, size, align, Some(origin))?
+                    }
+                    Reg::Pointer(_, None) => {
+                        return failed("LLVM loads through a pointer without provenance");
                     }
                     _ => return failed("LLVM loads from no address"),
                 };
@@ -381,7 +409,11 @@ impl<'p> Walk<'_, 'p> {
                 align,
                 order: None,
             } => {
-                let Reg::Private(to) = self.operand(state, &Ty::Pointer, to)? else {
+                let destination = self.operand(state, &Ty::Pointer, to)?;
+                let Reg::Private(to) = destination else {
+                    if matches!(destination, Reg::Pointer(_, None)) {
+                        return failed("LLVM stores through a pointer without provenance");
+                    }
                     return Ok(false);
                 };
                 let it = self.operand(state, ty, value)?;
@@ -629,8 +661,20 @@ impl<'p> Walk<'_, 'p> {
             format!("the result of `{how}` has another address")
         })?;
         let result = match how {
-            Cast::IntToPtr => Reg::Pointer(bits, None),
-            Cast::PtrToInt | Cast::PtrToAddr => Reg::Term(bits),
+            Cast::IntToPtr => {
+                let origin = state.exposed_origins.get(&bits).copied().flatten();
+                Reg::Pointer(bits, origin)
+            }
+            Cast::PtrToInt => {
+                if let Reg::Pointer(_, Some(origin)) = operand {
+                    let entry = state.exposed_origins.entry(bits).or_insert(Some(origin));
+                    if *entry != Some(origin) {
+                        *entry = None;
+                    }
+                }
+                Reg::Term(bits)
+            }
+            Cast::PtrToAddr => Reg::Term(bits),
             _ => return Err("not a pointer cast".into()),
         };
         self.give(line, result)?;
@@ -911,8 +955,7 @@ impl<'p> Walk<'_, 'p> {
                 let address = self.m.terms.pick(condition, a, b);
                 let origin = match (x, y) {
                     (Some(x), Some(y)) => Some(self.m.terms.pick(condition, x, y)),
-                    (None, None) => None,
-                    _ => Some(address),
+                    _ => None,
                 };
                 Reg::Pointer(address, origin)
             }

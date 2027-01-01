@@ -497,7 +497,7 @@ unreached = [
 
 ["rattle/mir2llvm_wasm_rt"]
 # copy_chunk_at reads eight bytes here. Only the zero-length branch uses these views.
-unreached = ["f30.empty_mut", "f31.to_mut_array"]
+unreached = ["f31.empty_mut", "f32.to_mut_array"]
 
 ["rattle/flate"]
 unreached = ["s5.LEDGER"]
@@ -533,7 +533,7 @@ untranslated = [
 unreached = ["f1485.swap_values", "s9.LEDGER"]
 
 ["rattle/mir2llvm_wasm_rt".wasm32]
-unreached = ["f30.empty_mut", "f31.to_mut_array"]
+unreached = ["f31.empty_mut", "f32.to_mut_array"]
 
 ["rattle/flate".wasm32]
 unreached = ["s5.LEDGER"]

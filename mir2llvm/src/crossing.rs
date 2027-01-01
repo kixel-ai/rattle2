@@ -30,7 +30,7 @@ struct Crossing {
     lent: Option<Lent>,
     /// The type of the value that a reference leads to, in memory of C's.
     target: Option<Id>,
-    /// Whether a pointer may be null because the source wrapped it in `Option`.
+    /// Whether a reference uses a null niche for `None` or a zero-sized error.
     nullable: bool,
     /// Whether the reference points at caller-owned output storage. Such
     /// storage may be uninitialized until the callee writes it.
@@ -41,12 +41,23 @@ struct Crossing {
     opaque: bool,
 }
 
-struct Written {
-    ty: Id,
-    at: String,
-    pointer: bool,
-    nullable: bool,
-    output: bool,
+/// What C can change, to validate before MIR uses it.
+enum Written {
+    Value {
+        ty: Id,
+        at: String,
+    },
+    Reference {
+        ty: Id,
+        at: String,
+        nullable: bool,
+        output: bool,
+    },
+    Slice {
+        element: Id,
+        address: String,
+        len: String,
+    },
 }
 
 /// What ours gets a reference to, where C passes a value.
@@ -101,10 +112,15 @@ impl<'t> Emitter<'t> {
             }
             targets.push(self.target_of(it));
             lent.push(self.lent(it)?);
-            nullable.push(option_of(it).is_some());
-            let reference = option_of(it).unwrap_or(it);
+            let is_nullable = self.is_nullable(it)?;
+            nullable.push(is_nullable);
+            let reference = if is_nullable {
+                nullable_of(it).unwrap_or(it)
+            } else {
+                it
+            };
             output.push(is_output(reference));
-            opaque.push(self.is_opaque_reference(reference));
+            opaque.push(self.is_opaque_reference(reference)?);
             if lent.last() == Some(&None) {
                 self.check_address(ty, it, false)?;
             }
@@ -266,8 +282,37 @@ impl<'t> Emitter<'t> {
             .ok_or_else(|| format!("nothing says that C has the layout of `{written}`"))
     }
 
-    fn target_of(&self, written: &interface::Type) -> Result<Option<Id>> {
-        let written = option_of(written).unwrap_or(written);
+    /// Whether a boundary result or parameter uses a nullable reference niche. Results only
+    /// have that ABI when their error arm is zero-sized, like `ZstErr`.
+    fn is_nullable(&mut self, written: &interface::Type) -> Result<bool> {
+        let Some(inner) = nullable_of(written) else {
+            return Ok(false);
+        };
+        let interface::Type::Named {
+            path, arguments, ..
+        } = written
+        else {
+            return Ok(false);
+        };
+        if path == OPTION {
+            return Ok(true);
+        }
+        if path != RESULT
+            || arguments.len() != 2
+            || !matches!(inner, interface::Type::Reference { .. })
+        {
+            return Ok(false);
+        }
+        let error = self.interface_id(&arguments[1])?;
+        Ok(self.layout(error)?.size == 0)
+    }
+
+    fn target_of(&mut self, written: &interface::Type) -> Result<Option<Id>> {
+        let written = if self.is_nullable(written)? {
+            nullable_of(written).unwrap_or(written)
+        } else {
+            written
+        };
         if is_output(written) {
             return self.output_target(written).map(Some);
         }
@@ -277,7 +322,16 @@ impl<'t> Emitter<'t> {
         if self.has_unsupported_nested_reference(target) {
             return Err("nested references are unsupported at a C boundary".into());
         }
-        self.interface_id(target).map(Some)
+        let target = self.interface_id(target)?;
+        // Slice references have a two-word `(address, length)` ABI. Their
+        // element alignment and length are checked by `check_entering_slice`
+        // at the boundary, so a generic pointee check would incorrectly use
+        // the slice wrapper's alignment.
+        if self.slice_of(target).is_some() {
+            Ok(None)
+        } else {
+            Ok(Some(target))
+        }
     }
 
     /// The type of the value that ours writes where this leads. A `Slot` and a `MaybeUninit` are laid out as what they hold.
@@ -297,11 +351,16 @@ impl<'t> Emitter<'t> {
         self.interface_id(place)
     }
 
-    fn is_opaque_reference(&self, written: &interface::Type) -> bool {
-        let interface::Type::Reference { target, .. } = written else {
-            return false;
+    fn is_opaque_reference(&mut self, written: &interface::Type) -> Result<bool> {
+        let written = if self.is_nullable(written)? {
+            nullable_of(written).unwrap_or(written)
+        } else {
+            written
         };
-        plain(target).is_some_and(|path| self.unit.exports.exposure(path) == Exposure::Opaque)
+        let interface::Type::Reference { target, .. } = written else {
+            return Ok(false);
+        };
+        Ok(plain(target).is_some_and(|path| self.unit.exports.exposure(path) == Exposure::Opaque))
     }
 
     /// Whether a reference nested below a boundary value cannot be represented
@@ -1413,12 +1472,23 @@ impl<'t> Emitter<'t> {
             let registers: Vec<_> = (next..next + count).map(|it| format!("%a{it}")).collect();
             next += count;
             if let Some(target) = it.target {
-                written.push(Written {
+                written.push(Written::Reference {
                     ty: target,
                     at: registers[0].clone(),
-                    pointer: true,
                     nullable: it.nullable,
                     output: it.output,
+                });
+            }
+            if it.slice.is_some()
+                && matches!(self.types.get(it.ty), Type::Named(path, _) if path == MUT_SLICE)
+            {
+                let [address, len] = registers.as_slice() else {
+                    return Err("a mutable slice has another C representation".into());
+                };
+                written.push(Written::Slice {
+                    element: self.slice_of(it.ty).ok_or("slice has no element")?,
+                    address: address.clone(),
+                    len: len.clone(),
                 });
             }
             for (index, way) in ways.by_ref().take(it.values.len()).enumerate() {
@@ -1453,6 +1523,20 @@ impl<'t> Emitter<'t> {
             self.imported_result_text(symbol, result, way),
             given.join(", ")
         );
+        let referent = self.target_of(&source.result)?;
+        let nullable = self.is_nullable(&source.result)?;
+        let record_reference =
+            |code: &mut Code, target: Id, at: &str, written: &mut Vec<Written>| {
+                let pointer = value::at(code, at, 0);
+                let align = form.layout.align.min(8);
+                let at = code.value(format_args!("load ptr, ptr {pointer}, align {align}"));
+                written.push(Written::Reference {
+                    ty: target,
+                    at,
+                    nullable,
+                    output: false,
+                });
+            };
         match way {
             Way::Parts(parts) if !parts.is_empty() => {
                 let ty = if !symbol.starts_with("mir2llvm_") && self.is_raw_bool(result, way) {
@@ -1480,13 +1564,13 @@ impl<'t> Emitter<'t> {
                 if signature.is_result_in_memory {
                     put(&mut code, parts, &values, &returned);
                     if self.needs_written_check(result)? {
-                        written.push(Written {
+                        written.push(Written::Value {
                             ty: result,
-                            at: returned,
-                            pointer: false,
-                            nullable: false,
-                            output: false,
+                            at: returned.clone(),
                         });
+                    }
+                    if let Some(target) = referent {
+                        record_reference(&mut code, target, &returned, &mut written);
                     }
                     self.check_written(&mut code, written)?;
                     code.line(format_args!("ret void"));
@@ -1502,6 +1586,11 @@ impl<'t> Emitter<'t> {
                         let raw = room(&mut code, &form.layout, end(parts), 8);
                         put(&mut code, parts, &values, &raw);
                         self.check_entering(&mut code, result, &raw)?;
+                    }
+                    if let Some(target) = referent {
+                        let raw = room(&mut code, &form.layout, end(parts), 8);
+                        put(&mut code, parts, &values, &raw);
+                        record_reference(&mut code, target, &raw, &mut written);
                     }
                     let typed = ours(&mut code, &form, way, &values);
                     self.check_written(&mut code, written)?;
@@ -1521,13 +1610,13 @@ impl<'t> Emitter<'t> {
                     self.check_entering_slice(&mut code, element, &address, &len)?;
                 }
                 if matches!(way, Way::Address(_)) && self.needs_written_check(result)? {
-                    written.push(Written {
+                    written.push(Written::Value {
                         ty: result,
                         at: returned.clone(),
-                        pointer: false,
-                        nullable: false,
-                        output: false,
                     });
+                }
+                if let Some(target) = referent {
+                    record_reference(&mut code, target, &returned, &mut written);
                 }
                 self.check_written(&mut code, written)?;
                 let typed = match (way, signature.is_result_in_memory) {
@@ -1539,25 +1628,34 @@ impl<'t> Emitter<'t> {
         }
         if !is_called {
             let result_text = self.imported_result_text(symbol, result, way);
-            self.imported.push(format!(
-                "declare {} @{symbol}({}) nounwind\n",
-                result_text,
-                declared.join(", ")
-            ));
+            self.declare_import(symbol, &result_text, &declared)?;
         }
         Ok(code)
     }
 
     fn check_written(&mut self, code: &mut Code, written: Vec<Written>) -> Result<()> {
         for it in written {
-            if it.pointer {
-                if it.output {
-                    self.check_entering_output(code, it.ty, &it.at, it.nullable)?;
-                } else {
-                    self.check_entering_pointer(code, it.ty, &it.at, it.nullable)?;
+            match it {
+                Written::Value { ty, at } => self.check_entering(code, ty, &at)?,
+                Written::Slice {
+                    element,
+                    address,
+                    len,
+                } => {
+                    self.check_entering_slice(code, element, &address, &len)?;
                 }
-            } else {
-                self.check_entering(code, it.ty, &it.at)?;
+                Written::Reference {
+                    ty,
+                    at,
+                    nullable,
+                    output,
+                } => {
+                    if output {
+                        self.check_entering_output(code, ty, &at, nullable)?;
+                    } else {
+                        self.check_entering_pointer(code, ty, &at, nullable)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -1599,6 +1697,18 @@ fn option_of(ty: &interface::Type) -> Option<&interface::Type> {
         interface::Type::Named {
             path, arguments, ..
         } if path == OPTION => arguments.first(),
+        _ => None,
+    }
+}
+
+/// `Option<&T>` and `Result<&T, ZstErr>` both use a nullable pointer at the
+/// native C boundary. The error arm of the latter is zero-sized, so its only
+/// boundary information is the same null niche as `Option`.
+fn nullable_of(ty: &interface::Type) -> Option<&interface::Type> {
+    match ty {
+        interface::Type::Named {
+            path, arguments, ..
+        } if [OPTION, RESULT].contains(&path.as_str()) => arguments.first(),
         _ => None,
     }
 }

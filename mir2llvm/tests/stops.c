@@ -20,7 +20,19 @@ size_t invalid_bool(Bool value);
 size_t flag(uint8_t value);
 size_t flags(const uint8_t *items, size_t len);
 size_t reference(const void *address);
+size_t result_ref(const void *address);
 #ifdef TEST_JNI
+size_t from_c(uint8_t *, size_t);
+static uint8_t written, valid = 1;
+static const uint8_t *flag_address = &valid, *optional_address;
+static const void *result_address;
+void write_flags(uint8_t *items, size_t len) {
+  if (len) items[len - 1] = written;
+}
+const uint8_t *read_flag(void) { return flag_address; }
+const uint8_t *read_optional(void) { return optional_address; }
+const void *read_result(void) { return result_address; }
+void Java_stops_result_ref(void *, void *, int64_t, int64_t);
 void Java_stops_flag(void *, void *, int64_t, int64_t);
 void Java_stops_flags(void *, void *, int64_t, int64_t, int64_t);
 void Java_stops_slice(void *, void *, int64_t, int64_t, int64_t);
@@ -39,11 +51,19 @@ bool has_huge(const void *heap);
 static int works(void) {
   const uint32_t items[4] = {0};
   if (slice(NULL, 0) != 0 || slice(items, 4) != 4 || slice(items, 0) != 0) return 1;
+  if (result_ref(NULL) || result_ref(items)) return 13;
   const uint8_t bits[] = {0, 1, 0};
   if (flags(bits, 3) != 3 || flag(1) != 1 || reference(items) != 0) return 9;
 #ifdef TEST_JNI
   size_t answer = 99;
   const intptr_t out = (intptr_t)&answer;
+  Java_stops_result_ref(NULL, NULL, out, 0);
+  if (answer != 0) return 14;
+  uint8_t output[] = {1, 1};
+  if (from_c(output, 2) || output[1] != 0) return 15;
+  result_address = items;
+  optional_address = &valid;
+  if (from_c(output, 2)) return 16;
   Java_stops_slice(NULL, NULL, out, 0, 0);
   if (answer != 0) return 10;
   Java_stops_flags(NULL, NULL, out, (intptr_t)bits, 3);
@@ -81,11 +101,22 @@ int main(int count, char **words) {
   if (strcmp(name, "bad-bit") == 0) flag(2);
   if (strcmp(name, "bad-element") == 0) flags(bad, 3);
   if (strcmp(name, "misaligned-slice") == 0) slice(odd, 1);
+  const size_t oversized = INTPTR_MAX / sizeof(uint32_t) + 1;
+  if (strcmp(name, "oversized-slice") == 0) slice((const void *)storage, oversized);
+  if (strcmp(name, "misaligned-result") == 0) result_ref(odd);
   if (strcmp(name, "null-ref") == 0) reference(NULL);
   if (strcmp(name, "misaligned-ref") == 0) reference(odd);
 #ifdef TEST_JNI
   size_t answer = 0;
   const intptr_t out = (intptr_t)&answer;
+  if (strcmp(name, "jni-oversized-slice") == 0) Java_stops_slice(NULL, NULL, out, (intptr_t)storage, oversized);
+  if (strcmp(name, "jni-misaligned-result") == 0) Java_stops_result_ref(NULL, NULL, out, (intptr_t)odd);
+  if (strcmp(name, "written-element") == 0) written = 2;
+  if (strcmp(name, "returned-null") == 0) flag_address = NULL;
+  if (strcmp(name, "returned-flag") == 0) flag_address = bad + 2;
+  if (strcmp(name, "returned-optional") == 0) optional_address = bad + 2;
+  if (strcmp(name, "returned-result") == 0) result_address = odd;
+  if (written || strncmp(name, "returned-", 9) == 0) from_c(storage, sizeof storage);
   if (strcmp(name, "jni-bit") == 0) Java_stops_flag(NULL, NULL, out, 2);
   if (strcmp(name, "jni-element") == 0) Java_stops_flags(NULL, NULL, out, (intptr_t)bad, 3);
   if (strcmp(name, "jni-null-slice") == 0) Java_stops_slice(NULL, NULL, out, 0, 5);

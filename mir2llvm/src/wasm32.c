@@ -30,6 +30,7 @@ static void *take(u32 size, u32 align) {
 	return (void *)mir2llvm_wasm_rt_allocate(&heap, &op, (u32)&__heap_base, __builtin_wasm_memory_size(0), size, align);
 }
 EXPORT("allocate") void *mir2llvm_allocate(u32 size, u32 align) {
+	if (!size) return (void *)align;
 	void *ptr = take(size, align);
 	if (!ptr && grow()) ptr = take(size, align);
 	if (op.head) mir2llvm_wasm_rt_pop(&heap, op.index, *(u32 *)op.head);
@@ -41,8 +42,19 @@ void *mir2llvm_allocate_zeroed(u32 size, u32 align) {
 	return ptr ? __builtin_memset(ptr, 0, size) : 0;
 }
 EXPORT("deallocate") void mir2llvm_deallocate(void *ptr, u32 size, u32 align) {
+	if (!size) return;
+	if (!ptr) __builtin_trap();
+	/* Match the proven allocator's representable-room guard before reading
+	 * the over-alignment header. An invalid request must not dereference an
+	 * arbitrary caller address on its way to the release sentinel. */
+	const u32 most = 0x7ffffff0u;
+	if (!align || (align & (align - 1)) || size > most
+		|| (align > 16 && (align > most || size > most - align || align % 16)))
+		__builtin_trap();
 	u32 *raw = align > 16 ? (u32 *)((u32 *)ptr)[-1] : ptr;
-	*raw = mir2llvm_wasm_rt_release(&heap, (u32)raw, size, align);
+	u32 next = mir2llvm_wasm_rt_release(&heap, (u32)raw, size, align);
+	if (next == ~0u) __builtin_trap();
+	*raw = next;
 }
 static _Bool resize(void *block, u32 old, u32 size, u32 align) {
 	return mir2llvm_wasm_rt_resize(&heap, &op, __builtin_wasm_memory_size(0), (u32)block, old, size, align);

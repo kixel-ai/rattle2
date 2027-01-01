@@ -1,4 +1,5 @@
 pub mod Allows
+from RattleLanguage.Proofs.Usable.Conditions use IsPowerOfTwo
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, max, min, pos, true, ℕ, ℤ,
     ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
@@ -24,6 +25,9 @@ fits size i whole =
 
 abbrev pub padded : ℕ → ℕ → ℕ
 padded size align = cond (ltb 16 align) (size + align) size
+
+abbrev pub power_of_two : ℕ → Type 0
+power_of_two align = IsPowerOfTwo align
 
 abbrev pub empty : List ℕ
 empty = replicate 104 0

@@ -41,6 +41,21 @@ pub struct Scope {
 struct Top {
     pairs: Vec<(usize, Vec<usize>)>,
     live: Vec<Live>,
+    /// Object, offset and length of every paired pointer that the loop
+    /// already treats as lacking provenance.
+    missing: HashSet<(usize, u64, u64)>,
+}
+
+fn missing_origins<'a>(
+    state: &'a State,
+    pairs: &'a [(usize, Vec<usize>)],
+) -> impl Iterator<Item = (usize, u64, u64)> + 'a {
+    pairs.iter().flat_map(|(_, pair)| pair).flat_map(|&index| {
+        state.objects[index]
+            .bytes
+            .missing_origins()
+            .map(move |(at, len)| (index, at, len))
+    })
 }
 
 /// Checks a function of LLVM's against one of MIR's.
@@ -631,6 +646,10 @@ impl<'m, 'p> Walk<'m, 'p> {
         state
             .regions
             .retain(|it| rest.iter().all(|way| way.regions.contains(it)));
+        state.exposed_origins.retain(|address, origin| {
+            rest.iter()
+                .all(|way| way.exposed_origins.get(address) == Some(origin))
+        });
         state.idle.clear();
         // An object that a way bound to memory that is gone is unbound again.
         for index in 0..state.objects.len() {
@@ -697,6 +716,9 @@ impl<'m, 'p> Walk<'m, 'p> {
                     let own = &mut state.objects[index];
                     let mut whole = Rope::hole(own.size);
                     whole.write(&mut self.m.terms, 0, &bytes)?;
+                    for way in ways {
+                        whole.keep_missing_origins(&mut self.m.terms, &way.objects[index].bytes)?;
+                    }
                     own.bytes = whole.into();
                     left.remove(&index);
                 }
@@ -709,7 +731,13 @@ impl<'m, 'p> Walk<'m, 'p> {
             let start = self.m.terms.zero();
             let own = &mut state.objects[index];
             own.bytes = match own.narrow {
-                None => Rope::slice(space, start, 0, own.size),
+                None => {
+                    let mut whole = Rope::slice(space, start, 0, own.size);
+                    for way in ways {
+                        whole.keep_missing_origins(&mut self.m.terms, &way.objects[index].bytes)?;
+                    }
+                    whole
+                }
                 Some(bits) => {
                     let any = self.m.terms.variable(bits);
                     // A way may not have written it.
@@ -784,6 +812,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             storages: state.live.len(),
             locals: state.locals.len(),
             top: Some(Top {
+                missing: missing_origins(&state, &pairs).collect(),
                 pairs,
                 live: state.live.clone(),
             }),
@@ -807,6 +836,9 @@ impl<'m, 'p> Walk<'m, 'p> {
         };
         if state.live != top.live {
             return failed("a loop goes round with other memory");
+        }
+        if missing_origins(state, &top.pairs).any(|it| !top.missing.contains(&it)) {
+            return failed("a loop loses pointer provenance on the way back");
         }
         for (local, pair) in top.pairs.clone() {
             self.is_paired(state, local, &pair)?;
@@ -1748,7 +1780,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                 }
                 let to = self.number(state, &Type_::Pointer, to)?;
                 self.same(state, at, to, &|| "an atomic at another address".into())?;
-                self.reaches(state, to, scalar.bytes, scalar.bytes, true)?;
+                self.reaches(state, to, scalar.bytes, scalar.bytes, true, None)?;
                 for (own, it) in own.into_iter().zip(given) {
                     let it = self.number(state, &register, it)?;
                     self.same(state, own, it, &|| "an operand of an atomic".into())?;

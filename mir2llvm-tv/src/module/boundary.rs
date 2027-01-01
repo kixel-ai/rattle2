@@ -597,7 +597,7 @@ impl State {
         Ok(())
     }
 
-    fn resolve(&self, m: &mut Module, value: Value) -> Step<Value> {
+    fn resolve(&mut self, m: &mut Module, value: Value) -> Step<Value> {
         let Value::Pointer(bytes) = value else {
             return Ok(value);
         };
@@ -608,8 +608,8 @@ impl State {
                     required,
                     "JNI storage used before a null or alignment check",
                 );
-            } else if !self.path.contains(&required) {
-                return failed("C's room is used without a check for null");
+            } else {
+                m.prove_path(self, required, "C's room is used without a check for null");
             }
         }
         self.referents
@@ -618,7 +618,7 @@ impl State {
             .ok_or_else(|| Stop::Failed("untracked boundary address".into()))
     }
 
-    fn address_of(&self, m: &mut Module, op: &O) -> Step<(usize, usize)> {
+    fn address_of(&mut self, m: &mut Module, op: &O) -> Step<(usize, usize)> {
         self.resolve(m, self.reg(op)?)?.address()
     }
 
@@ -688,10 +688,12 @@ impl State {
                     let width = m.terms.width(own);
                     let first = m.terms.constant(first, width);
                     let end = m.terms.constant(end, width);
-                    let is_low = m.terms.less(false, own, first);
-                    let is_high = m.terms.less(false, own, end);
-                    let is_from = m.terms.not(is_low);
-                    let goal = m.terms.and(is_from, is_high);
+                    // `!range(first, end)` is a half-open modular interval.
+                    // Subtracting the lower bound before comparing keeps the
+                    // wrapped interval (where `end < first`) intact.
+                    let distance = m.terms.sub(own, first);
+                    let width = m.terms.sub(end, first);
+                    let goal = m.terms.less(false, distance, width);
                     m.prove_path(self, goal, "a boundary load is outside of its `!range`");
                 }
                 if *nonnull {
@@ -980,6 +982,20 @@ impl Module<'_> {
         Ok(self.terms.and(present, aligned))
     }
 
+    /// The address calculation in a boundary slice scan is only valid while
+    /// `len * element_size` fits in the target's signed address range.
+    fn valid_slice_length(&mut self, len: T, size: u64) -> Step<T> {
+        let bits = self.llvm.target.pointer_bits();
+        let max = (1_u128 << (bits - 1)) - 1;
+        let cap = if size == 0 {
+            max
+        } else {
+            max / u128::from(size)
+        };
+        let cap = self.terms.constant(cap, self.terms.width(len));
+        Ok(self.terms.at_most(false, len, cap))
+    }
+
     /// A jlong and the contents of its buffer are independent. Keep the
     /// address symbolic until a dereference, even on paths that must abort.
     fn jni_buffer(&mut self, state: &mut State, storage: Value, valid: &mut T) -> Step<Value> {
@@ -1223,7 +1239,10 @@ impl Module<'_> {
                 );
             }
             let empty = self.zero_at(bytes, 8)?;
+            let len = self.terms.concat(read(bytes, 8, 8)?);
+            let bounded = self.valid_slice_length(len, shape.size)?;
             let usable = self.valid_address(bytes, shape.align, false)?;
+            let usable = self.terms.and(usable, bounded);
             return Ok(self.terms.or(usable, empty));
         }
         if binding.borrows.contains(&path)
@@ -1461,10 +1480,13 @@ impl Module<'_> {
                         let expected = self.terms.pick(null, replacement, address);
                         bytes[..8].copy_from_slice(&bits(&mut self.terms, expected));
                         let present = self.terms.not(null);
-                        let usable = self.terms.and(present, aligned);
-                        let one = self.terms.or(usable, empty);
                         let id = self.element(arg.id).ok_or("slice without element")?;
                         let size = self.shape(id)?.size;
+                        let len = self.terms.concat(&bytes[8..16]);
+                        let bounded = self.valid_slice_length(len, size)?;
+                        let usable = self.terms.and(present, aligned);
+                        let usable = self.terms.and(usable, bounded);
+                        let one = self.terms.or(usable, empty);
                         let element: Vec<_> = (0..size).map(|_| self.terms.variable(8)).collect();
                         let is_valid = self.valid_tags(id, &element)?;
                         if self.terms.is_true(is_valid) {
@@ -1472,7 +1494,7 @@ impl Module<'_> {
                         } else {
                             let all = self.terms.variable(1);
                             slices.push(Elements {
-                                address: bytes[..8].to_vec(),
+                                address: bits(&mut self.terms, expected),
                                 len: self.terms.concat(&bytes[8..16]),
                                 empty,
                                 usable,
@@ -1540,6 +1562,56 @@ impl Module<'_> {
                     .path
                     .push(self.valid_address(&bytes, shape.align, maybe)?);
             } else if !export
+                && let Mode::Slice(align) = arg.mode
+                && matches!(
+                    self.types.get(arg.id),
+                    Type::Named(path, _) if path == interface::MUT_SLICE
+                )
+            {
+                // C may write every element of a mutable slice. Model the
+                // post-call bytes independently and require the scan to
+                // validate them before MIR can read them.
+                let id = self.element(arg.id).ok_or("slice without element")?;
+                let size = self.shape(id)?.size;
+                let len = self.terms.concat(&bytes[8..16]);
+                let empty = self.zero_at(&bytes, 8)?;
+                let null = self.zero_at(&bytes, 0)?;
+                let present = self.terms.not(null);
+                let address_term = self.terms.concat(&bytes[..8]);
+                let aligned = self.terms.is_aligned(address_term, align);
+                let replacement = self.terms.number(align)?;
+                let expected = self.terms.pick(null, replacement, address_term);
+                let address = bits(&mut self.terms, expected);
+                let bounded = self.valid_slice_length(len, size)?;
+                let usable = self.terms.and(present, aligned);
+                let usable = self.terms.and(usable, bounded);
+                // The slice passed into C is already a valid MIR value. C
+                // cannot change its address or length registers, so retain
+                // that pre-call fact while modeling independently written
+                // elements below.
+                let base = self.terms.or(empty, usable);
+                state.path.push(base);
+                let element: Vec<_> = (0..size).map(|_| self.terms.variable(8)).collect();
+                let is_valid = self.valid_tags(id, &element)?;
+                let one = if self.terms.is_true(is_valid) {
+                    self.terms.or(usable, empty)
+                } else {
+                    let all = self.terms.variable(1);
+                    slices.push(Elements {
+                        address,
+                        len,
+                        empty,
+                        usable,
+                        id,
+                        size,
+                        align,
+                        all,
+                    });
+                    let usable = self.terms.and(usable, all);
+                    self.terms.or(empty, usable)
+                };
+                valid = self.terms.and(valid, one);
+            } else if !export
                 && let Some((align, maybe)) = match arg.mode {
                     Mode::Room(maybe) => Some((8, maybe)),
                     Mode::Opaque(maybe) => Some((1, maybe)),
@@ -1576,7 +1648,35 @@ impl Module<'_> {
             });
         }
         if !export {
-            valid = self.valid_tags(result.id, &returned)?;
+            if let Mode::Reference(id, maybe) = result.mode
+                && self.element(id).is_none()
+            {
+                let shape = self.shape(id)?;
+                let contents: Vec<_> = (0..shape.size).map(|_| self.terms.variable(8)).collect();
+                let null = self.zero_at(&returned, 0)?;
+                let address = self.valid_address(&returned, shape.align, maybe)?;
+                let valid_contents = self.valid_tags(id, &contents)?;
+                let checked = if maybe {
+                    self.terms.or(null, valid_contents)
+                } else {
+                    valid_contents
+                };
+                let one = self.terms.and(address, checked);
+                valid = self.terms.and(valid, one);
+                let ptr = state.allocate(
+                    Owner::Input,
+                    shape.align,
+                    contents.iter().copied().map(Some).collect(),
+                );
+                let (root, _) = ptr.address()?;
+                state.referents.insert(returned[..8].to_vec(), ptr);
+                let usable = self.valid_address(&returned, shape.align, false)?;
+                state.present.insert(returned[..8].to_vec(), usable);
+                answers.push((root, contents));
+            } else {
+                let result_valid = self.valid_tags(result.id, &returned)?;
+                valid = self.terms.and(valid, result_valid);
+            }
             for (root, id, null) in written {
                 let size = state.memory[root].bytes.len();
                 let contents: Vec<_> = (0..size).map(|_| self.terms.variable(8)).collect();

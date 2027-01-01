@@ -37,5 +37,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m12/harden-mir2llvm-boundary-and-tv-soundness.md`](/quest/m12/harden-mir2llvm-boundary-and-tv-soundness.md) - sibling C/JNI/wasm32 boundary validation fixes
 - [`/quest/m12/expand-snek-ffi-fuzz-coverage.md`](/quest/m12/expand-snek-ffi-fuzz-coverage.md) - adds callbacks, opaque `Copy` records, and adversarial Python/JS inputs to `snek-ffi-fuzz`

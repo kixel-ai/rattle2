@@ -1452,7 +1452,7 @@ fn small(folder: &Path, has_debug: bool, runtimes: &Runtimes) -> Result<()> {
 }
 
 /// Has this do something with what C can call of `stops.mir`.
-fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
+fn with_stops<T>(imports: bool, then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
     let lent = |name: &str, ty: &str| {
         format!(
             "public_fn stops::{name} {{\nparameter it \"{ty}\" \"stops::Lent\"\nresult \"usize\"\n}}\n"
@@ -1473,6 +1473,13 @@ fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
         "public_fn stops::flags {\nparameter it \"&[bool]\"\nresult \"usize\"\n}\n".to_string(),
         "public_fn stops::flag {\nparameter it \"bool\"\nresult \"usize\"\n}\n".to_string(),
         "public_fn stops::reference {\nparameter it \"&u32\"\nresult \"usize\"\n}\n".to_string(),
+        "public_type stops::Err {\nfield \"set\" \"()\" private\n}\n".to_string(),
+        "public_fn stops::result_ref {\nparameter it \"Result<&u32, Err>\"\nresult \"usize\"\n}\n".to_string(),
+        "public_fn stops::from_c {\nparameter it \"&'static mut [bool]\"\nresult \"usize\"\n}\n".to_string(),
+        "public_import stops::write_flags {\nunsafe\nparameter it \"&'static mut [bool]\"\nresult \"()\"\n}\n".to_string(),
+        "public_import stops::read_flag {\nunsafe\nresult \"&'static bool\"\n}\n".to_string(),
+        "public_import stops::read_optional {\nunsafe\nresult \"Option<&'static bool>\"\n}\n".to_string(),
+        "public_import stops::read_result {\nunsafe\nresult \"Result<&'static u32, Err>\"\n}\n".to_string(),
         "public_type stops::Bool {\nrepr \"C\"\nfield \"value\" \"bool\" public\n}\n".to_string(),
         "public_fn stops::invalid_bool {\nparameter it \"Bool\" \"stops::Bool\"\nresult \"usize\"\n}\n".to_string(),
         lent("lent", "&Lent"),
@@ -1491,6 +1498,7 @@ fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
         "flags",
         "flag",
         "reference",
+        "result_ref",
         "invalid_bool",
         "lent",
         "passed",
@@ -1501,13 +1509,22 @@ fn with_stops<T>(then: impl FnOnce(&Request) -> Result<T>) -> Result<T> {
         "has_page",
         "has_huge",
     ];
-    let binding = Binding {
+    let mut binding = Binding {
         exports: names
             .map(|it| (format!("stops::{it}"), it.to_string()))
             .into(),
         borrows: ["stops::Lent".to_string()].into(),
         ..Binding::default()
     };
+    // The standalone caller supplies the imports. The linked library has no driver.
+    if imports {
+        binding
+            .exports
+            .insert("stops::from_c".into(), "from_c".into());
+        binding.imports = ["write_flags", "read_flag", "read_optional", "read_result"]
+            .map(|it| (format!("stops::{it}"), it.to_string()))
+            .into();
+    }
     let program = rattle_ir::parse::parse(include_str!("stops.mir"))?;
     let binding = kit::checked(&binding, &program, &interface)?;
     let request = Request {
@@ -1523,16 +1540,29 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = &variant.options;
     let module = folder.join("module.ll");
-    let text = with_stops(|it| kit::translate(include_str!("stops.mir"), it, options))?;
+    let text = with_stops(true, |it| {
+        kit::translate(include_str!("stops.mir"), it, options)
+    })?;
+    // Both instantiations of read_flag have one C declaration.
+    if text.matches("declare ptr @read_flag(").count() != 1 {
+        return Err("expected a single declaration of read_flag".into());
+    }
     std::fs::write(&module, text).map_err(|it| it.to_string())?;
     // Exercise the actual JNI entry points with the native calling convention.
     // None of these functions calls into the JVM.
-    let jni = with_stops(|request| {
+    let jni = with_stops(false, |request| {
         let binding = Binding {
             jni: true,
-            exports: ["slice", "flags", "flag", "reference", "invalid_bool"]
-                .map(|it| (format!("stops::{it}"), format!("Java_stops_{it}")))
-                .into(),
+            exports: [
+                "slice",
+                "flags",
+                "flag",
+                "reference",
+                "result_ref",
+                "invalid_bool",
+            ]
+            .map(|it| (format!("stops::{it}"), format!("Java_stops_{it}")))
+            .into(),
             ..Binding::default()
         };
         let program = rattle_ir::parse::parse(include_str!("stops.mir"))?;
@@ -1570,12 +1600,21 @@ fn stops(folder: &Path, variant: &Variant, runtimes: &Runtimes) -> Result<String
             "bad-bit",
             "bad-element",
             "misaligned-slice",
+            "oversized-slice",
+            "misaligned-result",
+            "written-element",
+            "returned-null",
+            "returned-flag",
+            "returned-optional",
+            "returned-result",
             "null-ref",
             "misaligned-ref",
             "jni-bit",
             "jni-element",
             "jni-null-slice",
             "jni-misaligned-slice",
+            "jni-oversized-slice",
+            "jni-misaligned-result",
             "jni-null-ref",
             "jni-misaligned-ref",
             "jni-null-out",
@@ -1605,7 +1644,7 @@ fn linked_stops(folder: &Path, level: u32) -> Result<String> {
         facts: Facts::ALL,
         ..NativeOptions::new(tools::host())
     };
-    let (module, exports) = with_stops(|it| {
+    let (module, exports) = with_stops(false, |it| {
         let program = rattle_ir::parse::parse(include_str!("stops.mir"))?;
         let exports = it.binding.map(|it| it.exports.values().cloned().collect());
         Ok((

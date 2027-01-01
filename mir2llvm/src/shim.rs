@@ -131,10 +131,7 @@ impl<'t> Emitter<'t> {
         }
         let way = Way::Parts(parts.clone());
         let (symbol, text) = (&shim.symbol, result_text(&way));
-        self.imported.push(format!(
-            "declare {text} @{symbol}({}) nounwind\n",
-            declared.join(", ")
-        ));
+        self.declare_import(symbol, &text, &declared)?;
         // A panic that gets to a shim ends the process.
         let call = format!("call {text} @{symbol}({}) nounwind", given.join(", "));
         if parts.is_empty() {

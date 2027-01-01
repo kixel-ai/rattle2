@@ -158,6 +158,13 @@ fn hardware_calls_require_the_right_target_and_feature() {
         }
         let disabled = flags(&format!("+{feature},-{feature}"));
         assert!(check(native, &disabled, call).is_err());
+        if native == arm64 {
+            for cpu in ["apple-m1", "neoverse-n1"] {
+                let attrs = format!(" \"target-cpu\"=\"{cpu}\"");
+                check(native, &attrs, call).unwrap();
+                assert!(check(native, &(attrs + &flags(&format!("-{feature}"))), call).is_err());
+            }
+        }
     }
     // Generic AArch64 has NEON, until a flag takes it or what it needs away.
     for count in [8, 16] {
@@ -222,6 +229,182 @@ fn pointer_provenance_casts_are_not_interchangeable() {
             "{all:?}"
         );
     }
+}
+
+#[test]
+fn memory_access_rejects_a_pointer_reaching_another_parameter() {
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u8 {
+        term t0 = [u8; 1]
+        let _2: usize let _3: non_null let _4: t0 let _5: u8
+        _2 = intrinsic addr(_0)
+        _3 = intrinsic with_addr(_0, _2)
+        _4 = load *(_3: t0)
+        _5 = extract _4.0.0
+        return _5
+    }";
+    let module = validates(mir);
+    let wrong = module.replacen("ptrtoaddr ptr %a0", "ptrtoaddr ptr %a1", 1);
+    assert_ne!(wrong, module);
+    let all = verdicts(mir, &wrong);
+    assert!(
+        all.iter().any(|v| {
+            v.kind == Kind::Failed
+                && v.findings
+                    .iter()
+                    .any(|f| f.why.contains("ptrtoaddr") || f.why.contains("WithAddr"))
+        }),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn equal_addresses_do_not_authorize_access_through_another_parameter() {
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u8 {
+        term t0 = [u8; 1]
+        let _2: usize let _3: usize let _4: raw_pointer let _5: t0 let _6: u8
+        _2 = intrinsic addr(_0)
+        _3 = intrinsic addr(_1)
+        _4 = intrinsic with_addr(_0, _3)
+        _5 = load *(_1: t0)
+        _6 = extract _5.0.0
+        return _6
+    }";
+    let module = validates(mir);
+    let wrong = module.replace(
+        "%v6 = load i8, ptr %a1, align 1",
+        "%v6 = load i8, ptr %v5, align 1",
+    );
+    assert_ne!(wrong, module);
+    let all = verdicts(mir, &wrong);
+    assert!(
+        all.iter().any(|v| {
+            v.kind == Kind::Failed
+                && v.findings
+                    .iter()
+                    .any(|f| f.why.contains("touches 1 bytes where MIR touches nothing"))
+        }),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn dereferences_require_exposure_on_every_path() {
+    for (operation, verb) in [
+        ("_5 = load *(_4: u8)", "loads"),
+        ("store *(_4: u8) = 1:u8", "stores"),
+        ("_6 = load *(_4: t0) store *(_1: t0) = _6", "copies"),
+        ("_6 = load *(_1: t0) store *(_4: t0) = _6", "writes"),
+    ] {
+        let mir = format!(
+            "fn t::f(_0: non_null, _1: non_null, _2: bool) -> u32 {{
+                term t0 = [u64; 8]
+                let _3: usize let _4: raw_pointer let _5: u8 let _6: t0
+                _3 = intrinsic expose_provenance(_0)
+                _4 = intrinsic with_exposed_provenance(_3)
+                {operation}
+                return 0:u32
+            }}"
+        );
+        validates(&mir);
+        for replacement in [
+            "_3 = intrinsic addr(_0)",
+            "cond _2 { _3 = intrinsic expose_provenance(_0) } _3 = intrinsic addr(_0)",
+        ] {
+            let missing = mir.replace("_3 = intrinsic expose_provenance(_0)", replacement);
+            let module = translate(&missing);
+            let all = verdicts(&missing, &module);
+            let reason = format!("{verb} through a pointer without provenance");
+            assert!(
+                all.iter().any(|v| v.kind == Kind::Failed
+                    && v.findings.iter().any(|f| f.why.contains(&reason))),
+                "{reason}: {all:?}\n{module}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_loop_cannot_restore_a_missing_pointer_origin() {
+    let mir = "fn t::f(_0: non_null) -> u8 {
+        let _1: raw_pointer let _2: usize let _3: bool let _4: u8
+        _1 = address_of *(_0: u8)
+        _2 = intrinsic addr(_0)
+        _3 = 0:bool
+        loop {
+            _4 = load *(_1: u8)
+            cond _3 { return _4 } else {}
+            _1 = intrinsic with_exposed_provenance(_2)
+            _3 = 1:bool
+        }
+    }";
+    validates(&mir.replace("addr(_0)", "expose_provenance(_0)"));
+    let all = verdicts(mir, &translate(mir));
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loop") && f.why.contains("provenance"))),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn a_join_cannot_restore_a_missing_pointer_origin() {
+    let mir = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: usize let _3: raw_pointer let _4: u8
+        _2 = intrinsic addr(_0)
+        cond _1 { _3 = intrinsic with_exposed_provenance(_2) }
+        else { _3 = address_of *(_0: u8) }
+        _4 = load *(_3: u8)
+        return _4
+    }";
+    validates(&mir.replace("addr(_0)", "expose_provenance(_0)"));
+    let all = verdicts(mir, &translate(mir));
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn spilled_pointers_at_the_same_address_keep_separate_origins() {
+    let mir = "fn t::f(_0: non_null) -> u8 {
+        let _1: usize let _2: raw_pointer let _3: raw_pointer let _4: u8
+        _1 = intrinsic addr(_0)
+        _2 = intrinsic with_exposed_provenance(_1)
+        _2 = intrinsic with_exposed_provenance(_1)
+        _3 = address_of *(_0: u8)
+        _3 = address_of *(_0: u8)
+        _4 = load *(_3: u8)
+        return _4
+    }";
+    validates(mir);
+    let missing = mir.replace("load *(_3", "load *(_2");
+    let all = verdicts(&missing, &translate(&missing));
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}"
+    );
+}
+
+#[test]
+fn reloaded_indexed_pointer_with_usize_index_is_valid() {
+    let mir = "type t::Pair { variant(u8, u32) }
+        fn t::f(_0: non_null, _1: usize) -> u32 {
+            term t0 = t::Pair term t1 = [t0; 4]
+            let _2: raw_pointer let _3: u32
+            _2 = address_of *(_0: t1)[_1]
+            _2 = address_of *(_2: t0).0.1
+            _3 = load *(_2: u32)
+            return _3
+        }";
+    validates(mir);
 }
 
 #[test]

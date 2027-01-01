@@ -65,8 +65,7 @@ pub enum Private {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reg {
     Term(T),
-    /// A pointer value. `None` means it was reconstructed from an integer and
-    /// therefore has no object provenance.
+    /// An address and its provenance, if any.
     Pointer(T, Option<T>),
     /// This, or poison unless the second holds. It belongs to the register, as the same term may be fine in another.
     Lane(T, T),
@@ -131,6 +130,9 @@ pub struct State {
     pub marks: Rc<HashSet<Mark>>,
     pub space: Space,
     pub regions: Vec<Region>,
+    /// An integer can recover an origin only if every path exposed that
+    /// exact address with the same origin.
+    pub exposed_origins: HashMap<T, Option<T>>,
     pub locals: Vec<Option<Value>>,
     pub objects: Vec<Object>,
     pub live: Vec<Live>,
@@ -321,6 +323,7 @@ impl<'p> Walk<'_, 'p> {
             marks: Rc::default(),
             space,
             regions: Vec::new(),
+            exposed_origins: HashMap::new(),
             locals: Vec::new(),
             objects: Vec::new(),
             live: Vec::new(),
@@ -745,9 +748,10 @@ impl<'p> Walk<'_, 'p> {
             if writes.is_empty() {
                 self.notes.order.push(index);
             }
+            let values = bytes.for_pairing(&self.m.terms);
             match writes.last_mut() {
-                Some(last) if last.0 == self.interval => last.1 = (*bytes).clone(),
-                _ => writes.push((self.interval, (*bytes).clone())),
+                Some(last) if last.0 == self.interval => last.1 = values,
+                _ => writes.push((self.interval, values)),
             }
             self.loops.iter_mut().for_each(|it| {
                 it.1.insert(index);
@@ -797,8 +801,10 @@ impl<'p> Walk<'_, 'p> {
         address: T,
         size: u64,
         is_write: bool,
+        origin: Option<T>,
     ) -> Step<Option<Space>> {
         let (base, offset) = self.m.terms.split_address(address);
+        let origin = origin.map(|it| self.m.terms.split_address(it).0);
         let mut all = state.regions.clone();
         for it in &state.live {
             let size = self.m.terms.number(it.size)?;
@@ -811,6 +817,9 @@ impl<'p> Walk<'_, 'p> {
         // The last are the likeliest.
         for it in all.iter().rev() {
             let (own, start) = self.m.terms.split_address(it.address);
+            if origin.is_some_and(|origin| !self.m.terms.has_additive_term(it.address, origin)) {
+                continue;
+            }
             let Some(room) = self.m.terms.known(it.size) else {
                 continue;
             };
@@ -830,6 +839,9 @@ impl<'p> Walk<'_, 'p> {
         let mut goal = self.m.terms.bit(false);
         let needed = self.m.terms.number(size)?;
         for it in all.iter().filter(|it| it.space.is_none()) {
+            if origin.is_some_and(|origin| !self.m.terms.has_additive_term(it.address, origin)) {
+                continue;
+            }
             let inside = self.m.terms.sub(address, it.address);
             let fits = self.m.terms.at_most(false, needed, it.size);
             let room = self.m.terms.sub(it.size, needed);
@@ -884,6 +896,9 @@ impl<'p> Walk<'_, 'p> {
             Reg::Lane(..) => return Err("storing what may be poison".into()),
             Reg::Term(it) if self.m.terms.width(*it).is_multiple_of(8) => {
                 rope.push_term(&self.m.terms, *it)
+            }
+            Reg::Pointer(it, origin) if *origin != Some(*it) => {
+                rope.push(size, Piece::Pointer(*it, *origin))
             }
             Reg::Pointer(it, _) => rope.push_term(&self.m.terms, *it),
             Reg::Term(it) => rope.push(size, Piece::Narrow(*it)),
@@ -950,7 +965,14 @@ impl<'p> Walk<'_, 'p> {
             return Ok(Reg::Lanes(lanes));
         }
         match (ty, self.term_of(bytes)?) {
-            (llvm::Ty::Pointer, Reg::Term(it)) => Ok(Reg::Pointer(it, Some(it))),
+            (llvm::Ty::Pointer, Reg::Term(it)) => {
+                let origin = match bytes.pieces() {
+                    [(_, Piece::Pointer(_, origin))] => *origin,
+                    parts if parts.iter().any(|p| matches!(p.1, Piece::Pointer(..))) => None,
+                    _ => Some(it),
+                };
+                Ok(Reg::Pointer(it, origin))
+            }
             (_, it) => Ok(it),
         }
     }

@@ -38,7 +38,7 @@ Implementation steps:
 
 ## Related
 
-- [Release snek-v0.3.0 with macOS proving and universal LLVM backend fallback](/quest/m19/release-snek-v0-3-0.md) - next release that benefits from proof-canaried promotion
+- [Published snek-v0.3.0](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) shipped cleanly before the next release benefits from proof-canaried promotion
 
 ## Hosts
 

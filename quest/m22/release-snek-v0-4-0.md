@@ -4,11 +4,11 @@
 
 Publish `snek-v0.4.0` from `main` via [`.github/workflows/release.yml`](/.github/workflows/release.yml) with all new packages and channels live (GitHub Release tarballs + Windows `.zip` + `.deb` + `.rpm` + attestations, `kixel-ai/homebrew-tap`, signed `https://snek.kixel.me/apt` and `https://snek.kixel.me/rpm`, `winget` `kixel-ai.snek` bootstrap, auto-managed LLVM 23 + Binaryen 133 bundles from `https://snek.kixel.me/mir`, standalone `snek toolchain`, and `snek init`), confirm `install-check.yml` passes green, and file downstream pin-update issues in `moq-dev/moq` and `moq-dev/kodecs`.
 
-Non-goals: replacing or delaying [`/quest/m19/release-snek-v0-3-0.md`](/quest/m19/release-snek-v0-3-0.md) (which ships macOS proving first as `snek-v0.3.0`), or publishing website copy before `snek-v0.4.0` channels pass live verification (handled next in [`website-downloads-and-getting-started.md`](/quest/m22/website-downloads-and-getting-started.md)).
+Non-goals: replacing or delaying the cleanly shipped [`snek-v0.3.0`](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) (which ships macOS proving first), or publishing website copy before `snek-v0.4.0` channels pass live verification (handled next in [`website-downloads-and-getting-started.md`](/quest/m22/website-downloads-and-getting-started.md)).
 
 ## Plan
 
-- Confirm [`/quest/m19/release-snek-v0-3-0.md`](/quest/m19/release-snek-v0-3-0.md) has shipped (or bump past whatever latest `snek-v*` release exists).
+- Confirm the cleanly shipped [`snek-v0.3.0`](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) release (or bump past whatever latest `snek-v*` release exists).
 - Trigger `gh workflow run release.yml --ref main -f version=0.4.0` and wait for:
   - All 4 platform builds + `.deb`/`.rpm` checks + `SHA256SUMS` + `actions/attest-build-provenance` + `gh release create snek-v0.4.0 --latest`.
   - Dispatched publishers: `release-brew.yml` (`kixel-ai/homebrew-tap`), `apt-repo.yml` (`https://snek.kixel.me/apt`), and `rpm-repo.yml` (`https://snek.kixel.me/rpm`).
@@ -28,5 +28,5 @@ Non-goals: replacing or delaying [`/quest/m19/release-snek-v0-3-0.md`](/quest/m1
 
 ## Related
 
-- [Release snek-v0.3.0 with macOS proving and universal LLVM backend fallback](/quest/m19/release-snek-v0-3-0.md) - ships macOS proving first as `snek-v0.3.0`
+- [Published snek-v0.3.0](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) - shipped macOS proving cleanly first
 - [Publish website download links, install tabs, and getting-started docs](/quest/m22/website-downloads-and-getting-started.md) - unblocks immediately once `snek-v0.4.0` is live

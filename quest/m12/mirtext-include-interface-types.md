@@ -30,7 +30,7 @@ Implementation steps:
    - **Prevent `needs_64bit` / `declared` pollution:** run the root-function reachability loop first (recording `self.wide` and `self.reached` only for items reachable from exported `roots`), then seed the interface-only type IDs and drain them in a second pass with `wide`/`reached` recording disabled so an unread type whose `Term::Impl` touches `usize::to_le_bytes` or another crate cannot spuriously add `needs_64bit` (breaking `wasm32`/32-bit builds) or spurious `declared` entries.
 
 3. **Refresh helper bundles and affected MIR hashes:**
-   - Rebuild and pin the ARM64 helper bundles (`just packages` / `just stdlib-arm64` for `aarch64-linux` and `aarch64-darwin`, updating [`snek.toml:24-38`](/snek.toml#L24-L38) for the updated helper hashes, coordinating timing with [`release-snek-v0-3-0.md`](/quest/m19/release-snek-v0-3-0.md) if still open) and refresh every crate whose `.rpkg` gains newly emitted definitions via `just mir --upload`.
+   - Rebuild and pin the ARM64 helper bundles (`just packages` / `just stdlib-arm64` for `aarch64-linux` and `aarch64-darwin`, updating [`snek.toml:24-38`](/snek.toml#L24-L38) for the updated helper hashes, coordinated cleanly with the published [`snek-v0.3.0`](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0)) and refresh every crate whose `.rpkg` gains newly emitted definitions via `just mir --upload`.
 
 4. **Add direct regression fixtures in `mir2rs` and `snek ffi`:**
    - Add unread-borrowed fixtures directly in `mir2rs` and `snek ffi` covering ZST enums (`Bare1`), non-empty structs, structs with nested `Option`/`Vec` fields, and a crate whose unread public type references an impl calling `usize::to_le_bytes` (asserting `needs_64bit` and `declared` stay unchanged and `wasm32` still builds), plus negative refusal cases that must remain rejected under [`rattle-lower/src/safe.rs`](/rattle-lower/src/safe.rs)'s existing borrowed-view rules.
@@ -46,7 +46,7 @@ Implementation steps:
 
 ## Related
 
-- [Release snek-v0.3.0 with macOS proving and universal LLVM backend fallback](/quest/m19/release-snek-v0-3-0.md) - coordinate ARM64 helper bundle rebuilds around the `v0.3.0` cut
+- [Published snek-v0.3.0](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) - ARM64 helper bundle rebuilds coordinated cleanly around the `v0.3.0` cut
 
 ## Hosts
 

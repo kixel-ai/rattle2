@@ -11,6 +11,8 @@ Non-goals: keeping or adding prose rules for checks that CI enforces mechanicall
 Decided 2026-12-31 (orchestrator, `/quest-plan` context audit + user direction to replace prose with mechanical guards):
 - ✅ Gate this quest on [#871](https://github.com/kixel-ai/snek/pull/871) so prose rules are deleted from `AGENTS.md` only after their mechanical guards are live, and keep only genuinely non-mechanizable engineering principles in `AGENTS.md` (rejected: adding prose `quest.toml`/`catalog.py`/`dialect(Rust)` rules to `AGENTS.md`; editing `AGENTS.md` inline without maintainer agreement).
 
+Decided 2027-01-01 (maintainer): ✅ Approve both ~270-word AGENTS.md rewrite and minor .agents/skills/{rattle,antt} cleanups.
+
 1. **Delete from [`/AGENTS.md`](/AGENTS.md) (now mechanically guarded, global-duplicated, or stateful):**
    - **Mechanically guarded rules:** verbose `No new shadow ports in snek` prose (`line 30`, keeping one short sentence for arbitrary unprefixed names no prefix/oracle check can catch), verbose `Catalog & links` prose (`line 32`, keeping a brief `<!-- proven -->` + `just docs` marker reminder so agents know the syntax before hitting `[tests.docs]`, and keeping `**Proven**` tier discipline), and any prose rules for `#![dialect(Rust)]` or `quest.toml` `paths`/`cache`/`flake.lock` schema.
    - **Global-rule duplicates (`lines 8, 10`):** generic rewrite/no-compat-shim and LLM-first boilerplate already in global `AGENTS.md` (retain only the repo-specific delta: explicit FFI conversion/copy costs, `--json` diagnostics, and filing breaking-change issues on `moq-dev/moq`, `moq-dev/kodecs`, `moq-dev/metrics`).
@@ -30,10 +32,3 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` context audit + user direction t
    - Update stale `rattle2` wording in [`/.agents/skills/rattle/NOTICE`](/.agents/skills/rattle/NOTICE), [`/.agents/skills/antt/NOTICE`](/.agents/skills/antt/NOTICE), [`/.agents/skills/rattle/references/errors.md`](/.agents/skills/rattle/references/errors.md), and [`/.agents/skills/rattle/references/large.md`](/.agents/skills/rattle/references/large.md) (keeping attribution and Apache-2.0 notices intact).
    - Confirm `.claude/skills/rattle` and `.claude/skills/antt` symlinks stay valid.
 4. **Verify (tested only):** Run `just docs`, `just fix`, and `just ci`.
-
-## Waiting
-
-- Maintainer: Approve trimming [`/AGENTS.md`](/AGENTS.md) (~687 → ~270 words, replacing enforceable prose with mechanical CI guards) and cleaning [`/.agents/skills/{rattle,antt}`](/.agents/skills/rattle/SKILL.md) as scoped above (changing agent rules and skills requires maintainer agreement).
-  - Approve both the ~270-word `AGENTS.md` rewrite and the minor skill cleanups (Recommended) - cuts ~60% always-loaded tokens by moving enforceable rules into CI guards and keeping only high-signal engineering judgment
-  - Approve `AGENTS.md` edits only and leave `.agents/skills/{rattle,antt}` untouched - minimizes diff against upstream-adapted skills while cutting base-context bloat
-  - Drop this quest - keeps current `AGENTS.md` and skills unchanged even after the mechanical guards land

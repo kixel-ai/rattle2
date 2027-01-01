@@ -23,6 +23,12 @@ pub fn lower<'p>(
     mut exports: ExportSchema<'p>,
     request: &Request,
 ) -> LoweredUnit<'p> {
+    let mut types = types;
+    if let Some(binding) = exports.binding {
+        for name in &binding.opaque {
+            types.hide(name);
+        }
+    }
     exports.derive_heap(&types);
     let mut lowerer = Lowerer {
         types,
@@ -115,10 +121,8 @@ impl<'p> Lowerer<'_, 'p> {
 
     fn value(&mut self, ty: rattle_ir::syntax::Ty, environment: &Environment) -> Result<Id> {
         let id = self.types.resolve(ty, environment)?;
-        if !self.types.is_hidden(id) {
-            for abi in Abi::ALL {
-                self.types.layout(id, abi)?;
-            }
+        for abi in Abi::ALL {
+            self.types.layout(id, abi)?;
         }
         Ok(id)
     }
@@ -522,6 +526,11 @@ impl Walk<'_, '_, '_> {
             Statement::Exit(depth) => {
                 if let Some(it) = self.exits.iter_mut().rev().nth(*depth) {
                     *it = true;
+                } else {
+                    self.lowerer.record::<()>(Err(format!(
+                        "exit {depth} leaves the function, outside {} enclosing blocks or loops",
+                        self.exits.len()
+                    )));
                 }
                 self.is_live = false;
             }

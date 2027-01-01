@@ -337,8 +337,7 @@ pub fn check_chain(program: &str, folders: &[String]) -> Result<(), Error> {
 }
 
 fn check_commit(commit: &str) -> Result<(), Error> {
-    let is_digit = |it: char| it.is_ascii_digit() || ('a'..='f').contains(&it);
-    if commit.len() == 40 && commit.chars().all(is_digit) {
+    if snek_manifest::is_commit(commit) {
         Ok(())
     } else {
         Err(Error::BadCommit(commit.to_owned()))
@@ -369,8 +368,7 @@ fn check_word(word: &str) -> Result<(), Error> {
 
 /// Checks that this crate names something below the folder that it means.
 fn check_path(folder: &str, path: &str) -> Result<(), Error> {
-    let is_plain = |it: &str| !it.is_empty() && it != "." && it != "..";
-    if path.split('/').all(is_plain) {
+    if snek_manifest::is_relative(path) {
         Ok(())
     } else {
         Err(Error::BadPath(folder.to_owned(), path.to_owned()))

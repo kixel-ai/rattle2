@@ -22,8 +22,11 @@ fn library(rs: &str, axioms: Option<&str>, interface: &str, mir: &str, d: &str) 
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
         std::fs::write(path, text).expect("a file");
     };
-    write("snek.toml", "repository = \"a/b\"\n");
-    write("rattle/d/snek.toml", d);
+    write(
+        "snek.toml",
+        "[rattle]\ncommit = '0123456789012345678901234567890123456789'\nhosts = {}\n",
+    );
+    write("rattle/group/nested/d/snek.toml", d);
     write(
         "rattle/c/snek.toml",
         &format!("deps = [\"d\"]\n[rs]\nexports = [\"c::f\"]\n{rs}"),
@@ -131,4 +134,18 @@ fn a_model_only_crate_that_c_or_javascript_reaches() {
     let check = |models: &[String]| check_models(&package, None, &exports, models);
     assert_eq!(check(&["e".to_owned()]), Ok(()));
     refuses(check(&["d".to_owned()]), "`d` is `model-only`");
+}
+
+#[test]
+fn two_contracts_must_not_name_one_stand_in() {
+    let interface =
+        format!("{INTERFACE}declared d::nested::g {{\ntotal\nsource pub fn g() -> u32\n}}\n");
+    let mir = format!(
+        "{} fn d::nested::g() -> u32 {{ return 2:u32 }}",
+        MIR.replace("return _0", "_0 = call d::nested::g() return _0")
+    );
+    refuses(
+        library("[rs.stand-ins]\nd = 'real::d'", None, &interface, &mir, ""),
+        "same stand-in",
+    );
 }

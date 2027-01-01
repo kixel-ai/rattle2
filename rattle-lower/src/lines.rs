@@ -3,6 +3,7 @@
 //! No proof covers any of it. What isn't known isn't there, and a reader says so in place of a guess.
 
 use rattle_ir::proof::{hash_of, is_hash, read};
+use rattle_ir::syntax::Program;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
@@ -134,12 +135,12 @@ impl Lines {
 
     /// Reads the lines of the program in this folder from the store on this host. They are refused if they are of another proof or of
     /// other sources than the MIR there.
-    pub fn read(folder: &Path) -> Result<Lines> {
-        Lines::read_from(&rattle_ir::proof::store()?, folder)
+    pub fn read(folder: &Path, program: &Program) -> Result<Lines> {
+        Lines::read_from(&rattle_ir::proof::store()?, folder, program)
     }
 
     /// The same from another store.
-    pub fn read_from(store: &Path, folder: &Path) -> Result<Lines> {
+    pub fn read_from(store: &Path, folder: &Path, program: &Program) -> Result<Lines> {
         let hash = committed(folder)?;
         let path = store.join(format!("{hash}.lines"));
         let help = "`snek fetch` gets them";
@@ -150,10 +151,10 @@ impl Lines {
         if hash_of(text.as_bytes()) != hash {
             return Err(format!("{} is damaged; {help}", path.display()));
         }
-        Lines::parse(&text).map_err(|it| format!("{}: {it}", path.display()))
+        Lines::parse(&text, program).map_err(|it| format!("{}: {it}", path.display()))
     }
 
-    fn parse(text: &str) -> Result<Lines> {
+    fn parse(text: &str, program: &Program) -> Result<Lines> {
         let line = |it: &str| match it {
             "-" => Some(None),
             _ => it.parse().ok().map(Some),
@@ -167,6 +168,12 @@ impl Lines {
         while let Some(head) = rest.next() {
             let mut one = || {
                 let path = head.strip_prefix("fn ")?;
+                if lines.0.contains_key(path) {
+                    return None;
+                }
+                let body = program.functions.get(path)?.body.as_ref().ok()?;
+                let mut remaining = 0usize;
+                rattle_ir::marks::walk(body, &mut |_| remaining += 1);
                 let file = rest.next()?.to_owned();
                 let mut words = rest.next()?.split(' ');
                 let mut written = Written {
@@ -176,9 +183,14 @@ impl Lines {
                     statements: Vec::new(),
                 };
                 for it in rest.next()?.split_whitespace() {
-                    written.statements.extend(run(it)?);
+                    let run = run(it)?;
+                    if run.len() == 0 {
+                        return None;
+                    }
+                    remaining = remaining.checked_sub(run.len())?;
+                    written.statements.extend(run);
                 }
-                Some((path.to_owned(), written))
+                (remaining == 0).then(|| (path.to_owned(), written))
             };
             let (path, written) = one().ok_or_else(|| format!("no lines of a function: {head}"))?;
             lines.0.insert(path, written);

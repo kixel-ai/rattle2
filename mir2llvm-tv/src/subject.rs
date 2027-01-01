@@ -143,6 +143,7 @@ impl Subject {
             (None, Vec::new())
         };
         let own = Subject {
+            lines: Lines::read(folder, &program).ok(),
             program,
             interface: Some(interface),
             stand_ins,
@@ -150,8 +151,6 @@ impl Subject {
             aliases: rattle_lower::library::config::aliases(folder)?,
             exports,
             options: Self::options(target, Build::Plain)?,
-            // Nothing that is checked depends on them.
-            lines: Lines::read(folder).ok(),
             binding,
             plain,
             web,

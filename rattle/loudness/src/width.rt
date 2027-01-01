@@ -70,3 +70,46 @@ pub fn in_a_tuple() -> usize {
 pub fn fixed() -> u32 {
     u64::BITS + u8::BITS + BITS
 }
+
+/// Associated constants survive only in the syntax after folding.
+const MAX_WORD: usize = usize::MAX;
+const MAX_SIGNED: isize = isize::MAX;
+const MIN_SIGNED: isize = isize::MIN;
+
+#[derive(Clone, core::marker::Copy)]
+pub struct WordCount(pub usize);
+
+/// No exported signature asks for this conversion.
+impl From<usize> for WordCount {
+    fn from(n: usize) -> WordCount {
+        WordCount(n)
+    }
+}
+
+#[total]
+pub fn bytes(bytes: [u8; 8]) -> (usize, isize, usize) {
+    (usize::from_le_bytes(bytes), isize::from_be_bytes(bytes), usize::from_ne_bytes(bytes))
+}
+
+#[total]
+pub fn layouts(n: usize) -> (usize, usize, usize, usize) {
+    let count = WordCount(n);
+    (size_of::<WordCount>(), std::mem::size_of_val(&count), std::mem::align_of_val(&count), std::mem::align_of::<u64>())
+}
+
+/// These destructors can have the same diagnostic name.
+pub mod left {
+    pub struct Token(pub u32);
+}
+
+pub mod right {
+    pub struct Token(pub u64);
+}
+
+impl Drop for left::Token {
+    fn drop(&mut self) {}
+}
+
+impl Drop for right::Token {
+    fn drop(&mut self) {}
+}

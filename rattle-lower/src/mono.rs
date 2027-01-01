@@ -179,7 +179,7 @@ impl<'p> LoweredUnit<'p> {
             let id = local
                 .as_ref()
                 .map_err(|error| format!("local _{index}: {error}"))?;
-            self.check_layout(*id)?;
+            self.layouts.all(*id)?;
         }
         for result in scope.calls.values() {
             result.as_ref()?;

@@ -91,6 +91,8 @@ pub fn read_once(_input: &[u8]) -> u64 {
     let mut byte = [0; 1];
     if std::io::Read::read(&mut std::io::stdin(), &mut byte).is_err() { 1 } else { 0 }
 }
+
+pub struct Count(pub usize);
 RATTLE
 # One that we would translate, to a package of another name, and which has to end well.
 cat >rattle/test_shipped/src/main.rt <<'RATTLE'
@@ -217,6 +219,37 @@ helper() {
 }
 helper mirtext
 helper interpret
+
+# The pinned driver only finds flat .rt files. Exercise mirtext's directory
+# lookup independently against a copy of this program's checked interface.
+helper test_program.rti
+mkdir -p "$work/layout/inner"
+cat >"$work/layout/main.rt" <<'RATTLE'
+mod inner;
+pub struct Count(
+    /// Number of bytes.
+    pub (crate) usize
+);
+/// Count the bytes.
+pub extern "Rattle" fn bytes_len(input: &[u8]) -> u64 {
+    input.len() as u64
+}
+RATTLE
+echo 'const LIMIT: usize = usize::MAX;' >"$work/layout/inner/mod.rt"
+touch "$work/layout/empty.rt"
+read_layout() {
+	"$work/mirtext" package "$mir" test_program "$work/layout/main.rt" "$work/layout/empty.rt" \
+		"$work/test_program.rti" -- test_program::bytes_len
+}
+read_layout >"$work/layout.json" || fail "read directory module"
+jq -e '.interface.needs_64bit | index("test_program::inner: usize::MAX") != null' "$work/layout.json" >/dev/null || fail "missed directory module"
+jq -e '.interface.functions["test_program::bytes_len"].docs == ["Count the bytes."] and
+    .interface.types["test_program::Count"].fields[0].docs == ["Number of bytes."]' "$work/layout.json" >/dev/null || fail "modifiers cleared doc comments"
+"$work/mirtext" list "$mir" >"$work/names"
+grep -qxF test_program::bytes_len "$work/names" || fail "missing function in list"
+touch "$work/layout/inner.rt"
+if read_layout >"$work/layout.json" 2>"$work/log"; then fail "accepted ambiguous module"; fi
+says 'two files for test_program::inner'
 
 # The standalone interpreter accepts both the old positional seed and the explicit option. Its
 # reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really

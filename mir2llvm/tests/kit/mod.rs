@@ -169,7 +169,8 @@ impl Crate {
         translate: impl Fn(&Request) -> Result<T, String>,
     ) -> Result<T, String> {
         let has_lines = options.has_simd_report && self.folder.join(LINES).exists();
-        let lines = (options.has_debug || has_lines).then(|| Lines::read(&self.folder));
+        let lines = (options.has_debug || has_lines)
+            .then(|| Lines::read(&self.folder, &self.package.program));
         let lines = lines.transpose()?;
         translate(&Request {
             exports,

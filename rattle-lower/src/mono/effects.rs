@@ -13,7 +13,7 @@ use rattle_ir::syntax::{
     Constant, Function, ImplConstant, Int, Intrinsic, Operand, Program, Rvalue, Statement, Term,
     Ty, Vector, operands,
 };
-use rattle_ir::types::{Result, Type};
+use rattle_ir::types::{Result, Type, Types};
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Formatter};
 use std::ops::{BitOr, BitOrAssign, Index};
@@ -261,11 +261,7 @@ impl Seeds<'_, '_> {
         if scope.locals.iter().any(is_vector) {
             self.direct_simd = true;
         }
-        let kind = |ty: Ty| {
-            let own = types.resolve(ty, &scope.environment);
-            own.ok().map(|it| types.get(it).clone())
-        };
-        if has_wide(source, kind) || self.wide.reaches(mentions(source)) {
+        if wide_terms(&source.generics.terms) || self.wide.reaches(mentions(source)) {
             self.own.flags |= EffectFlags::NEEDS_64BIT;
         }
         self.statements(body, Some(scope));
@@ -283,7 +279,11 @@ impl Seeds<'_, '_> {
 
     fn constant(&mut self, target: ConstantTarget) {
         match target {
-            ConstantTarget::Number(_) => {}
+            ConstantTarget::Number(number) => {
+                if number >= 1 << 32 {
+                    self.own.flags |= EffectFlags::NEEDS_64BIT;
+                }
+            }
             ConstantTarget::Static(id) => {
                 let own = Named::Static(self.program[id].path);
                 if self.wide.reaches(vec![own]) {
@@ -308,6 +308,26 @@ impl Seeds<'_, '_> {
     }
 
     fn statement(&mut self, statement: &Statement, scope: Option<&Scope>) {
+        if let Some(scope) = scope {
+            let types = &self.program.types;
+            let kind = |ty| {
+                types
+                    .resolve(ty, &scope.environment)
+                    .ok()
+                    .map(|id| types.get(id).clone())
+            };
+            let local = |index: usize| {
+                scope
+                    .locals
+                    .get(index)?
+                    .as_ref()
+                    .ok()
+                    .map(|id| types.get(*id).clone())
+            };
+            if wide_statement(statement, kind, local) {
+                self.own.flags |= EffectFlags::NEEDS_64BIT;
+            }
+        }
         match statement {
             Statement::Assign(_, rvalue) => self.rvalue(rvalue),
             Statement::Vector(_, vector) => {
@@ -421,14 +441,14 @@ impl Seeds<'_, '_> {
 /// - a `usize` or `isize` constant, an `isize` that a `switch` looks for or a const argument that a word of 32 bits can't hold as
 ///   it stands
 /// - an atomic of 64 bits
-/// - a static with a negative `isize`, also through a type, an `impl` or another static that its MIR names
+/// - a static with a word too wide for 32 bits, also through a type, an `impl` or another static that its MIR names
 ///
 /// It takes the MIR as it is written, with no generic argument filled in, as Rattle's own compiler does.
 #[derive(Debug)]
 pub struct Wide<'p> {
     program: &'p Program,
-    /// The statics that have a negative `isize` themselves.
-    negative: BTreeSet<&'p str>,
+    /// The statics that have a word too wide for 32 bits themselves.
+    wide: BTreeSet<&'p str>,
 }
 
 /// Something that MIR names and that can lead to a static.
@@ -441,21 +461,39 @@ enum Named<'p> {
 
 impl<'p> Wide<'p> {
     pub fn new(program: &'p Program) -> Wide<'p> {
-        let statics = program.statics.iter();
-        let negative = statics.filter(|it| has_negative(&it.1.initial));
+        let mut types = Types::new(program);
+        let wide = program.statics.iter().filter(|(_, item)| {
+            let mut env = Vec::new();
+            types.add_terms(&item.terms, &mut env, 0);
+            wide_terms(&item.terms)
+                || has_wide_constant(&item.initial, &|ty| match ty.known() {
+                    Ok(own) => Some(own),
+                    Err(at) => env.get(at)?.as_ref().ok().map(|id| types.get(*id).clone()),
+                })
+        });
         Wide {
             program,
-            negative: negative.map(|it| it.0.as_str()).collect(),
+            wide: wide.map(|it| it.0.as_str()).collect(),
         }
     }
 
     pub fn needs_64_bits(&self, function: &Function) -> bool {
-        has_wide(function, |ty| ty.known().ok()) || self.reaches(mentions(function))
+        let mut terms = Known {
+            parameters: function.generics.parameters,
+            terms: Vec::new(),
+        };
+        let mut locals = function.locals.clone();
+        wide_terms(&function.generics.terms)
+            || function.body.as_ref().is_ok_and(|body| {
+                terms.add(&function.generics.terms);
+                wide_body(body, &mut terms, &mut locals)
+            })
+            || self.reaches(mentions(function))
     }
 
-    /// Whether one of these leads to a static with a negative `isize`.
+    /// Whether one of these leads to a static with a word too wide for 32 bits.
     fn reaches<'t>(&'t self, mut open: Vec<Named<'t>>) -> bool {
-        if self.negative.is_empty() {
+        if self.wide.is_empty() {
             return false;
         }
         let mut seen = BTreeSet::new();
@@ -479,7 +517,7 @@ impl<'p> Wide<'p> {
                     }
                 }
                 Named::Static(path) => {
-                    if self.negative.contains(path) {
+                    if self.wide.contains(path) {
                         return true;
                     }
                     if let Some(it) = self.program.statics.get(path) {
@@ -513,11 +551,26 @@ fn in_constant<'t>(constant: &'t Constant, found: &mut Vec<Named<'t>>) {
     }
 }
 
-fn has_negative(constant: &Constant) -> bool {
+fn wide_word(bits: u128, kind: Option<Type>) -> bool {
+    match kind {
+        Some(Type::Usize) => bits >= 1 << 32,
+        // Negative isize values are stored as 64-bit words.
+        Some(Type::Isize) => bits >= 1 << 31,
+        _ => false,
+    }
+}
+
+fn wide_terms(terms: &[Term]) -> bool {
+    terms
+        .iter()
+        .any(|it| matches!(it, Term::Const(n) if *n >= 1 << 32))
+}
+
+fn has_wide_constant(constant: &Constant, kind: &impl Fn(Ty) -> Option<Type>) -> bool {
     match constant {
-        Constant::Scalar(bits, ty) => matches!(ty.known(), Ok(Type::Isize)) && *bits >= 1 << 63,
-        Constant::Aggregate(_, _, fields) => fields.iter().any(has_negative),
-        Constant::Repeat(_, _, it) => has_negative(it),
+        Constant::Scalar(bits, ty) => wide_word(*bits, kind(*ty)),
+        Constant::Aggregate(_, _, fields) => fields.iter().any(|it| has_wide_constant(it, kind)),
+        Constant::Repeat(_, _, it) => has_wide_constant(it, kind),
         // Its elements are bytes.
         Constant::Bytes(..)
         | Constant::Function(..)
@@ -546,43 +599,96 @@ fn mentions(function: &Function) -> Vec<Named<'_>> {
     found
 }
 
-/// Whether its own MIR has something that is too wide, where `kind` says what a type is, or `None` if nobody knows.
-fn has_wide(function: &Function, kind: impl Fn(Ty) -> Option<Type>) -> bool {
-    let Ok(body) = &function.body else {
-        return false;
-    };
-    let mut terms = function.generics.terms.iter();
-    let mut is_wide = terms.any(|it| matches!(it, Term::Const(it) if *it >= 1 << 32));
-    rattle_ir::marks::walk(body, &mut |statement| {
-        for it in operands(statement) {
-            if let Operand::Constant(bits, ty) = *it {
-                is_wide |= match kind(ty) {
-                    Some(Type::Usize) => bits >= 1 << 32,
-                    // A negative one is stored as a word, so its upper half isn't zero.
-                    Some(Type::Isize) => bits >= 1 << 31,
-                    _ => false,
-                };
+// The uninstantiated pass sees only terms defined by the source. Seeds also checks
+// the concrete environment of each witness arm, including associated types.
+struct Known {
+    parameters: usize,
+    terms: Vec<Option<Type>>,
+}
+
+impl Known {
+    fn get(&self, ty: Ty) -> Option<Type> {
+        match ty.known() {
+            Ok(it) => Some(it),
+            Err(at) => self.terms.get(at.checked_sub(self.parameters)?)?.clone(),
+        }
+    }
+
+    fn add(&mut self, terms: &[Term]) {
+        for term in terms {
+            self.terms.push(match term {
+                Term::Type(ty) => self.get(*ty),
+                _ => None,
+            });
+        }
+    }
+}
+
+fn wide_body(body: &[Statement], terms: &mut Known, locals: &mut Vec<Ty>) -> bool {
+    for statement in body {
+        if wide_statement(
+            statement,
+            |ty| terms.get(ty),
+            |i| terms.get(*locals.get(i)?),
+        ) {
+            return true;
+        }
+        if let Statement::WithWitness(opened) = statement {
+            let before = (terms.terms.len(), locals.len());
+            terms.terms.push(None);
+            terms.add(&opened.terms);
+            locals.extend(&opened.variables.1);
+            if wide_body(&opened.body, terms, locals) {
+                return true;
             }
-        }
-        if let Statement::Switch(Operand::Copy(local), arms, _) = statement
-            && let Some(Type::Isize) = function.locals.get(*local).and_then(|it| kind(*it))
+            terms.terms.truncate(before.0);
+            locals.truncate(before.1);
+        } else if rattle_ir::marks::bodies(statement)
+            .iter()
+            .any(|inner| wide_body(inner, terms, locals))
         {
-            is_wide |= arms.iter().flat_map(|it| &it.0).any(|it| *it >= 1 << 31);
+            return true;
         }
-        if let Statement::Assign(_, Rvalue::Intrinsic(it, types, _)) = statement {
-            let is_atomic = matches!(
+    }
+    false
+}
+
+fn wide_statement(
+    statement: &Statement,
+    kind: impl Fn(Ty) -> Option<Type>,
+    local: impl Fn(usize) -> Option<Type>,
+) -> bool {
+    if operands(statement)
+        .into_iter()
+        .any(|it| matches!(*it, Operand::Constant(bits, ty) if wide_word(bits, kind(ty))))
+    {
+        return true;
+    }
+    match statement {
+        Statement::WithWitness(it) => wide_terms(&it.terms),
+        Statement::Switch(operand, arms, _) => {
+            let ty = match *operand {
+                Operand::Copy(index) => local(index),
+                Operand::Constant(_, ty) => kind(ty),
+            };
+            arms.iter()
+                .flat_map(|it| &it.0)
+                .any(|bits| wide_word(*bits, ty.clone()))
+        }
+        Statement::Assign(_, Rvalue::Intrinsic(it, types, _)) => {
+            matches!(
                 it,
                 Intrinsic::AtomicLoad(_)
                     | Intrinsic::AtomicStore(_)
                     | Intrinsic::Swap(_)
                     | Intrinsic::CompareExchange(_)
                     | Intrinsic::Fetch(..)
-            );
-            let is_long = |it: &Ty| matches!(kind(*it), Some(Type::Int(Int::U64 | Int::I64)));
-            is_wide |= is_atomic && types.iter().any(is_long);
+            ) && types
+                .iter()
+                .any(|ty| matches!(kind(*ty), Some(Type::Int(Int::U64 | Int::I64))))
         }
-    });
-    is_wide
+        _ => false,
+    }
 }
 
 #[cfg(test)]

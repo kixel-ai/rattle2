@@ -629,14 +629,10 @@ impl<'p> Builder<'_, 'p> {
                 "is a `{path}`, whose invariant `{ghost}` zeros could break"
             ));
         }
-        if !self.is_copy(id)? {
+        if !checked_copy(shape).map_err(|why| format!("`{place}` is a `{path}`, which {why}"))? {
             return refused(&format!(
                 "is a `{path}`, which isn't `Copy`, so it may own something"
             ));
-        }
-        // `#[derive(Drop)]` only drops what the fields have, which is nothing in a `Copy` struct.
-        if shape.drop.is_some() && !shape.is_derived_drop {
-            return refused(&format!("is a `{path}`, which has a destructor of its own"));
         }
         if let Some(it) = shape.lifetimes.first() {
             return refused(&format!("is a `{path}`, which borrows for `{it}`"));
@@ -938,8 +934,8 @@ impl<'p> Builder<'_, 'p> {
         }
         interface::Signature::check_conversion(argument, &it.ty, it.error.as_ref())
             .map_err(refused)?;
-        let from = Surface::read_for_rust(argument, None).map_err(refused)?;
-        let to = Surface::read_for_rust(&it.ty, None).map_err(refused)?;
+        let from = conversion_type(argument).map_err(refused)?;
+        let to = conversion_type(&it.ty).map_err(refused)?;
         let (own, ids) = self
             .find_conversion(owner, it, &from, &to)
             .map_err(refused)?;
@@ -1005,7 +1001,14 @@ impl<'p> Builder<'_, 'p> {
                     .error
                     .as_ref()
                     .ok_or("its TryFrom impl has no declared error")?;
-                let declared = Surface::read_for_rust(declared, None)?;
+                if declared
+                    .lifetimes()
+                    .iter()
+                    .any(|it| interface::is_elided(it))
+                {
+                    return Err("its TryFrom::Error needs named lifetimes".into());
+                }
+                let declared = conversion_type(declared)?;
                 self.check(&declared, error)
                     .map_err(|error| format!("its TryFrom::Error is wrong: {error}"))?;
                 (arguments[0], Some((error, declared)))
@@ -1510,8 +1513,18 @@ pub trait Inspect {
             _ => None,
         };
         let shape = shape.ok_or_else(|| format!("{} isn't the crate's", self.name(id)))?;
-        Ok(shape.derives.iter().any(|it| it == "Copy"))
+        checked_copy(shape).map_err(|why| format!("{} {why}", self.name(id)))
     }
+}
+
+/// A derived destructor only drops the fields. A custom one would be skipped
+/// by Rust when it copies the value, even through an opaque wrapper.
+fn checked_copy(shape: &Shape) -> Result<bool> {
+    let copy = shape.derives.iter().any(|it| it == "Copy");
+    if copy && shape.drop.is_some() && !shape.is_derived_drop {
+        return Err("has a destructor of its own, which Rust wouldn't run for `Copy`".into());
+    }
+    Ok(copy)
 }
 
 impl Inspect for Builder<'_, '_> {
@@ -1615,5 +1628,14 @@ impl Inspect for &ValidatedUnit<'_> {
     }
     fn is_exact(&mut self, surface: &Surface, _id: Id) -> Result<bool> {
         self.exports.is_exact(surface)
+    }
+}
+
+/// A conversion has no closure dispatch table. Accepting a callback here would leave the
+/// generated method with no way to validate or invoke it.
+fn conversion_type(ty: &interface::Type) -> Result<Surface> {
+    match Surface::read_for_rust(ty, None)? {
+        Surface::Callback(_) => Err(format!("no callback in a conversion: {ty}")),
+        surface => Ok(surface),
     }
 }

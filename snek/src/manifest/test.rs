@@ -229,14 +229,6 @@ fn a_mistake_is_refused_and_named() {
             Error::TranslatedModel("a".to_owned()),
         ),
         (
-            &[("a", &*foreign("image.sh", "../x"))],
-            Error::BadPath("a".to_owned(), "../x".to_owned()),
-        ),
-        (
-            &[("a", &*foreign("/image.sh", "x"))],
-            Error::BadPath("a".to_owned(), "/image.sh".to_owned()),
-        ),
-        (
             &[("a", &*[&*foreign("image.sh", "x"), rs].join("\n"))],
             Error::ForeignRs("a".to_owned()),
         ),
@@ -250,10 +242,6 @@ fn a_mistake_is_refused_and_named() {
                 &*["[c]\nexports = {}", &foreign("image.sh", "x")].join("\n"),
             )],
             Error::OtherThanC("a".to_owned(), "foreign"),
-        ),
-        (
-            &[("a", "[c]\nexports = {}\nsources = [\"../b.c\"]")],
-            Error::BadPath("a".to_owned(), "../b.c".to_owned()),
         ),
     ] {
         assert_eq!(of(entries).unwrap_err(), expected);
@@ -464,9 +452,17 @@ const REV: &str = "17f1035e79815a7bc54e1acd9493c00362af6ce7";
 
 /// A root's file with this crate of another repository.
 fn with(name: &str, git: &str, rev: &str, path: &str) -> Root {
-    let more =
-        alloc::format!("[external.{name}]\ngit = \"{git}\"\nrev = \"{rev}\"\npath = \"{path}\"\n");
-    toml::from_str(&[ROOT, &more].concat()).unwrap()
+    // Also check programmatically constructed pins that did not pass through serde.
+    let mut root = root();
+    root.external.insert(
+        name.to_owned(),
+        External {
+            git: git.to_owned(),
+            rev: rev.to_owned(),
+            path: path.to_owned(),
+        },
+    );
+    root
 }
 
 #[test]
@@ -672,8 +668,14 @@ exports = {}
 imports = { "raw::new" = "new_driver" }
 "#;
     assert!(of(&[("a", valid)]).is_ok());
+    let outside = valid.replace("rattle/a", "../a");
+    assert!(
+        toml::from_str::<Entry>(&outside)
+            .unwrap_err()
+            .to_string()
+            .contains("invalid relative path")
+    );
     for bad in [
-        valid.replace("rattle/a", "../a"),
         valid.replace("\"rattle/a/Cargo.toml\"", ""),
         valid.replace("\"raw::new\" = \"new_driver\"", ""),
         valid.replace("exports = {}", "exports = { \"a::queue\" = \"queue\" }"),

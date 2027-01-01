@@ -107,8 +107,9 @@ fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
     let folder = folder.path();
     std::fs::create_dir(folder.join("mir")).expect("the folder is ours");
     write(folder, "mir/rpkg.sha256", &hashes('a', 'b'));
+    let program = rattle_ir::parse::parse("fn slab::f() -> unit { block { block { block { block { return 0:unit } } } } } fn core::g() -> unit { return 0:unit }").unwrap();
     let refused = |help: &str| {
-        let error = Lines::read_from(folder, folder).expect_err(help);
+        let error = Lines::read_from(folder, folder, &program).expect_err(help);
         assert!(error.contains(help), "{error}");
     };
     refused("just lines");
@@ -124,7 +125,7 @@ fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
         hash
     };
     let hash = put(&text);
-    assert_eq!(Lines::read_from(folder, folder), Ok(both()));
+    assert_eq!(Lines::read_from(folder, folder, &program), Ok(both()));
 
     // A comment changes no MIR, and moves the lines below it.
     for (program, sources) in [('a', 'd'), ('d', 'b')] {
@@ -147,9 +148,19 @@ fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
     std::fs::remove_file(folder.join(format!("{hash}.lines"))).expect("it is ours");
     refused("snek fetch");
 
-    for (from, to) in [("9 -*2", "9 x"), ("6 self", "x self"), ("fn slab", "slab")] {
+    for (from, to) in [
+        ("9 -*2", "9 x"),
+        ("9 -*2", "9 -*18446744073709551615"),
+        ("9 -*2", "9 -*0"),
+        ("9 -*2", "9 -*3"),
+        ("6 self", "x self"),
+        ("fn slab", "slab"),
+    ] {
         assert!(text.contains(from), "{from}");
         put(&text.replace(from, to));
-        assert!(Lines::read_from(folder, folder).is_err(), "{from}");
+        assert!(
+            Lines::read_from(folder, folder, &program).is_err(),
+            "{from}"
+        );
     }
 }

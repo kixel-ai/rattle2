@@ -390,6 +390,17 @@ fn types_whose_invariant_safe_rust_could_break() {
         "its invariant mentions its public field `n`",
     );
     cannot_export(&with("field \"n\" \"u32\" private"), mir, "it is linear");
+    for visibility in ["public", "private"] {
+        let lines = format!("derive \"Copy\"\ndrop \"c::drop\"\nfield \"n\" \"u32\" {visibility}");
+        let own = format!("{mir} fn c::drop(_0: non_null) -> unit {{ return 0:unit }}");
+        cannot_export(&with(&lines), &own, "destructor of its own");
+    }
+    for conversion in ["From", "TryFrom"] {
+        let callback = format!(
+            "{takes}public_type c::T {{\nderive \"Copy\"\n}}\npublic_impl c \"{conversion}<&mut (dyn FnMut(u32) + Unconditional)>\" for \"T\"\n"
+        );
+        cannot_export(&callback, mir, "no callback in a conversion");
+    }
     // Only what the compiler found counts, which has the path of the destructor.
     cannot_export(&with("derive \"Drop\""), mir, "it is linear");
     cannot_export(&with("send\nsync"), mir, "it is linear");
@@ -2477,6 +2488,11 @@ fn recorded_layout_requirements_block_32_bits() {
     };
     let recorded = "Rattle recorded 64-bit layout-sensitive code";
     assert!(!guard(&[]).contains(recorded));
+    let alignment = "Narrow4: c: align_of::<u64>";
+    let text = guard(&[alignment]);
+    assert!(text.contains("core::mem::align_of::<u64>() != 4"), "{text}");
+    assert!(!text.contains(recorded));
+    assert!(guard(&[alignment, "c: usize::BITS"]).contains(recorded));
     for what in [
         "c: usize::BITS",
         "c: size_of::<usize>",
@@ -2513,6 +2529,15 @@ fn conversions_from_what_only_they_take() {
     ] {
         assert!(api.contains(part), "{part}: {api}");
     }
+    // Elision can bind a method result to its input, but not an associated type.
+    cannot_export(
+        &interface.replace("core::ops::range::Range<u32>", "&u32"),
+        &mir.replace(
+            "term t2 = core::ops::range::Range<t1>",
+            "term t2 = non_null",
+        ),
+        "TryFrom::Error needs named lifetimes",
+    );
     // The MIR error must agree with the declared associated type.
     let pairs = mir
         .replace("(_0: non_null) -> t3", "(_0: non_null) -> t4")

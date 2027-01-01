@@ -61,7 +61,7 @@ impl Aliases {
 
     /// Rewrites each whole path in a name, such as `Option<a::b::T>`, once.
     pub fn apply(&self, name: &str) -> String {
-        let is_part = |it: char| it.is_ascii_alphanumeric() || it == '_';
+        let is_part = |it: char| it.is_ascii_alphanumeric() || matches!(it, '_' | '-');
         let mut found = String::with_capacity(name.len());
         let mut rest = name;
         while let Some(next) = rest.chars().next() {

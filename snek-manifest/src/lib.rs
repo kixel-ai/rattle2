@@ -65,6 +65,7 @@ pub enum Runner {
 pub struct Root<Pin = Option<Rattle>> {
     /// The repository-relative crate roots and patterns.
     #[serde(default = "crates")]
+    #[serde(deserialize_with = "patterns")]
     pub crates: Vec<String>,
     /// Repository-relative folders with proofs that `snek` leaves to something else.
     #[serde(default)]
@@ -91,6 +92,53 @@ pub struct Root<Pin = Option<Rattle>> {
     pub external: BTreeMap<String, External>,
 }
 
+fn patterns<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    let all = Vec::<String>::deserialize(de)?;
+    for pattern in &all {
+        CratePattern::parse(pattern).map_err(D::Error::custom)?;
+    }
+    Ok(all)
+}
+
+pub fn is_commit(commit: &str) -> bool {
+    commit.len() == 40
+        && commit
+            .bytes()
+            .all(|it| it.is_ascii_digit() || (b'a'..=b'f').contains(&it))
+}
+
+pub fn is_relative(path: &str) -> bool {
+    !path.contains(['\\', ':'])
+        && !path.chars().any(char::is_control)
+        && path.split('/').all(|it| !matches!(it, "" | "." | ".."))
+}
+
+fn relative<'de, D: Deserializer<'de>>(de: D) -> Result<String, D::Error> {
+    let path = String::deserialize(de)?;
+    if !is_relative(&path) {
+        return Err(D::Error::custom(format!("invalid relative path {path:?}")));
+    }
+    Ok(path)
+}
+
+fn paths<'de, D: Deserializer<'de>>(de: D) -> Result<Vec<String>, D::Error> {
+    let all = Vec::<String>::deserialize(de)?;
+    if let Some(path) = all.iter().find(|path| !is_relative(path)) {
+        return Err(D::Error::custom(format!("invalid relative path {path:?}")));
+    }
+    Ok(all)
+}
+
+fn commit<'de, D: Deserializer<'de>>(de: D) -> Result<String, D::Error> {
+    let rev = String::deserialize(de)?;
+    if !is_commit(&rev) {
+        return Err(D::Error::custom(
+            "invalid `rev`: expected a 40-digit lowercase commit hash",
+        ));
+    }
+    Ok(rev)
+}
+
 /// A crate of another repository, at one commit.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -98,8 +146,10 @@ pub struct External {
     /// Where Git gets that, over HTTPS.
     pub git: String,
     /// The commit, which no branch, tag or shorter hash can stand for.
+    #[serde(deserialize_with = "commit")]
     pub rev: String,
     /// The crate's folder there.
+    #[serde(deserialize_with = "relative")]
     pub path: String,
 }
 
@@ -491,10 +541,13 @@ pub struct Oracle {
 pub struct Foreign {
     /// The script that links it, by its path in the checkout. It gets the file to write the image to, and finds what Rattle
     /// wrote for that link in .tmp/proofs/NAME.foreign.
+    #[serde(deserialize_with = "relative")]
     pub image: String,
     /// All files and folders in the checkout that the image comes from, besides that script and what Rattle wrote.
+    #[serde(deserialize_with = "paths")]
     pub sources: Vec<String>,
     /// The file in the crate's folder with the axioms that the verdict may take, each with a line on why it holds.
+    #[serde(deserialize_with = "relative")]
     pub axioms: String,
     /// How many bytes of stack the foreign code can count on.
     pub stack: u32,
@@ -567,6 +620,7 @@ pub struct Rs {
 pub struct C {
     /// Repository-relative Cargo manifests of the static libraries implementing imports.
     #[serde(default)]
+    #[serde(deserialize_with = "paths")]
     pub drivers: Vec<String>,
     /// Emit JNI entry points calling the MIR directly, using a per-thread result buffer.
     #[serde(default)]
@@ -594,6 +648,7 @@ pub struct C {
     pub values: BTreeMap<String, String>,
     /// The C files in the crate's folder that are part of the library, such as those with the imports.
     #[serde(default)]
+    #[serde(deserialize_with = "paths")]
     pub sources: Vec<String>,
     /// The names of the imports that only the process has which loads the library, as an extension of Python does. A library that
     /// lacks any other name is refused.
@@ -668,7 +723,13 @@ pub const TAKEN_TYPES: [&str; 20] = [
 /// keyword, a number's type or a module.
 fn aliases<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<String, String>, D::Error> {
     let all = BTreeMap::<String, String>::deserialize(from)?;
+    let mut names = BTreeSet::new();
     for (path, name) in &all {
+        if !names.insert(name) {
+            return Err(D::Error::custom(format!(
+                "`[rs.types]` names two types `{name}`"
+            )));
+        }
         let is_path = path.contains("::") && path.split("::").all(|it| !it.is_empty());
         if !is_path {
             return Err(D::Error::custom(format!(
@@ -1008,28 +1069,17 @@ pub struct LibraryRelease {
 
 /// Classify a manifest found while walking ancestors. Both branches parse the entire schema.
 pub fn repository(text: &str) -> Result<Option<Root>, toml::de::Error> {
-    let keys: BTreeMap<String, serde::de::IgnoredAny> = toml::from_str(text)?;
-    if keys.keys().any(|key| {
-        matches!(
-            key.as_str(),
-            "deps"
-                | "hosted"
-                | "program-deps"
-                | "model-only"
-                | "aliases"
-                | "rs"
-                | "c"
-                | "js"
-                | "ffi"
-                | "foreign"
-                | "oracle"
-                | "generated"
-        )
-    }) {
-        toml::from_str::<Entry>(text)?;
-        Ok(None)
-    } else {
-        toml::from_str(text).map(Some)
+    // Empty files are valid crate manifests. Every nonempty root has at least
+    // one field that Entry (which denies unknown fields) cannot accept.
+    match toml::from_str::<Root>(text) {
+        Ok(root) => {
+            let keys: BTreeMap<String, serde::de::IgnoredAny> = toml::from_str(text)?;
+            Ok((!keys.is_empty()).then_some(root))
+        }
+        Err(error) => match toml::from_str::<Entry>(text) {
+            Ok(_) => Ok(None),
+            Err(_) => Err(error),
+        },
     }
 }
 

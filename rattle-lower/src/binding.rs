@@ -72,14 +72,36 @@ impl std::ops::Deref for CheckedBinding {
 impl CheckedBinding {
     /// Both in one library. Each was checked against its own crate, so only what they share is left.
     pub(crate) fn join(mut self, more: Self) -> Result<Self> {
+        let own = &mut self.binding;
         let more = more.binding;
-        for (path, symbol) in more.imports {
-            if self.imports.values().any(|it| *it == symbol) || self.imports.contains_key(&path) {
-                return Err(format!("two drivers for {path} or {symbol}"));
-            }
-            self.binding.imports.insert(path, symbol);
+        if own.jni != more.jni && !own.exports.is_empty() && !more.exports.is_empty() {
+            return Err("cannot mix JNI exports with ordinary C exports".into());
         }
-        self.binding.opaque.extend(more.opaque);
+        if own.exports.is_empty() {
+            own.jni = more.jni;
+        }
+        for path in more.imports.keys().chain(more.exports.keys()) {
+            if own.imports.contains_key(path) || own.exports.contains_key(path) {
+                return Err(format!("two bindings for {path}"));
+            }
+        }
+        own.exports.extend(more.exports);
+        own.imports.extend(more.imports);
+        own.check_names()?;
+        own.opaque.extend(more.opaque);
+        own.handles.extend(more.handles);
+        own.pointers.extend(more.pointers);
+        own.borrows.extend(more.borrows);
+        for (path, repr) in more.values {
+            if own
+                .values
+                .insert(path.clone(), repr.clone())
+                .is_some_and(|old| old != repr)
+            {
+                return Err(format!("two representations for {path}"));
+            }
+        }
+        own.check_kinds(|_| true)?;
         Ok(self)
     }
 }
@@ -171,8 +193,14 @@ impl Binding {
         Ok(CheckedBinding { binding: self })
     }
 
-    /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
-    pub fn check(&self, interface: Option<&Interface>) -> Result<()> {
+    fn check_names(&self) -> Result<()> {
+        if let Some(path) = self
+            .exports
+            .keys()
+            .find(|path| self.imports.contains_key(*path))
+        {
+            return Err(format!("{path} is both an import and an export"));
+        }
         let mut names = BTreeSet::new();
         let imports = self.imports.iter().filter(|it| it.1 != CALLED);
         for (path, name) in self.exports.iter().chain(imports) {
@@ -186,6 +214,12 @@ impl Binding {
                 return Err(format!("two functions have the name {name} in C"));
             }
         }
+        Ok(())
+    }
+
+    /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
+    pub fn check(&self, interface: Option<&Interface>) -> Result<()> {
+        self.check_names()?;
         let interface = interface.ok_or("only a crate's interface says what C can call")?;
         for (path, name) in &self.exports {
             if name.starts_with("mir2llvm_") {
@@ -209,6 +243,13 @@ impl Binding {
     /// Refuses a type that the program and its crates don't have, and one that C is said to have in two ways. MIR has no type that
     /// nothing makes or looks into, as that of a callback.
     pub fn check_types(&self, program: &Program, interface: Option<&Interface>) -> Result<()> {
+        self.check_kinds(|path| {
+            interface.is_some_and(|all| all.types.contains_key(path))
+                || program.definitions.contains_key(path)
+        })
+    }
+
+    fn check_kinds(&self, known: impl Fn(&str) -> bool) -> Result<()> {
         let kinds: [(&str, Vec<&String>); 5] = [
             ("opaque", self.opaque.iter().collect()),
             ("a handle", self.handles.iter().collect()),
@@ -219,8 +260,7 @@ impl Binding {
         let mut seen: HashMap<&str, &str> = HashMap::new();
         for (kind, paths) in kinds {
             for it in paths {
-                let is_public = interface.is_some_and(|all| all.types.contains_key(it));
-                if !is_public && !program.definitions.contains_key(it) {
+                if !known(it) {
                     return Err(format!(
                         "{it} can't be {kind}: this program has no such type"
                     ));
@@ -293,3 +333,6 @@ pub(crate) fn check_contract_axioms(expected: &str, committed: &str, keeper: &st
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod test;

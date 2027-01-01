@@ -8,6 +8,7 @@ targets = ["host", "asan"]
 avx2 = true
 # What safe Rust can call.
 exports = ["loudness::levels::amplitudes", "loudness::levels::decibels"]
+shown = ["loudness::vary::length", "loudness::width::layouts"]
 
 # What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
 interpreted = ["loudness::cases::level_cases"]

@@ -1049,9 +1049,13 @@ fn the_crates_can_be_in_another_folder() {
 fn a_crates_own_manifest_is_no_root() {
     let (_folder, repo) = another("repository = \"o/r\"", &[("rattle/p/snek.toml", "")]);
     assert_eq!(Repo::above(&repo.folder("p")).unwrap().root, repo.root);
+    for root in ["targets = ['host']", "[upstream]", "crates = ['rattle/*']"] {
+        fs::write(repo.root.join("snek.toml"), root).unwrap();
+        assert_eq!(Repo::above(&repo.folder("p")).unwrap().root, repo.root);
+    }
     fs::remove_file(repo.root.join("snek.toml")).unwrap();
     let refused = Repo::above(&repo.folder("p")).err().unwrap().to_string();
-    assert!(refused.contains("names its `repository`"), "{refused}");
+    assert!(refused.contains("with repository settings"), "{refused}");
 }
 
 #[test]
@@ -1425,12 +1429,15 @@ fn no_repository_is_not_a_broken_one() {
     assert_eq!(pins.stdlib_url, ours.mir_url);
 
     let file = folder.path().join("snek.toml");
-    for broken in [
-        "",
+    for setting in [
         "mir-url = \"https://own.test\"",
-        "repository = ",
-        "typo = 1",
+        "[upstream]",
+        "targets = ['host']",
     ] {
+        fs::write(&file, setting).unwrap();
+        assert!(Repo::any_above(&inside).unwrap().is_some(), "{setting}");
+    }
+    for broken in ["", "repository = ", "typo = 1"] {
         fs::write(&file, broken).unwrap();
         assert!(Repo::any_above(&inside).is_err(), "{broken}");
     }

@@ -191,45 +191,10 @@ impl Repo {
         }
     }
 
-    /// The closest folder above whose `snek.toml` is a repository's, and not a crate's. It names its `repository` or has a
-    /// `[release]`, which no crate below another root may have.
+    /// The closest repository manifest. A release table inside another repository is ambiguous.
     fn above(start: &Path) -> Result<Self> {
-        let mut only_releases: Option<&Path> = None;
-        for folder in start.ancestors() {
-            let file = folder.join("snek.toml");
-            if file.is_file() {
-                let Some(table) = snek_manifest::repository(&fs::read_to_string(&file)?)
-                    .with_context(|| file.display().to_string())?
-                else {
-                    continue;
-                };
-                let is_named = table.repository.is_some();
-                if is_named || table.release.is_some() {
-                    if let Some(below) = only_releases {
-                        bail!(
-                            "{} has a [release], which only the repository's root {} may have",
-                            below.join("snek.toml").display(),
-                            file.display()
-                        );
-                    }
-                    if is_named {
-                        return Self::at(fs::canonicalize(folder)?);
-                    }
-                    only_releases = Some(folder);
-                }
-            }
-            // Another repository may hold this one, such as in its .worktrees/.
-            if only_releases.is_some() && folder.join(".git").exists() {
-                break;
-            }
-        }
-        if let Some(root) = only_releases {
-            return Self::at(fs::canonicalize(root)?);
-        }
-        bail!(
-            "no folder above {} has a snek.toml that names its `repository` or has a `[release]`, as the root of a repository does",
-            start.display()
-        )
+        let root = rattle_lower::library::config::root(start).map_err(anyhow::Error::msg)?;
+        Self::at(fs::canonicalize(root)?)
     }
 
     /// The one with this root.
@@ -924,6 +889,7 @@ pub(crate) fn adapt(root: &mut toml::Table, now: toml::Table) -> Result<()> {
         } else {
             format!("{path}/*")
         };
+        CratePattern::parse(&pattern).map_err(|error| anyhow!(error))?;
         root.insert(
             "crates".to_owned(),
             toml::Value::Array([pattern.into()].into()),

@@ -125,6 +125,7 @@ struct Storage {
     seen: HashMap<Id, Id>,
     known: HashMap<Shape, Id>,
     pointers: HashMap<Id, bool>,
+    visiting: std::collections::HashSet<Id>,
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -152,7 +153,21 @@ impl Storage {
         if let Some(&it) = self.pointers.get(&id) {
             return Ok(it);
         }
-        let found = match unit.program.types.get(id).clone() {
+        if !self.visiting.insert(id) {
+            return Err(format!(
+                "recursive storage for {}",
+                unit.program.types.name(id)
+            ));
+        }
+        let result = self.fields_have_pointer(unit, id);
+        self.visiting.remove(&id);
+        let found = result?;
+        self.pointers.insert(id, found);
+        Ok(found)
+    }
+
+    fn fields_have_pointer(&mut self, unit: &LoweredUnit, id: Id) -> Result<bool> {
+        Ok(match unit.program.types.get(id).clone() {
             Type::RawPointer | Type::NonNull => true,
             Type::Array(inner, _) | Type::Simd(inner, _) | Type::MaybeUninit(inner) => {
                 self.has_pointer(unit, inner)?
@@ -167,9 +182,7 @@ impl Storage {
                 any
             }
             _ => false,
-        };
-        self.pointers.insert(id, found);
-        Ok(found)
+        })
     }
 
     fn representative(&mut self, unit: &LoweredUnit, id: Id) -> Id {
@@ -546,3 +559,6 @@ impl<'a> Key<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod test;

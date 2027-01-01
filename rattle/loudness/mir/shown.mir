@@ -1,0 +1,78 @@
+fn loudness::vary::length(_0: non_null) -> usize {
+    term t0 = loudness::vary::Slice
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    let _1: usize
+    let _2: t2
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = load *(_0: t0).0.0
+    _1 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_2)
+    return _1
+}
+
+fn loudness::width::layouts(_0: usize) -> t1 {
+    term t0 = usize
+    term t1 = generated_6fd323230fcf4bdc<t0, t0, t0, t0>
+    term t2 = loudness::width::WordCount
+    term t3 = u64
+    let _1: t1
+    let _2: non_null
+    let _3: t2
+    let _4: usize
+    let _5: usize
+    let _6: non_null
+    let _7: usize
+    let _8: non_null
+    let _9: usize
+    let _10: non_null
+    let _11: non_null
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
+    let _17: non_null
+    with_storage _2: t2 {
+        _3 = construct t2.0(_0)
+        store *(_2: t2) = _3
+        _4 = call core::mem::size_of<t2>()
+        _6 = address_of *(_2: t2)
+        _5 = call core::mem::size_of_val<t2>(_6)
+        _8 = address_of *(_2: t2)
+        _7 = call core::mem::align_of_val<t2>(_8)
+        _9 = call core::mem::align_of<t3>()
+        _1 = construct t1.0(_4, _5, _7, _9)
+    }
+    return _1
+}
+
+type loudness::vary::Slice {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    variant(t1)
+    discriminants [0]
+}
+
+type core::slice::RefSlice<t0> {
+    term t1 = non_null
+    variant(non_null, usize)
+    discriminants [0]
+}
+
+type generated_6fd323230fcf4bdc<t0, t1, t2, t3> {
+    variant(t0, t1, t2, t3)
+    discriminants [0]
+}
+
+type loudness::width::WordCount {
+    variant(usize)
+    discriminants [0]
+}
+

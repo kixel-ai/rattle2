@@ -42,7 +42,7 @@ fn only_a_crate_that_uses_one_of_snek_brings_it() {
     assert_eq!(names(both).unwrap(), ["record", "a"]);
     // One of another repository, which would clash with it.
     let mut pins = ours.clone();
-    let pinned = "git = \"https://example.com/a\"\nrev = \"\"\npath = \"rattle/record\"";
+    let pinned = "git = \"https://example.com/a\"\nrev = \"0123456789012345678901234567890123456789\"\npath = \"rattle/record\"";
     let pinned = toml::from_str(pinned).unwrap();
     pins.external.insert("record".to_owned(), pinned);
     assert_eq!(with(&pins, vec![uses()]).unwrap(), ["a"]);

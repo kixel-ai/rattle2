@@ -52,7 +52,10 @@ impl Source {
         model_only: Vec<String>,
         aliases: Aliases,
     ) -> Result<Source> {
-        if let Some(flag) = package.interface.needs_64bit.first() {
+        if let Some(flag) = package
+            .interface
+            .width_error(rattle_ir::layout::Abi::Narrow8)
+        {
             return Err(format!(
                 "no translation on wasm32 for 64-bit layout-sensitive code `{flag}`"
             ));

@@ -13,15 +13,16 @@ use mir_library::Bodies;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 
-pub fn names(units: &[Unit]) -> String {
+pub fn names(units: &[Unit]) -> Result<String, String> {
+    let names = Names::new(units)?;
     let mut text = String::new();
     for unit in units {
         for it in unit.functions() {
-            text.push_str(it.name().as_str());
+            text.push_str(&names.get(it.id()));
             text.push('\n');
         }
     }
-    text
+    Ok(text)
 }
 
 /// These functions and every item that they reach: a method can be behind any impl that is named, so each impl brings all of

@@ -1,6 +1,6 @@
 # QUIC wire
 
-<!-- proven -->
+<!-- proven: kuic_frame -->
 | Claim | How we know |
 |---|---|
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |

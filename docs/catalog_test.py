@@ -196,6 +196,53 @@ class Catalog(unittest.TestCase):
             "rattle/deep/low", "no `**Proven**` row",
         )
 
+    def test_a_backticked_crate_has_to_be_in_the_proven_table(self):
+        # A claim must not smuggle another repository crate alongside the
+        # crate named by its marker.
+        self.refuses(
+            {
+                "docs/tool.md": "# Tool\n\n" + TABLE.format(": low", "| `a` and `low` end | **Proven** |"),
+                "rattle/a/README.md": "# A\n\n" + TABLE.format("", "| It ends | **Tested** |"),
+                "rattle/a/mir/rpkg.sha256": None,
+            },
+            "`a`", "omitted from its `<!-- proven: ... -->` table",
+        )
+
+    def test_an_introductory_parenthetical_does_not_hide_a_crate(self):
+        # The first-boundary cut remains in place after an introductory
+        # `, by ... ,` parenthetical, while the crate before the tested caveat
+        # is still checked.
+        self.refuses(
+            {
+                **self.page(
+                    "| It ends | **Proven**, by Rattle, for `a` while bindings are **tested** |",
+                ),
+                "docs/tool.md": "# Tool\n\n" + TABLE.format(": low", "| It ends | **Proven**, by Rattle, for `a` while bindings are **tested** |"),
+                "rattle/a/README.md": "# A\n\n" + TABLE.format("", "| It ends | **Tested** |"),
+                "rattle/a/mir/rpkg.sha256": None,
+                "rattle/deep/low/mir/rpkg.sha256": None,
+            },
+            "`a`", "omitted from its `<!-- proven: ... -->` table",
+        )
+
+    def test_model_axioms_propagate_through_dependencies(self):
+        # A dependency's sibling model imports are part of its proof even when
+        # the dependent crate itself has no local axiom file.
+        self.refuses(
+            {
+                "rattle/a/snek.toml": "",
+                "rattle/a/README.md": "# A\n\n" + TABLE.format("", "| `a` ends, if [these](../a_models/imports.axioms) hold | **Proven** |"),
+                "rattle/a_models/snek.toml": 'deps = ["a"]\n',
+                "rattle/a_models/imports.axioms": "",
+                "rattle/a_models/README.md": "# A models\n\n" + TABLE.format("", "| It ends, if [these](imports.axioms) hold | **Proven** |"),
+                "rattle/b/snek.toml": 'deps = ["a"]\n',
+                "rattle/b/README.md": "# B\n\n" + TABLE.format("", "| `b` ends | **Proven** |"),
+                "rattle/a/mir/rpkg.sha256": None,
+                "rattle/deep/low/mir/rpkg.sha256": None,
+            },
+            "only holds with rattle/a_models/imports.axioms",
+        )
+
     def test_transitive_axioms_are_required_by_dependents(self):
         said, _, _ = self.run_on(
             {
@@ -269,6 +316,10 @@ class Catalog(unittest.TestCase):
             self.assertEqual(self.run_on(tool(row))[0], "", row)
         self.refuses(tool("| `low` is the same | **Validated** |"), "docs/tool.md:11", "rattle/deep/low", "doesn't have")
         self.refuses(tool("| It is the same | **Validated** for `low` |"), "rattle/deep/low")
+        self.refuses(
+            tool("| It is the same | **Validated**, on native, for `low` while bindings are **tested** |"),
+            "rattle/deep/low",
+        )
         self.refuses(tool("| It is the same | **SMT-validated** from [MIR](../other.mir) |"), "other.mir", "doesn't have")
         self.refuses(tool("| `a` is the same | **Validated** |", coverage=""), "rattle/a,")
         # The lists of what isn't validated cover nothing.

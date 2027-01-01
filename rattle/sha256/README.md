@@ -3,7 +3,7 @@
 <!-- proven -->
 | Claim | How we know |
 |---|---|
-| [`sha256`](src/lib.rt) and its `initial`, `compress` and `bytes` functions return the values in [their specification](specs/Lib.antt) | **Proven** by Rattle, about their 64-bit MIR |
+| [`sha256`](src/lib.rt) and its `initial`, `compress` and `sha256::bytes` functions return the values in [their specification](specs/Lib.antt) | **Proven** by Rattle, about their 64-bit MIR |
 <!-- /proven -->
 
 `sha256` takes ownership of the message and pads it in place. To process whole blocks, start with `initial()`, pass the state and a borrowed 64-byte block to `compress` for each block, then call `bytes` to serialize the state. Callers using these three functions supply the padding and the original message length themselves.

@@ -1,6 +1,6 @@
 # Native `klaw` handoff models
 
-<!-- proven -->
+<!-- proven: moq_handoff klaw -->
 | Claim | How we know |
 |---|---|
 | `native_klaw_handoff`'s 64-bit MIR is memory-safe, arithmetic-safe and free of panics, including its BFS and fair Tarjan-SCC calls over the real `moq_handoff` relay values | **Proven** by native Rattle with the in-tree [`rattle/klaw`](../klaw) core and the `moq_handoff` contracts |

@@ -278,6 +278,59 @@ class Lists(unittest.TestCase):
         own = 'mod cases;\n#[path = "x.rs"]\n#[cfg(test)]\nmod lines;\n#[cfg(test)]\npub(crate) mod shims;\nmod tools;\n'
         self.assertEqual(Edited({file: own}).modules(file), {f"{kit}/{it}.rs" for it in ["cases", "shims", "tools"]})
 
+    def test_rust_modules_below_a_non_mod_file(self):
+        checkout = Checkout.__new__(Checkout)
+        checkout.files = {"foo.rs", "foo/bar.rs", "foo/bar/mod.rs", "kit/harness.rs", "kit/words.rs"}
+        checkout.read = lambda file: "mod bar;" if file == "foo.rs" else "mod words;"
+        self.assertEqual(checkout.modules("foo.rs"), {"bar.rs", "foo/bar.rs", "foo/bar/mod.rs"} & checkout.files)
+        self.assertEqual(checkout.modules("kit/harness.rs"), {"kit/words.rs"})
+
+    def test_cargo_feature_forms_reach_workspace_dependencies(self):
+        checkout = Edited({})
+        roots, _ = checkout.cargo_roots('cargo check --workspace --features "ffi tv" --no-default-features')
+        self.assertEqual(roots, [("*", "build", ("ffi", "tv"), False)])
+        found = checkout.of_cargo(roots, {})
+        self.assertIn("snek-ffi/src/**", found)
+
+        roots, _ = checkout.cargo_roots("cargo check -p snek -F \"ffi tv\"")
+        self.assertEqual(roots, [("snek", "build", ("ffi", "tv"), True)])
+        roots, _ = checkout.cargo_roots("cargo test -pmir2llvm --example=check")
+        self.assertEqual(roots, [("mir2llvm", "test", (), True), ("mir2llvm", "examples", (), True)])
+        roots, _ = checkout.cargo_roots("cargo test -psnek -Ftv")
+        self.assertEqual(roots, [("snek", "test", ("tv",), True)])
+        roots, _ = checkout.cargo_roots("bash -ec 'cargo test -p snek'")
+        self.assertEqual(roots, [("snek", "test", (), True)])
+        roots, _ = checkout.cargo_roots("cargo check -p snek --all-features")
+        self.assertEqual(set(roots[0][2]), set(checkout.packages["snek"]["features"]))
+        roots, _ = checkout.cargo_roots("cargo check --workspace --all-features --no-default-features")
+        self.assertEqual(roots, [("*", "build", None, False)])
+
+    def test_flake_imports_and_import_toml_reach_a_fixpoint(self):
+        checkout = Checkout.__new__(Checkout)
+        checkout.files = {
+            "flake.nix",
+            "flake.lock",
+            "nix/a.nix",
+            "nix/b.nix",
+            "nix/c.nix",
+            "nix/d.nix",
+            "rust-toolchain.toml",
+        }
+        source = {
+            "nix/a.nix": "foo = import ./b.nix;",
+            "nix/b.nix": "devShells.${system}.bar = import ./c.nix;",
+            "nix/c.nix": "bar = import ./d.nix;",
+            "nix/d.nix": "lib.importTOML ../rust-toolchain.toml",
+            "flake.nix": "",
+            "flake.lock": "",
+            "rust-toolchain.toml": "",
+        }
+        checkout.read = lambda file: source[file]
+        self.assertEqual(
+            checkout.of_flake("nix develop .#foo --command true"),
+            {"flake.lock", "flake.nix", "nix/shells/default.nix", "nix/a.nix", "nix/b.nix", "nix/c.nix", "nix/d.nix", "rust-toolchain.toml"},
+        )
+
     def test_a_package_that_a_command_names(self):
         more, _ = self.changed(edit("quest.toml", "cargo test -p snek-ts -p snek-ffi", "cargo test -p snek-ts -p snek-ffi -p rattle-wait"))
         self.assertIn("wait/**", more["snek-ffi"])

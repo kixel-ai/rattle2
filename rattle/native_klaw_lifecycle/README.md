@@ -1,6 +1,6 @@
 # Native `klaw` lifecycle model
 
-<!-- proven -->
+<!-- proven: lockdown klaw -->
 | Claim | How we know |
 |---|---|
 | [`native_klaw_lifecycle`](#native-klaw-lifecycle-model), the relay shard, `lockdown` and the in-tree [`rattle/klaw`](../klaw) BFS and Tarjan searches are memory-safe and free of panics | **Proven** by Rattle for their 64-bit MIR |

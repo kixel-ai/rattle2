@@ -124,9 +124,22 @@ def asserted(verdict, mark):
     prefix = verdict[:tested.start()]
     start = prefix.find(mark)
     after = prefix[start:]
+    # A comma-delimited introduction belongs to the assertion.  It must not
+    # become the first clause boundary, or a crate named after it is treated as
+    # tested along with the caveat.  Keep this narrow so ordinary first-clause
+    # cuts still protect rows such as `**Proven** by Rattle, ...`.
+    if introduction := re.match(rf"{re.escape(mark)}\*{{0,2}}\s*,\s*(?:by|on)\b[^,]*,", after, flags=re.IGNORECASE):
+        mark_end = len(mark) + (2 if after[len(mark) :].startswith("**") else 0)
+        after = after[:mark_end] + after[introduction.end() :]
     if sentences := list(re.finditer(r"[.!?](?=\**\s)", after)):
-        return prefix[:start + sentences[-1].start() + 1]
+        removed = introduction.end() - mark_end if introduction else 0
+        return prefix[:start + sentences[-1].start() + removed + 1]
     if clause := re.search(r",|;|\b(?:and|but|while)\b", after, flags=re.IGNORECASE):
+        # `after` can have had an introduction removed.  Convert its boundary
+        # back to an offset in the original verdict before slicing `prefix`.
+        if introduction:
+            removed = introduction.end() - mark_end
+            return prefix[:start + clause.start() + removed]
         return prefix[:start + clause.start()]
     return prefix
 
@@ -201,6 +214,16 @@ class Repo:
         lines = [it.removeprefix("axiom ") for it in self.text(file).split("\n") if it.startswith("axiom ")]
         return [it.partition(", of the ")[0] for it in lines]
 
+    def model_axioms(self, path):
+        """The imports assumed by a sibling `<crate>_models` program, if any."""
+        model_path = next((model_path for model_path, model_name in self.crate_paths.items()
+                           if model_name.endswith("_models") and
+                           self.manifests[model_path].get("deps", [])[:1] in ([path], [self.crate_names[path]])), None)
+        if model_path is None:
+            return set()
+        model_folder = self.crates[self.crate_names[model_path]]
+        return self.own_axioms(model_folder)
+
     def axioms(self, crate):
         """The direct and transitive axiom files used by a crate's proof."""
         path = self.resolve(crate)
@@ -212,12 +235,7 @@ class Repo:
         manifest = self.manifests[path]
         # FFI crates are proved by a sibling `<crate>_models` program. Its
         # imports.axioms are the proof assumptions for the library crate.
-        model_path = next((model_path for model_path, model_name in self.crate_paths.items()
-                           if model_name.endswith("_models") and
-                           self.manifests[model_path].get("deps", [])[:1] in ([path], [self.crate_names[path]])), None)
-        if not found and model_path is not None:
-            model_folder = self.crates[self.crate_names[model_path]]
-            found |= self.own_axioms(model_folder)
+        found |= self.model_axioms(path)
         c = manifest.get("c", {})
         taking = [section for section, present in (
             ("[foreign]", "foreign" in manifest),
@@ -242,6 +260,10 @@ class Repo:
         folder = self.crates[name]
         found = self.own_axioms(folder)
         manifest = self.manifests[path]
+        # A library's proof can be exercised by a sibling `<crate>_models`
+        # program.  Its imports are assumptions of the library too, including
+        # when the library is reached through another crate's `deps`.
+        found |= self.model_axioms(path)
         for dependency in manifest.get("deps", []):
             found |= self.axiom_files(dependency, seen)
         return found
@@ -307,7 +329,7 @@ class Repo:
         own = {folder: name for name, folder in self.crates.items()}.get(dirname(page))
         for number, line in prose(text):
             where = f"{page}:{number}"
-            if mark := re.fullmatch(r"<!-- proven(?:: ([\w ]+))? -->", line):
+            if mark := re.fullmatch(r"<!-- proven(?:: ([\w -]+))? -->", line):
                 if start is not None or crates or rows:
                     self.errors.append(f"{where}: a second table of what is proven")
                 start = number
@@ -352,7 +374,19 @@ class Repo:
                 linked = {it[0] for link in links(line) if (it := target(page, link)) and it[0].endswith(".axioms")}
                 cells = cells_of(line)
                 claim = cells[1] + " " + asserted(cells[2], "**Proven")
-                about = [it for it in crates if f"`{it}`" in claim] or ([own] if own else [])
+                named = {
+                    name for token in re.findall(r"`([^`]+)`", claim)
+                    for path, name in self.crate_paths.items()
+                    if token in (name, f"rattle/{path}")
+                }
+                omitted = named - set(crates)
+                if is_proven and omitted:
+                    self.errors.append(
+                        f"{where}: `**Proven**` names {', '.join(f'`{it}`' for it in sorted(omitted))}, "
+                        "which is omitted from its `<!-- proven: ... -->` table "
+                        f"({', '.join(self.crates[it] for it in sorted(omitted))}) and has no `**Proven**` row"
+                    )
+                about = named or (set(crates) if crates else ({own} if own else set()))
                 taken = set().union(*(axioms[it] for it in about))
                 conditional = {crate for crate in about
                                if any(crate != program and self.depends_on(program, crate) and
@@ -416,8 +450,13 @@ class Repo:
                 verdict = next((it for it in cells if re.match(r"\s*\*\*(SMT-)?validated\b", it, flags=re.IGNORECASE)), None)
                 if verdict is None:
                     continue
-                claim = " ".join(asserted(it, "**") if it is verdict else it for it in cells)
-                named = {folder for crate, folder in self.crates.items() if f"`{crate}`" in claim}
+                mark = re.match(r"\s*(\*\*(?:SMT-)?validated)", verdict, flags=re.IGNORECASE)[1]
+                claim = " ".join(asserted(it, mark) if it is verdict else it for it in cells)
+                named = {
+                    folder for path, name in self.crate_paths.items()
+                    if any(token in (name, f"rattle/{path}") for token in re.findall(r"`([^`]+)`", claim))
+                    for folder in [self.crates[name]]
+                }
                 named |= {it[0] for link in links(claim) if (it := target(page, link)) and it[0].endswith(".mir")}
                 if not named and dirname(page) in own:
                     named = {dirname(page)}

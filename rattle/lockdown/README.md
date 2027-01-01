@@ -1,6 +1,6 @@
 # Locked down
 
-<!-- proven -->
+<!-- proven: native_relay -->
 | Claim | How we know |
 |---|---|
 | A worker of `native_relay` must complete all four [`lockdown`](#locked-down) calls in order before it reads peer data | **Proven** by Rattle about the MIR under its Linux and x86-64 models |

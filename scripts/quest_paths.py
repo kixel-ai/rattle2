@@ -23,6 +23,7 @@ What it can't follow is an error, never a shorter list.
 
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -267,7 +268,11 @@ class Checkout:
         """The files of the modules of one that another includes, whose folder is no source of a package."""
         names = re.findall(r"(?m)(?:^\s*(#\[path)[^\n]*\n(?:\s*#\[[^\n]*\n)*)?^\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", self.read(file))
         names = [name for by_path, name in names if not by_path]
-        near = {f"{dirname(file)}/{name}{end}" for name in names for end in (".rs", "/mod.rs")}
+        parents = {dirname(file)}
+        stem = Path(file).stem
+        if stem not in {"mod", "lib", "main"}:
+            parents.add(join(dirname(file), stem))
+        near = {join(parent, f"{name}{end}") for parent in parents for name in names for end in (".rs", "/mod.rs")}
         return near & self.files
 
     def with_included(self, patterns):
@@ -307,8 +312,18 @@ class Checkout:
 
     def of_cargo(self, roots, owns):
         """What these commands of Cargo read."""
-        found, every = set(), {mode for name, mode, *_ in roots if name == "*"}
-        roots = [it for it in roots if it[0] != "*"] + [(name, mode, (), True) for mode in every for name in self.packages]
+        found = set()
+        workspace = [(wanted, default, mode) for name, mode, wanted, default in roots if name == "*"]
+        roots = [it for it in roots if it[0] != "*"] + [
+            (name, mode, tuple(
+                feature for feature in (
+                    self.packages[name]["features"] if wanted is None else
+                    (it for it in wanted if it in self.packages[name]["features"])
+                ) if default or feature != "default"
+            ), default)
+            for wanted, default, mode in workspace
+            for name in self.packages
+        ]
         for name, mode, *_ in roots:
             if mode == "examples":
                 found.add(f"{self.packages[name]['folder']}/examples/**")
@@ -461,7 +476,29 @@ class Checkout:
                 continue
             if command not in MODES:
                 raise Refused(f"`cargo {command}` is a command that this doesn't know")
-            given = re.split(r"\s--(?=\s|$)", given)[0].replace('"', "").replace("'", "").replace("=", " ").split()
+            fragment = re.split(r"\s--(?=\s|$)", given)[0].rstrip()
+            # The command matcher starts at `cargo`, so a shell quote that
+            # wraps the whole command can leave one unmatched quote here.
+            if fragment and fragment[-1] in "\"'" and fragment.count(fragment[-1]) % 2:
+                fragment = fragment[:-1]
+            try:
+                given = shlex.split(fragment)
+            except ValueError as error:
+                raise Refused(f"`cargo {command}` has invalid quoting: {error}") from None
+            expanded = []
+            for token in given:
+                if token.startswith(("-F=", "-p=")):
+                    expanded += [token[:2], token[3:]]
+                elif token.startswith("--") and "=" in token:
+                    flag, value = token.split("=", 1)
+                    expanded += [flag, value]
+                elif token.startswith("-F") and token != "-F":
+                    expanded += ["-F", token[2:]]
+                elif token.startswith("-p") and token != "-p":
+                    expanded += ["-p", token[2:]]
+                else:
+                    expanded.append(token)
+            given = expanded
             after = lambda *flags: [given[i + 1] for i, it in enumerate(given[:-1]) if it in flags]
             names = after("-p", "--package") + ["*"] * ("--workspace" in given)
             if manifest := after("--manifest-path"):
@@ -476,16 +513,24 @@ class Checkout:
                     continue
             if not names:
                 raise Refused(f"`cargo {command} {' '.join(given)}` names no package")
-            wanted = [it for given in after("--features") for it in given.split(",")]
+            all_features = "--all-features" in given
+            wanted = [it for value in after("--features", "-F") for it in re.split(r"[\s,]+", value) if it]
             for name in names:
                 if name != "*" and name not in self.packages:
                     raise Refused(f"`cargo {command}` names {name}, which is no package")
-            for it in wanted:
-                if "*" not in names and not any(it in self.packages[name]["features"] for name in names):
-                    raise Refused(f"`cargo {command}` has the feature {it}, which none of its packages has")
+            if "*" not in names:
+                for it in wanted:
+                    if not any(it in self.packages[name]["features"] for name in names):
+                        raise Refused(f"`cargo {command}` has the feature {it}, which none of its packages has")
+            elif wanted and not any(it in package["features"] for it in wanted for package in self.packages.values()):
+                raise Refused(f"`cargo {command}` has the feature {wanted[0]}, which no workspace package has")
             for name in names:
-                on = tuple(it for it in wanted if name != "*" and it in self.packages[name]["features"])
                 default = not ("--no-default-features" in given)
+                on = (None if name == "*" else tuple(
+                    it for it in self.packages[name]["features"] if default or it != "default"
+                )) if all_features else tuple(
+                    it for it in wanted if name == "*" or it in self.packages[name]["features"]
+                )
                 roots.append((name, MODES[command], on, default))
                 if "--example" in given and self.has_example(name, after("--example")):
                     roots.append((name, "examples", on, default))
@@ -509,25 +554,37 @@ class Checkout:
         waiting = set(re.findall(named, text)) | ({"llvm"} if "nix/with-llvm.sh" in text else set())
         found = {"flake.lock", "flake.nix", "nix/shells/default.nix"} if waiting else set()
         waiting, seen = waiting - {"default"}, {"default"}
+        discovered = set()
         while waiting:
             output = waiting.pop()
-            seen.add(output)
             # What sets it, up to where that has what it imports.
             it = re.escape(output)
             defines = re.compile(rf"(?<![\w-]){it} =[^;{{]*|\binherit\b[^;]*(?<![\w-]){it}(?![\w-])[^;]*;")
             own = {}
             for file in self.files:
+                if file == "nix/shells/default.nix" and output != "default":
+                    continue
                 if file == "flake.nix" or file.startswith("nix/") and file.endswith(".nix"):
                     sets = defines.findall(uncommented(self.read(file)))
                     if sets:
                         own[file] = " ".join(sets)
             if not own:
                 raise Refused(f"no file of the flake has the output `{output}`")
-            for file, sets in list(own.items()):
-                own |= {normpath(join(dirname(file), to)): "" for to in re.findall(r"import (\./[\w./-]+)", sets)}
-                waiting |= set(re.findall(r"devShells\.\$\{system\}\.([\w-]+)", self.read(file))) - seen
-            own = set(own) & self.files
-            found |= own
+            discovered |= set(own)
+            # Follow only relative imports from files reached for an output.
+            # Absolute inputs such as `nixpkgs` are outside this checkout.
+            imports = set(own)
+            while imports:
+                file = imports.pop()
+                source = self.read(file)
+                waiting |= set(re.findall(r"devShells\.\$\{system\}\.([\w-]+)", source)) - seen
+                for to in re.findall(r"\b(?:import|importTOML)\s+([.]{1,2}/[\w./-]+)", source):
+                    path = normpath(join(dirname(file), to))
+                    if path in self.files and path not in discovered:
+                        discovered.add(path)
+                        imports.add(path)
+            found |= discovered & self.files
+            seen.add(output)
         return found
 
     def crates_in(self, text, plain, given):

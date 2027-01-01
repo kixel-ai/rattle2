@@ -5,7 +5,7 @@ use rattle_ir::pkg::{self, Package, SCHEMA_VERSION};
 use rattle_ir::{parse, proof};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn package_of(name: &str) -> Vec<u8> {
     proof::json(&Path::new("../rattle").join(name)).expect("its package")
@@ -380,6 +380,51 @@ fn variances_are_one_for_each_lifetime() {
         assert!(error.contains(&message), "{error}");
     }
     with(json!(["bivariant"])).expect_err("no such variance");
+}
+
+/// MIR may have only the address of what an export borrows, so nothing but the interface names its type. The wrappers need each
+/// type's layout, and refuse one that isn't here.
+#[test]
+fn each_type_of_the_interface_has_a_definition() {
+    let mut count = 0;
+    let mut left = vec![PathBuf::from("../rattle")];
+    while let Some(folder) = left.pop() {
+        // A crate can be in the folder of another.
+        for it in std::fs::read_dir(&folder).expect("a folder") {
+            let it = it.expect("an entry");
+            if it.file_type().expect("its type").is_dir() {
+                left.push(it.path());
+            }
+        }
+        if !folder.join("mir/rpkg.sha256").exists() {
+            continue;
+        }
+        let own = proof::package(&folder).expect("its package");
+        for path in own.interface.types.keys() {
+            let is_there = own.program.definitions.contains_key(path);
+            assert!(is_there, "{}: no definition of {path}", folder.display());
+            count += 1;
+        }
+    }
+    assert!(count > 100, "only {count}");
+}
+
+/// The type of `letter_number` names an impl, whose method has the width of `usize` and calls another crate. No export gets there.
+#[test]
+fn what_only_an_unread_type_names_asks_for_nothing() {
+    let own = Package::read(&package_of("boundary")).expect("a package");
+    for path in [
+        "boundary::unread::impl-Wire-for-Word::first",
+        "codec::inverted",
+        "core::num::bits::impl-usize::to_le_bytes",
+    ] {
+        assert!(own.program.functions.contains_key(path), "no {path}");
+    }
+    let needs = &own.interface.needs_64bit;
+    assert!(needs.is_empty(), "{needs:?}");
+    let declared = &own.interface.declared;
+    assert!(declared.contains_key("codec::find"));
+    assert!(!declared.contains_key("codec::inverted"));
 }
 
 /// `kuic_connection` only calls these, and a Rust function stands in for each.

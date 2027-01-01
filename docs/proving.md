@@ -227,7 +227,7 @@ path = "rattle/rbsp"
 
 What Rattle proved of a crate leaves the sandbox as one file of JSON, `<hash>.rpkg.zst`, with:
 
-- `program`: its MIR, with each function and type in the order that `mirtext` reached them.
+- `program`: its MIR, with each function and type in the order that `mirtext` reached them. Then the types of `interface` that no function reached, and all that they name: MIR has only an address for a `&T` that is never read. Nothing that only those lead to counts for `declared` or `needs_64bit`.
 - `interface`: what each public item asks of a caller, with every type as the compiler resolved it, so nothing has to find what a name in the source stands for. It also has:
   - for each `From` and `TryFrom`, the exact MIR path of its method, and the error of a `TryFrom`. MIR has one type for all references, so only the path tells two conversions apart.
   - the compiler's names of the `Drop`, `Fn` and `FnMut` traits.

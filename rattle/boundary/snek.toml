@@ -99,6 +99,10 @@ exports = [
   "boundary::parcels::slip",
   "boundary::parcels::slip_number",
   "boundary::parcels::weighed",
+  "boundary::unread::drawer_number",
+  "boundary::unread::letter_number",
+  "boundary::unread::sash_number",
+  "boundary::unread::sole_number",
   "boundary::values::add_sample",
   "boundary::values::chosen",
   "boundary::values::coded",
@@ -189,6 +193,7 @@ refused = [
   "boundary::direct::with_step",
   "boundary::direct::impl-Window::number",
   "boundary::direct::impl-Window::shift",
+  "boundary::unread::letter_number",
 ]
 # A `Reader` has a private field, so the glue makes one again with its `from_parts` and `into_parts`, which are of a slice of these.
 parts = { "boundary::owned::Reader" = "u8" }

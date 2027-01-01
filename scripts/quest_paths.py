@@ -830,6 +830,11 @@ def generate(checkout, text, extra, whole=None):
             shared[name] = checkout.clippy_inputs() | set(more.get("files", []))
         reads[name] = derived(checkout, name, run, more, given,
                               cached=name in tests and task.get("cache") is not False, wrapper_ok=bool(wrappers.get(name)))
+        # The drivers build generated glue and its raw dependencies in a fresh checkout.
+        if name == "snek-ffi-drivers":
+            for path in ("rattle/courier_raw/**", "rattle/courier_node/**"):
+                if not any(covers(pattern, path) for pattern in reads[name] or ()):
+                    raise Refused(f"[tests.{name}] misses {path}")
         if name in shared:
             reads[name] |= shared[name]
 
@@ -842,13 +847,6 @@ def generate(checkout, text, extra, whole=None):
             if it in setups:
                 found |= reads[it] or set()
         return found
-
-    # The drivers build generated glue and its raw dependencies in a fresh checkout.
-    drivers = "snek-ffi-drivers"
-    for crate in ("courier_raw", "courier_node"):
-        path = f"rattle/{crate}/**"
-        if not any(covers(pattern, path) for pattern in (reads.get(drivers) or set())):
-            raise Refused(f"[tests.{drivers}] misses {path}")
 
     if whole:
         if whole not in both:

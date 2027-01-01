@@ -6,13 +6,14 @@ Finish native SDK validation of the [foreign-driver implementation](/docs/snek-f
 
 ## Plan
 
-- On a Mac with Xcode and the four Rust targets installed, run `snek-ffi/drivers/test.sh mac-x64,mac-arm64,ios-arm64,ios-simulator-arm64` and the host consumer `snek-ffi/drivers/test.sh`.
+- On a Mac with Xcode and the four Rust targets installed, run `snek-ffi/drivers/test.sh mac-x64,mac-arm64,ios-arm64,ios-simulator-arm64` to verify the remaining cross-SDK Apple targets (the active ARM64 macOS `libcourier_c.a` static-link fix and host consumer check are split into [`/quest/m18/fix-macos-foreign-driver-static-link.md`](/quest/m18/fix-macos-foreign-driver-static-link.md)).
 - With MSVC and the matching Windows SDK libraries on `LIB`, run `snek-ffi/drivers/test.sh windows-x64` and repeat for `windows-arm64` with that SDK environment. Check that a static client resolves the native dependencies reported by rustc.
 - With both NDK API 26 Clang drivers on `PATH` and the Rust targets installed, run `snek-ffi/drivers/test.sh android-x64,android-arm64`.
 - Fix any link or export mismatch on the relevant platform. Record the toolchains and results. These are tests of the SDK links and packaging. Only the 64-bit Rattle MIR is proven, conditional on [the driver contracts](/rattle/courier/imports.axioms).
 
 ## Related
 
+- [Fix Mach-O foreign-driver static archive symbol filtering on ARM64 macOS](/quest/m18/fix-macos-foreign-driver-static-link.md) - active ARM64 macOS `libcourier_c.a` static-link regression split out of this quest
 - [The thread and channel fixture](/rattle/courier/README.md)
 
 ## Hosts

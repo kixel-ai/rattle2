@@ -421,6 +421,16 @@ impl CheckForeign for Foreign {
                     "[foreign.hosted] has an invalid import or symbol".to_owned(),
                 ));
             }
+            if hosted
+                .libraries
+                .iter()
+                .any(|it| !it.starts_with("-l") && !it.starts_with("-framework"))
+            {
+                return Err(Error::BadPath(
+                    folder.to_owned(),
+                    "[foreign.hosted] libraries must use -l or -framework".to_owned(),
+                ));
+            }
         }
         Ok(())
     }

@@ -278,11 +278,32 @@ fn add_test_imports(program: &mut Program, interface: &mut Interface) -> Result<
     )
 }
 
+fn test_interface(program: &Program) -> Interface {
+    let mut interface = Interface::default();
+    for path in [
+        "snek_runner::foreign::link",
+        "snek_runner::foreign::spawn",
+        "snek_runner::foreign::spawn_at",
+        "snek_runner::foreign::thaw",
+        "snek_runner::foreign::wait",
+        "snek_runner::foreign::wait_at",
+    ] {
+        let mut declarations = program.clone();
+        name_hosted_import(&mut declarations, path).unwrap();
+        interface.imports.insert(
+            path.to_owned(),
+            hosted_signature(&declarations, path).unwrap(),
+        );
+    }
+    interface
+}
+
 #[test]
 fn snek_runner_imports_supply_mir2llvm_signatures() {
-    let mut interface = Interface::default();
     let mut program = runner_fixture();
+    let mut interface = test_interface(&program);
     let mut wrong = program.clone();
+    let mut wrong_interface = test_interface(&wrong);
     let wrapper = wrong
         .functions
         .get_mut("snek_runner::foreign::spawn")
@@ -292,7 +313,7 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
     };
     args.swap(1, 2);
     assert!(
-        add_test_imports(&mut wrong, &mut interface)
+        add_test_imports(&mut wrong, &mut wrong_interface)
             .unwrap_err()
             .to_string()
             .contains("unsupported foreign call")
@@ -315,9 +336,20 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
 }
 
 #[test]
-fn snek_runner_imports_refuse_a_changed_mir_signature() {
-    let mut interface = Interface::default();
+fn hosted_imports_require_a_committed_abi_declaration() {
     let mut program = runner_fixture();
+    let error = add_test_imports(&mut program, &mut Interface::default()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("missing its hosted foreign ABI declaration")
+    );
+}
+
+#[test]
+fn snek_runner_imports_refuse_a_changed_mir_signature() {
+    let mut program = runner_fixture();
+    let mut interface = test_interface(&program);
     add_test_imports(&mut program, &mut interface).unwrap();
     program
         .functions

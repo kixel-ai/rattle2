@@ -754,13 +754,7 @@ impl Host {
     }
 
     fn hosted_for(&self, folder: &str) -> bool {
-        self.hosted_requested
-            || self.hosted_by_default()
-            || self.manifest.hosted(folder)
-            || self
-                .manifest
-                .foreign(folder)
-                .is_some_and(|foreign| foreign.hosted.is_some())
+        self.hosted_requested || self.hosted_by_default() || self.manifest.hosted(folder)
     }
 
     fn hosted_chain(&self, chain: &Chain) -> bool {
@@ -808,7 +802,7 @@ impl Host {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        if self.hosted_requested || self.hosted_by_default() || it.hosted.is_some() {
+        if self.hosted_requested || self.hosted_by_default() {
             return Ok((Mode::HostedLinked { executable }, missing));
         }
         Ok((Mode::Linked(foreign), missing))
@@ -1407,12 +1401,10 @@ impl Host {
                     .declared(chain)
                     .and_then(|(_, foreign)| foreign.hosted.as_ref())
                     .map(|hosted| format!("{}/{}", last.folder, hosted.axioms));
-                if hosted_axioms.is_none() {
-                    foreign_image_unchecked = true;
-                }
+                foreign_image_unchecked = true;
                 let why = hosted_axioms.map_or_else(
                     || "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n".to_owned(),
-                    |path| format!("verified hosted foreign imports axioms: {path}\n"),
+                    |path| format!("hosted foreign imports axioms will be checked by the executable build: {path}\n"),
                 );
                 notes.push(Note {
                     step: last.name().to_owned(),
@@ -1440,6 +1432,10 @@ impl Host {
                 .unwrap_or_default();
             #[cfg(not(feature = "llvm"))]
             let foreign_digest = String::new();
+            plan.hosted_foreign(
+                self.declared(chain)
+                    .is_some_and(|(_, foreign)| foreign.hosted.is_some()),
+            );
             plan.hosted_foreign_digest(foreign_digest);
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
             asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;

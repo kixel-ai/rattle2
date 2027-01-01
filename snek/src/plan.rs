@@ -488,6 +488,8 @@ pub struct Plan {
     hosted_allocator: String,
     hosted_allocator_digest: String,
     hosted_cgus: usize,
+    /// Whether the current hosted foreign declaration has a direct link contract.
+    hosted_foreign: bool,
     /// Digest of the manifest-driven hosted foreign inputs for the next executable step.
     hosted_foreign_digest: String,
     /// Extra diagnostics for native x86-64 O3 commands.
@@ -691,6 +693,7 @@ impl Default for Plan {
             hosted_allocator: "system".into(),
             hosted_allocator_digest: String::new(),
             hosted_cgus: 1,
+            hosted_foreign: false,
             hosted_foreign_digest: String::new(),
             o3_notes: false,
             o3_no_fallback: false,
@@ -727,6 +730,11 @@ impl Plan {
     /// Sets the hosted foreign-input digest for subsequently emitted executable steps.
     pub fn hosted_foreign_digest(&mut self, digest: impl Into<String>) {
         self.hosted_foreign_digest = digest.into();
+    }
+
+    /// Enables executable plans for a validated `[foreign.hosted]` declaration.
+    pub fn hosted_foreign(&mut self, hosted: bool) {
+        self.hosted_foreign = hosted;
     }
 
     /// Adds the native O3 diagnostic options to verdict and unproved build steps.
@@ -927,7 +935,7 @@ impl Plan {
         let is_refused = match mode {
             Mode::Foreign | Mode::Linked(_) | Mode::Joined { .. } => true,
             // Only its process imports have a hosted C runtime.
-            Mode::HostedLinked { executable } => executable.is_some(),
+            Mode::HostedLinked { executable } => executable.is_some() && !self.hosted_foreign,
             _ => false,
         };
         if self.hosted && is_refused {
@@ -947,7 +955,7 @@ impl Plan {
             } if !last.has("src/main.rt") => {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
-            Mode::Unproved if self.hosted => {
+            Mode::Unproved if self.hosted && !self.hosted_foreign => {
                 let output = format!("{}-unproved", last.name());
                 self.entry(
                     &crates,
@@ -1032,6 +1040,12 @@ impl Plan {
                 self.prove(last, &mut own, &planned, logic);
                 self.typing(&mut own, &planned, logic);
                 self.hosted_linked(&crates, last, &own, &planned, tools, *executable);
+            }
+            Mode::Unproved if self.hosted && self.hosted_foreign => {
+                let mut own = self.plan(last, Role::Program, &planned, logic, false);
+                self.prove(last, &mut own, &planned, logic);
+                self.typing(&mut own, &planned, logic);
+                self.hosted_linked(&crates, last, &own, &planned, tools, Some(Level::Default));
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);

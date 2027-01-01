@@ -666,11 +666,12 @@ impl Repo {
                 .cloned()
                 .chain(std::iter::once(format!("{folder}/{}", hosted.axioms)))
                 .collect();
+            let mut hosted_sources = BTreeMap::new();
             for file in self.listed_in(&hosted_paths)? {
-                read_into(&self.root, &file, reader, &mut sources)?;
+                read_into(&self.root, &file, reader, &mut hosted_sources)?;
             }
             for path in hosted_paths {
-                if !sources
+                if !hosted_sources
                     .keys()
                     .any(|file| Path::new(file).starts_with(&path))
                 {

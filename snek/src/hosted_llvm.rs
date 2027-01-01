@@ -116,6 +116,39 @@ fn interface_type(
     })
 }
 
+fn hosted_signature(program: &Program, path: &str) -> Result<Signature> {
+    let import = declared(path);
+    let mut types = Types::new(program);
+    let (found, result) = types
+        .signature(&import, &[])
+        .map_err(|error| anyhow::anyhow!("can't read the {import} MIR signature: {error}"))?;
+    let mut lifetimes = Vec::new();
+    let parameters = found
+        .iter()
+        .enumerate()
+        .map(|(index, ty)| {
+            Ok(Parameter {
+                name: format!("_{index}"),
+                ty: interface_type(&types, *ty, &mut lifetimes, Some(index))?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let result = interface_type(&types, result, &mut lifetimes, None)?;
+    Ok(Signature {
+        clauses: Vec::new(),
+        docs: Vec::new(),
+        generics: Vec::new(),
+        is_total: false,
+        is_unsafe: false,
+        lifetimes,
+        owner: None,
+        parameters,
+        receiver: None,
+        result,
+        source: Vec::new(),
+    })
+}
+
 /// Adds explicit hosted foreign declarations to a joined package. The wrapper's MIR supplies
 /// the ABI, while the manifest supplies only the symbol mapping and its committed axioms.
 fn add_hosted_imports(
@@ -127,44 +160,15 @@ fn add_hosted_imports(
     let mut binding = Binding::default();
     for (path, symbol) in imports {
         name_hosted_import(program, path)?;
-        let import = declared(path);
-        let mut types = Types::new(program);
-        let (found, result) = types
-            .signature(&import, &[])
-            .map_err(|error| anyhow::anyhow!("can't read the {import} MIR signature: {error}"))?;
-        let mut lifetimes = Vec::new();
-        let parameters = found
-            .iter()
-            .enumerate()
-            .map(|(index, ty)| {
-                Ok(Parameter {
-                    name: format!("_{index}"),
-                    ty: interface_type(&types, *ty, &mut lifetimes, Some(index))?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let result = interface_type(&types, result, &mut lifetimes, None)?;
-        let expected = Signature {
-            clauses: Vec::new(),
-            docs: Vec::new(),
-            generics: Vec::new(),
-            is_total: false,
-            is_unsafe: false,
-            lifetimes,
-            owner: None,
-            parameters,
-            receiver: None,
-            result,
-            source: Vec::new(),
-        };
-        if let Some(found) = interface.imports.get(path) {
-            ensure!(
-                found == &expected,
-                "the {path} declaration differs from the hosted foreign ABI"
-            );
-        } else {
-            interface.imports.insert(path.to_owned(), expected);
-        }
+        let expected = hosted_signature(program, path)?;
+        let found = interface
+            .imports
+            .get(path)
+            .with_context(|| format!("{path} is missing its hosted foreign ABI declaration"))?;
+        ensure!(
+            found == &expected,
+            "the {path} declaration differs from the hosted foreign ABI"
+        );
         binding.imports.insert(path.clone(), symbol.clone());
     }
     binding
@@ -208,9 +212,29 @@ pub(crate) struct HostedInputs {
 }
 
 impl HostedInputs {
+    fn add_tree(path: &Path, parts: &mut Vec<Vec<u8>>) -> io::Result<()> {
+        if path
+            .file_name()
+            .is_some_and(|it| matches!(it.to_str(), Some("target" | ".tmp" | ".git")))
+        {
+            return Ok(());
+        }
+        if path.is_dir() {
+            let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
+            entries.sort_by_key(|it| it.path());
+            for entry in entries {
+                Self::add_tree(&entry.path(), parts)?;
+            }
+        } else if path.is_file() {
+            parts.push(path.to_string_lossy().as_bytes().to_vec());
+            parts.push(fs::read(path)?);
+        }
+        Ok(())
+    }
+
     /// Resolve a manifest table while refusing paths outside the checkout.
     pub(crate) fn read(root: &Path, folder: &str, hosted: &Hosted) -> Result<Self> {
-        let below = |relative: &str| {
+        let repository_file = |relative: &str| {
             let root_path = root.join(relative);
             let path = if root_path.exists() {
                 root_path
@@ -226,17 +250,26 @@ impl HostedInputs {
             );
             Ok::<_, anyhow::Error>(path)
         };
-        let axioms = fs::read(below(&hosted.axioms)?)
+        let axioms_path = root
+            .join(folder)
+            .join(&hosted.axioms)
+            .canonicalize()
+            .with_context(|| format!("can't read hosted imports axioms {}", hosted.axioms))?;
+        ensure!(
+            axioms_path.starts_with(root),
+            "hosted foreign axioms escape the checkout"
+        );
+        let axioms = fs::read(axioms_path)
             .with_context(|| format!("can't read hosted imports axioms {}", hosted.axioms))?;
         let c_sources = hosted
             .c
             .iter()
-            .map(|it| below(it))
+            .map(|it| repository_file(it))
             .collect::<Result<Vec<_>>>()?;
         let drivers = hosted
             .drivers
             .iter()
-            .map(|it| below(it))
+            .map(|it| repository_file(it))
             .collect::<Result<BTreeSet<_>>>()?;
         Ok(Self {
             root: root.to_owned(),
@@ -257,7 +290,7 @@ impl HostedInputs {
         }
         for path in &self.drivers {
             parts.push(path.to_string_lossy().as_bytes().to_vec());
-            parts.push(fs::read(path)?);
+            Self::add_tree(path.parent().context("driver has no parent")?, &mut parts)?;
         }
         for (path, symbol) in &self.imports {
             parts.push(path.as_bytes().to_vec());
@@ -445,7 +478,12 @@ impl Builder {
             }
             for path in &it.drivers {
                 foreign_key.push(path.to_string_lossy().as_bytes().to_vec());
-                foreign_key.push(fs::read(path)?);
+                let mut snapshot = Vec::new();
+                HostedInputs::add_tree(
+                    path.parent().context("driver has no parent")?,
+                    &mut snapshot,
+                )?;
+                foreign_key.extend(snapshot);
             }
         }
         let lto_name: &[u8] = match lto {
@@ -531,26 +569,38 @@ impl Builder {
             .map_err(|it| anyhow::anyhow!(it))?;
         let objects = hosted::objects_with_lto(&units, work, level, &options, count, LIMIT, lto)
             .map_err(|it| anyhow::anyhow!(it))?;
-        let compile_c = |source: &Path| -> Result<PathBuf> {
-            let object = source.with_extension("o");
-            let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
-            clang.args([
-                "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
-            ]);
-            clang.arg(source).arg("-o").arg(&object);
-            tools::run_within(&mut clang, LIMIT).map_err(|it| with_hint(self.target, it))?;
-            Ok(object)
-        };
-        let hosted_o = compile_c(&hosted::save_runtime(work).map_err(|it| anyhow::anyhow!(it))?)?;
+        let compile_c =
+            |source: &Path, object: &Path, include_dir: Option<&Path>| -> Result<PathBuf> {
+                let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
+                clang.args([
+                    "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
+                ]);
+                if let Some(parent) = include_dir.or_else(|| source.parent()) {
+                    clang.arg("-I").arg(parent);
+                }
+                clang.arg(source).arg("-o").arg(object);
+                tools::run_within(&mut clang, LIMIT).map_err(|it| with_hint(self.target, it))?;
+                Ok(object.to_path_buf())
+            };
+        let runtime = hosted::save_runtime(work).map_err(|it| anyhow::anyhow!(it))?;
+        let hosted_o = compile_c(&runtime, &work.join("runtime.o"), None)?;
         let foreign_o = foreign
             .map(|it| {
+                let snapshots = foreign_sources
+                    .as_ref()
+                    .context("hosted foreign sources were not snapshotted")?;
                 it.c_sources
                     .iter()
+                    .zip(snapshots.iter())
                     .enumerate()
-                    .map(|(index, source)| {
-                        let output = work.join(format!("foreign{index}.c"));
-                        fs::copy(source, &output)?;
-                        compile_c(&output)
+                    .map(|(index, (source, bytes))| {
+                        let snapshot = work.join(format!("foreign{index}.c"));
+                        fs::write(&snapshot, bytes)?;
+                        compile_c(
+                            &snapshot,
+                            &work.join(format!("foreign{index}.o")),
+                            source.parent(),
+                        )
                     })
                     .collect::<Result<Vec<_>>>()
             })

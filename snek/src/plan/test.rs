@@ -28,6 +28,7 @@ fn hosted_runner_uses_the_unified_builder() {
     runner.is_foreign = true;
     let crates = stacked(&[runner]);
     let mut plan = Plan::new().for_hosted(true);
+    plan.hosted_foreign(true);
     plan.add(
         &crates,
         &Mode::HostedLinked {

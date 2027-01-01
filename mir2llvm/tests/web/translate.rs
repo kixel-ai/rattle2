@@ -351,7 +351,8 @@ fn a_constant_has_to_fit() {
     of_static("4294967295").expect("it fits");
     let error = of_static("4294967296").expect_err("a static that doesn't fit");
     assert!(
-        error.contains("4294967296 doesn't fit in the 32 bits"),
+        error
+            .contains("in t::f: no translation on wasm32 for what Rattle proves only with 64 bits"),
         "{error}"
     );
 }
@@ -390,7 +391,8 @@ fn what_a_switch_looks_for_has_to_fit() {
     };
     let error = switch("usize", "4294967296").expect_err("33 bits");
     assert!(
-        error.contains("the constant 4294967296 doesn't fit in the 32 bits of wasm32's usize"),
+        error
+            .contains("in t::f: no translation on wasm32 for what Rattle proves only with 64 bits"),
         "{error}"
     );
     switch("isize", "2147483648").expect_err("32 bits and a sign");

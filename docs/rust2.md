@@ -22,7 +22,7 @@ The native [`snek ffi`](snek-ffi.md) package uses the same proven crates and the
 
 ## Packing a package
 
-`snek js` produces `index.wasm`, `index.mjs`, `index.d.ts`, `index.json` and the shared runtime. Keep these files together when publishing. `snek ffi pack` handles native packages. The package metadata and the generated module must come from the same command so their ABI contract matches.
+`snek js` produces `index.wasm`, `index.mjs`, `index.d.ts`, `index.d.mts` and the shared runtime, `shared.mjs`. What the binding knows of the module is in the module's own `snek.index` section, so `instantiate` only takes the Wasm. Keep these files together when publishing. `snek ffi pack` handles native packages. The package metadata and the generated module must come from the same command so their ABI contract matches.
 
 ## Measurements
 

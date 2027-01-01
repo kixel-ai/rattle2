@@ -24,9 +24,12 @@ fn interpreter_exports_are_opt_in() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let index: Value =
-            serde_json::from_slice(&std::fs::read(folder.path().join("index.json")).unwrap())
-                .unwrap();
+        // The section is the last one, so its JSON goes to the end.
+        let wasm = std::fs::read(folder.path().join("index.wasm")).unwrap();
+        let name = b"snek.index";
+        let at = wasm.windows(name.len()).rposition(|it| it == name);
+        let index: Value = serde_json::from_slice(&wasm[at.unwrap() + name.len()..]).unwrap();
+        assert!(!folder.path().join("index.json").exists());
         let exported = |path: &str| {
             index["functions"]
                 .as_array()

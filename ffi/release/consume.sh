@@ -279,10 +279,11 @@ use_web() {
 		import { readFile } from "node:fs/promises";
 		import { load } from "moq_wire-web";
 		import { replay } from "./harness/replay.mjs";
+		import { describe } from "./harness/shared.mjs";
 		import { Linear } from "./harness/web.mjs";
 
 		const text = (path) => readFile(path, "utf8");
-		const table = JSON.parse(await text("node_modules/moq_wire-web/index.json"));
+		const table = await describe(await readFile("node_modules/moq_wire-web/index.wasm"));
 		// The package has none of the crate's test functions, of which the interpreter recorded calls too.
 		const exported = new Set(table.functions.map((it) => it.call));
 		const has = (line) => line === "" || !line.includes('"call"') || exported.has(JSON.parse(line).call);

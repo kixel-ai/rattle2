@@ -347,3 +347,33 @@ fn what_is_declared_says_what_becomes_of_a_handle_and_how_long_an_array_is() {
         assert_eq!(changed(&declared("[u8; 16]", handle, region)), [run]);
     }
 }
+
+#[test]
+fn stripped_code_keeps_its_lines() {
+    let source = "// Why.\n\nexport function f(a) {\n\t/** What. */\n\t/* Two\n\t * lines. */\n\treturn a + `// ${a}`; // kept\n}\n\
+        \tawait import(/* webpackIgnore: true */ fs);\n\t/* a */ f(1);\n/* a */ f(2); /* b */\n";
+    assert_eq!(
+        stripped(source).unwrap(),
+        "export function f(a) {\nreturn a + `// ${a}`; // kept\n}\nawait import(/* webpackIgnore: true */ fs);\n/* a */ f(1);\n/* a */ f(2); /* b */\n"
+    );
+}
+
+#[test]
+fn what_spans_lines_is_not_stripped() {
+    for (source, why) in [
+        ("f(`a\n  b`);", "line 1: a string of several lines"),
+        ("f('a\\\n  b');", "line 1: a string of several lines"),
+        (
+            "f(1); /* a\n  b */",
+            "line 1: a comment of several lines after code",
+        ),
+        (
+            "/* a\n  b */ f(1);",
+            "line 2: code after a comment of several lines",
+        ),
+        ("/* a\n  b", "a comment without an end"),
+    ] {
+        let error = stripped(source).unwrap_err();
+        assert!(error.starts_with(why), "{error}");
+    }
+}

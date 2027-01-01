@@ -147,6 +147,52 @@ pub struct Variant<'a> {
 /// What both bindings import beside their own part, as `shared.mjs`.
 pub const SHARED: &str = include_str!("shared.mjs");
 
+/// This JavaScript without indentation, blank lines, and the comments that have lines of their own, for a package that a browser loads.
+/// What is left has the names and line breaks of its source. It refuses a line whose text could go on in the next one, where the
+/// indentation may mean something.
+///
+/// # Errors
+///
+/// If a template literal, a string or a comment after code spans lines, or code follows a comment that does.
+pub fn stripped(source: &str) -> Result<String, String> {
+    let mut code = String::with_capacity(source.len());
+    let mut in_comment = false;
+    for (at, line) in source.lines().enumerate() {
+        let refuse = |why: &str| Err(format!("line {}: {why}: {line}", at + 1));
+        let line = line.trim();
+        if in_comment || line.starts_with("/*") {
+            match line.find("*/") {
+                None => {
+                    in_comment = true;
+                    continue;
+                }
+                Some(end) if end + 2 == line.len() => {
+                    in_comment = false;
+                    continue;
+                }
+                Some(_) if in_comment => return refuse("code after a comment of several lines"),
+                // Code after a comment, such as one for a bundler, stays with it.
+                Some(_) => {}
+            }
+        }
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if line.matches('`').count() % 2 != 0 || line.ends_with('\\') {
+            return refuse("a string of several lines");
+        }
+        if line.rfind("/*") > line.rfind("*/") {
+            return refuse("a comment of several lines after code");
+        }
+        code.push_str(line);
+        code.push('\n');
+    }
+    match in_comment {
+        true => Err("a comment without an end".into()),
+        false => Ok(code),
+    }
+}
+
 /// The end of the declarations of every package, by which a program loads the API whatever it is made of.
 pub const LOAD: &str = "
 /** Loads the code beside this file. */

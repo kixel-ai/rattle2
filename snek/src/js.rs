@@ -26,7 +26,7 @@ pub struct Task {
     /// Optimize for the smallest package instead of speed
     #[arg(long)]
     size: bool,
-    /// Destination for index.wasm, index.json, index.mjs, shared.mjs, index.d.ts and index.d.mts
+    /// Destination for index.wasm, index.mjs, shared.mjs, index.d.ts and index.d.mts
     #[arg(long, value_name = "FOLDER", default_value = ".tmp/js")]
     out: PathBuf,
     /// Allow compiling stale MIR for local debugging.

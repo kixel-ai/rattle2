@@ -111,7 +111,7 @@ Read `compiler/proving/{statements,derivation,proof-terms}/README.md` for restri
 | Proof separation & scoped tactics | yes | `m-default_tactic` (longest prefix wins) scopes tactics per module; `specs/Impls.antt` supplies ghost members; `proofs/Impls.antt` holds opaque law proofs (edits do not recheck downstream crates); `lemmas/` exports public lemmas; `#![total(derives)]` totals derives/constants/closures without totaling bodies. |
 | Proofs by hand and `#[may_dangle]` | yes | `spec rows`, labeled `'label:` proof-by-hand blocks (`BY_HAND.md`), `#[may_dangle]`, `core::operations` raw MIR ops, `core::hint::{assert_unchecked, unreachable_unchecked, spin_loop}`, `core::mem::forget_linear`. |
 | Custom `dyn` pointers | yes | `#[dyn_form]`, `#[tail_form]`, `#[tail_ref_form]` for custom `dyn`-capable smart pointers. |
-| `#![dialect(Rust)]` & `std::lang::rust::native` | yes | Compile `.rt` files with `#![dialect(Rust)]` in Rattle's Rust dialect (panicking arith, loose traits, `cfg`) and opt back into lawful native traits selectively via `std::lang::rust::native`. |
+| `#![dialect(Rust)]` & `std::lang::rust::native` | yes | Legacy: `just ci` refuses it outside the allowlisted files, as [VISION.md](../../../../VISION.md) rules the dialect out. Compile `.rt` files with `#![dialect(Rust)]` in Rattle's Rust dialect (panicking arith, loose traits, `cfg`) and opt back into lawful native traits selectively via `std::lang::rust::native`. |
 | Native build levers (PGO, LTO, incremental) | native | `o3`, `whole_program` (LTO), `profile` (PGO), `--processor`, `rattle build --unproved --incremental/--watch`, `tools/frames` (inlined O3 profile symbols), classical axioms (`Prim.Axiom.{lem,ac}`). |
 
 ## Tools in the pinned source

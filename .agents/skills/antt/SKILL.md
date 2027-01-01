@@ -193,7 +193,7 @@ Each takes a list `(lemma, h x)`. `omega`, `grind`, `grind_qf`, `cc`, `search` a
 | make a successful search cheaper | Probe `{! grind L !}` and paste the suggested `grind_qf` call when available |
 | polynomial identities and linear bounds | `ring` and `lin` from [`RattleFloats.Solve.Rat` or `RattleFloats.Solve.Real`](../rattle/references/lemmas.md#polynomial-identities-and-bounds) |
 
-Rattle doesn't mount `$A/lib/solver` at this pin. See [rattle#89](https://github.com/kixel-ai/rattle/issues/89) and the [bundle quest](../../../quest/m19/wire-antt-solver-in-stdlib.md).
+Before importing `$A/lib/solver`, check that `just lookup` finds it ([rattle#89](https://github.com/kixel-ai/rattle/issues/89)).
 
 Try `omega`, then `grind`, before a proof by hand. In an induction, split by clauses and list the recursive call. "The goal does not follow" comes with values that break it: look there for the missing fact. `omega` treats `f (i + 1)` and `f (suc i)` as two unknowns; `grind` or `ap f omega` joins them. If `simp` rewrites too much in an induction step, use `rw` with the same list and leave out commutativity. To rewrite one occurrence, write `ap (λ x. …) p`.
 

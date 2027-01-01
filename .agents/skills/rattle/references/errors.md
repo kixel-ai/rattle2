@@ -1,6 +1,6 @@
 # Messages and open goals
 
-<!-- Changed by rattle2: see ../NOTICE. -->
+<!-- Changed by snek: see ../NOTICE. -->
 
 Search this page for a few plain words of what you see, since names that a message quotes have no marks here. "Open" means a goal that the default tactic leaves. The most common come first.
 

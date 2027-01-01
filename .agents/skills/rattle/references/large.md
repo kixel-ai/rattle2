@@ -1,6 +1,6 @@
 # From a simple spec to a fast, proved program
 
-<!-- Changed by rattle2: see ../NOTICE. -->
+<!-- Changed by snek: see ../NOTICE. -->
 
 Work in this order. Redoing proofs after a change of design is the largest avoidable cost.
 

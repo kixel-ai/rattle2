@@ -27,7 +27,7 @@ Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof as
 
 ## The loop
 
-Rattle runs on x86-64 Linux, ARM64 Linux, and ARM64 macOS. Proof steps run the pinned compiler in fresh Rust-staged read-only directories with a cleared environment. Only `rattle/sandbox.sh` adds an OS mount namespace, for `--build` and untrusted third-party corpora. From another host, `just on azure-x64 check CRATE` runs there on a copy of your files, and so does `prove`. What `mir` writes would stay in that copy, so run it and `upload` in a checkout there.
+Rattle runs on x86-64 Linux, ARM64 Linux, and ARM64 macOS. Proof steps run the pinned compiler in fresh Rust-staged read-only directories with a cleared environment. Only `rattle/sandbox.sh` adds an OS mount namespace, for `--build` and untrusted third-party corpora. From another host, `just on <host> check CRATE` runs there on a copy of your files, and so does `prove`. What `mir` writes would stay in that copy, so run it and `upload` in a checkout there.
 
 | For | Run |
 |---|---|

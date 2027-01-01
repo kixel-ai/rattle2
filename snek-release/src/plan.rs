@@ -187,12 +187,12 @@ fn kind(published: Option<&Version>, next: &Version) -> Kind {
 type Found = (Vec<index::Entry>, Changes);
 
 /// Plan the workspace at `manifest` against `index`.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct PlanOptions {
     pub(crate) all_checks: bool,
     pub(crate) policy: bool,
     pub(crate) max: Option<Ceiling>,
-    pub(crate) allow_missing_tags: bool,
+    pub(crate) allow_missing_tags: BTreeSet<(String, Version)>,
 }
 
 #[derive(Debug)]
@@ -216,7 +216,7 @@ pub fn with_options(
     all_checks: bool,
     policy: bool,
     max: Option<Ceiling>,
-    allow_missing_tags: bool,
+    allow_missing_tags: BTreeSet<(String, Version)>,
 ) -> Result<RawPlan> {
     plan_workspace_options(
         &Workspace::load(manifest)?,
@@ -357,6 +357,7 @@ pub(crate) fn plan_workspace_options(
         .filter_map(|((krate, entries), _)| Some((*krate, &index::latest(entries)?.vers)))
         .collect();
     let history = repo.history(&compared)?;
+    let allow_missing_tags = &options.allow_missing_tags;
 
     // Each crate's comparison is independent too.
     let found: Vec<Result<Found>> = std::thread::scope(|scope| {
@@ -391,7 +392,7 @@ pub(crate) fn plan_workspace_options(
                             &nested,
                             &latest.vers,
                             baseline,
-                            options.allow_missing_tags,
+                            allow_missing_tags.contains(&(krate.name.clone(), latest.vers.clone())),
                         )
                         .with_context(|| format!("detecting changes in {}", krate.name))?;
                     Ok((entries, changes))
@@ -478,7 +479,7 @@ pub(crate) fn plan_workspace_options(
         workspace,
         &planned_crates,
         &released,
-        options.allow_missing_tags,
+        &options.allow_missing_tags,
         &materialized,
     )
     .context("checking Rattle interfaces")?;
@@ -578,7 +579,9 @@ pub(crate) fn plan_workspace_options(
                 (Some(nightly), Some(published))
                     if *planned
                         && baselines.crates.contains_key(&krate.name)
-                        && !options.allow_missing_tags =>
+                        && !options
+                            .allow_missing_tags
+                            .contains(&(krate.name.clone(), published.clone())) =>
                 {
                     repo.nightly_moved(nightly, &history, &krate.name, published)
                 }

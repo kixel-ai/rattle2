@@ -356,16 +356,11 @@ fn other_generated_code_has_its_api_checked() {
 #[test]
 fn an_export_that_only_the_manifest_drops_or_refuses_is_a_break() {
     let (fixture, snek) = generated("alpha", "pub fn g() {}\n");
-    for (manifest, why) in [
-        (
+    {
+        let (manifest, why) = (
             "[rs]\nexports = []\n".to_owned(),
             "export removed (export mir2llvm_wide::roundeven)",
-        ),
-        (
-            format!("{EXPORTS}[ffi]\nrefused-by-python = [\"mir2llvm_wide::roundeven\"]\n"),
-            "export was refused",
-        ),
-    ] {
+        );
         fixture.edit("alpha/snek.toml", &manifest);
         fixture.commit("fix(alpha): export less", "");
         let plan = plan_of(&fixture, &snek, &[]).unwrap();
@@ -384,11 +379,11 @@ fn an_export_that_only_the_manifest_drops_or_refuses_is_a_break() {
 
 #[cfg(unix)]
 #[test]
-fn an_export_that_python_lacked_is_gone_for_the_others() {
+fn an_export_refusal_is_a_break() {
     let (fixture, snek) = generated("alpha", "pub fn g() {}\n");
     let refuse = |key| format!("{EXPORTS}[ffi]\n{key} = [\"mir2llvm_wide::roundeven\"]\n");
-    fixture.edit("alpha/snek.toml", &refuse("refused-by-python"));
-    fixture.commit("chore(alpha): refuse", "");
+    fixture.edit("alpha/snek.toml", EXPORTS);
+    fixture.commit("chore(alpha): publish", "");
     fixture.git(&["tag", "-f", "alpha-v0.1.0"]);
     fixture.edit("alpha/snek.toml", &refuse("refused"));
     fixture.commit("fix(alpha): refuse more", "");
@@ -620,7 +615,14 @@ fn publish_takes_only_the_archive_that_the_commit_makes() {
     assert!(publish_at(&archive, &of).unwrap().contains("alpha 0.1.1"));
     let error = publish(&archive).unwrap_err();
     assert!(error.contains("not of the release commit"), "{error}");
-    publish(&pack()).unwrap();
+    let origin = fixture.root.parent().unwrap().join("origin");
+    fixture.git(&["init", "-q", "--bare", origin.to_str().unwrap()]);
+    fixture.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+    materialize(&fixture, &snek, "alpha");
+    fixture.publish();
+    std::fs::remove_dir_all(fixture.root.join("alpha/src/generated")).unwrap();
+    fixture.git(&["tag", "-d", "alpha-v0.1.1"]);
+    assert!(publish(&pack()).unwrap().contains("alpha 0.1.1"));
 }
 
 /// Serve this folder over HTTP for as long as the test runs, as only such an index can be published to.

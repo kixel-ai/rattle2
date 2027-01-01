@@ -813,6 +813,9 @@ fn has_rattle_source(package: &Path) -> bool {
     }
     let mut pending = vec![package.to_path_buf()];
     while let Some(folder) = pending.pop() {
+        if folder != package && folder.join("Cargo.toml").is_file() {
+            continue;
+        }
         let Ok(entries) = std::fs::read_dir(folder) else {
             continue;
         };

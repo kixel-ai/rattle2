@@ -163,8 +163,6 @@ pub struct Exported<'a> {
     pub exports: &'a [String],
     /// Those of them that no binding has.
     pub refused: &'a [String],
-    /// Those that only Python's lacks beside them.
-    pub refused_by_python: &'a [String],
     /// The types with a `zeroed_box` and a `zeroed_vec`, which only Rust has.
     pub zeroed: &'a [String],
 }
@@ -320,9 +318,21 @@ fn reached(callers: Callers, package: &Package, exports: &[String]) -> BTreeSet<
             queue.extend(signature_types(sig));
         }
         if let Some(shape) = interface.types.get(&path) {
-            let public = shape.fields.iter().filter(|field| field.is_public);
+            let public = if shape
+                .reprs
+                .iter()
+                .any(|repr| repr == "C" || repr == "transparent")
+            {
+                shape.fields.iter().collect::<Vec<_>>()
+            } else {
+                shape
+                    .fields
+                    .iter()
+                    .filter(|field| field.is_public)
+                    .collect::<Vec<_>>()
+            };
             let of_variants = shape.variants.iter().flatten().flat_map(|it| &it.fields);
-            for field in public.chain(of_variants) {
+            for field in public.into_iter().chain(of_variants) {
                 queue.extend(type_paths(&field.ty));
             }
             for (_, all) in conversions.iter().filter(|(on, _)| on.contains(&path)) {
@@ -567,10 +577,12 @@ impl<'a> Comparator<'a> {
                 );
             }
         }
+        let old_drop = old.derives.iter().any(|x| x == "Drop") || old.drop.is_some();
+        let new_copy = new.derives.iter().any(|x| x == "Copy");
         for tr in ["Copy", "Drop"] {
             let a = old.derives.iter().any(|x| x == tr) || (tr == "Drop" && old.drop.is_some());
             let b = new.derives.iter().any(|x| x == tr) || (tr == "Drop" && new.drop.is_some());
-            if a && !b {
+            if a && !b && !(tr == "Drop" && old_drop && new_copy) {
                 self.gate(path, true, Finding::new(&p, format!("lost {tr}")), true);
             } else if !a && b {
                 self.gate(path, false, Finding::new(&p, format!("gained {tr}")), false);
@@ -737,7 +749,7 @@ impl<'a> Comparator<'a> {
                 {
                     self.gate(
                         path,
-                        false,
+                        true,
                         Finding::new(&p, format!("field {name} added")),
                         true,
                     );
@@ -756,6 +768,31 @@ impl<'a> Comparator<'a> {
                     Finding::new(&p, format!("public field {name} added")),
                     false,
                 );
+            }
+        }
+        if old.reprs.iter().any(|repr| repr == "transparent")
+            && new.reprs.iter().any(|repr| repr == "transparent")
+            && self.baseline_schema != Some(1)
+        {
+            let old_fields: Vec<_> = old
+                .fields
+                .iter()
+                .filter(|field| !is_zst(&field.ty))
+                .collect();
+            let new_fields: Vec<_> = new
+                .fields
+                .iter()
+                .filter(|field| !is_zst(&field.ty))
+                .collect();
+            for (old_field, new_field) in old_fields.iter().zip(new_fields.iter()) {
+                if old_field.ty != new_field.ty {
+                    self.gate(
+                        path,
+                        true,
+                        Finding::new(&p, "repr(transparent) non-ZST field type changed"),
+                        true,
+                    );
+                }
             }
         }
         if old.reprs.iter().any(|x| x == "C") && new.reprs.iter().any(|x| x == "C") {
@@ -841,7 +878,7 @@ impl<'a> Comparator<'a> {
                 || old_all_unit && gained_data;
             self.gate(
                 path,
-                false,
+                true,
                 Finding::new(&p, format!("enum variant {name} added")),
                 breaking,
             );
@@ -947,7 +984,19 @@ impl<'a> Comparator<'a> {
             }
             if let Some(new_item) = new.get(key)
                 && old_item.is_bounded
+                && !new_item.is_bounded
+            {
+                self.impl_addition(
+                    key,
+                    new_item,
+                    false,
+                    "From/TryFrom implementation bounds relaxed",
+                );
+            }
+            if let Some(new_item) = new.get(key)
+                && old_item.is_bounded
                 && new_item.is_bounded
+                && self.baseline_schema != Some(1)
             {
                 self.bounds(key, old_item, new_item);
             }
@@ -984,6 +1033,19 @@ impl<'a> Comparator<'a> {
         }
     }
     fn impl_finding(&mut self, key: &str, item: &Impl, old: bool, reason: &str) {
+        self.impl_finding_level(key, item, old, reason, !reason.ends_with("added"));
+    }
+    fn impl_addition(&mut self, key: &str, item: &Impl, old: bool, reason: &str) {
+        self.impl_finding_level(key, item, old, reason, false);
+    }
+    fn impl_finding_level(
+        &mut self,
+        key: &str,
+        item: &Impl,
+        old: bool,
+        reason: &str,
+        breaking: bool,
+    ) {
         let selected = self.filter.is_none()
             || std::iter::once(&item.ty)
                 .chain(item.arguments.iter())
@@ -991,10 +1053,10 @@ impl<'a> Comparator<'a> {
                 .any(|path| self.selected(&path, old));
         let finding = Finding::new(format!("impl {key}"), reason);
         if selected {
-            if reason.ends_with("added") {
-                self.report.additions.push(finding);
-            } else {
+            if breaking {
                 self.report.breaks.push(finding);
+            } else {
+                self.report.additions.push(finding);
             }
         } else if !self
             .report
@@ -1128,6 +1190,21 @@ fn is_mir2rs_opaque(shape: &Shape) -> bool {
             .any(|field| unsupported(&field.ty))
 }
 
+fn is_zst(ty: &Type) -> bool {
+    match ty {
+        Type::Unit => true,
+        Type::Tuple(parts) => parts.iter().all(is_zst),
+        Type::Array(element, length) => {
+            matches!(length.as_ref(), Type::Number(0)) || is_zst(element)
+        }
+        Type::Named { path, .. } => matches!(
+            path.as_str(),
+            "core::marker::PhantomData" | "std::marker::PhantomData"
+        ),
+        _ => false,
+    }
+}
+
 /// Compare the Rust modules that take the place of the crates a proof used, by crate, as `[rs.stand-ins]` has them.
 ///
 /// No signature shows such a change, and no proof covers what the new Rust does, so someone has to review each. All count as breaking.
@@ -1187,19 +1264,16 @@ pub fn diff_releases_baseline(
             .additions
             .push(Finding::new(format!("export {path}"), "export added"));
     }
-    // Each language by itself, as an export that Python lacked already can be gone for the others.
-    for path in old_set.intersection(&new_set) {
-        let of_python =
-            |it: Exported<'_>| it.refused.contains(path) || it.refused_by_python.contains(path);
-        let reason = if new.refused.contains(path) && !old.refused.contains(path) {
-            "export was refused"
-        } else if of_python(new) && !of_python(old) {
-            "export was refused by Python"
-        } else {
-            continue;
-        };
-        let path = format!("ffi export {path}");
-        report.breaks.push(Finding::new(path, reason));
+    // Each language by itself, as an export that a binding lacked can be gone for the others.
+    for export in old_set.intersection(&new_set) {
+        let path = format!("ffi export {export}");
+        if new.refused.contains(*export) && !old.refused.contains(*export) {
+            report.breaks.push(Finding::new(path, "export was refused"));
+        } else if old.refused.contains(*export) && !new.refused.contains(*export) {
+            report
+                .additions
+                .push(Finding::new(path, "export refusal was lifted"));
+        }
     }
     let [was_zeroed, is_zeroed] = [old, new].map(|it| it.zeroed.iter().collect::<BTreeSet<_>>());
     let constructors = |path: &str, change| {

@@ -42,7 +42,6 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 - [`/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md`](/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md) - fixes FFI packing and generated binding paths before extracting `ffi_publish.rs`
 - [`/quest/m12/harden-seed-cache-and-plan-test-claims.md`](/quest/m12/harden-seed-cache-and-plan-test-claims.md) - fixes `Repo::listed_in` `git` sanitization before unifying the `git` helpers
 - [`/quest/m9/fix-snek-process-signals-cache-races-and-macos-external.md`](/quest/m9/fix-snek-process-signals-cache-races-and-macos-external.md) - fixes `external.rs`/`toolchain.rs` freeze/thaw and `snek/src/` concurrency bugs before refactoring those helpers
-- [`/quest/m20/fix-release-publish-resume-tags-and-semver-soundness.md`](/quest/m20/fix-release-publish-resume-tags-and-semver-soundness.md) - fixes `snek/src/ffi_publish.rs` `verify_artifact` and `curl` flags before moving `ffi_publish.rs` into `snek-ffi-publish/`
 
 ## Related
 

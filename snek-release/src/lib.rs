@@ -160,11 +160,18 @@ impl Command {
                             all_checks,
                             policy: !no_check,
                             max,
-                            allow_missing_tags: false,
+                            allow_missing_tags: Default::default(),
                         },
                     ),
                     None => plan::with_options(
-                        manifest, &index, &scope, checks, all_checks, !no_check, max, false,
+                        manifest,
+                        &index,
+                        &scope,
+                        checks,
+                        all_checks,
+                        !no_check,
+                        max,
+                        Default::default(),
                     ),
                 };
                 let raw = match planned {

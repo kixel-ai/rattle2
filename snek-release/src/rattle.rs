@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use snek_semver::{self, Finding as InterfaceFinding};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::NamedTempFile;
@@ -41,9 +42,8 @@ struct RattleCrate {
 #[derive(Default, PartialEq)]
 struct Surface {
     exports: BTreeSet<String>,
-    /// Those that no binding has, and those that Python's lacks beside them.
+    /// Those that no binding has.
     refused: BTreeSet<String>,
-    refused_by_python: BTreeSet<String>,
     /// The types that Rust can make in place of zeros.
     zeroed: BTreeSet<String>,
     stand_ins: BTreeMap<String, String>,
@@ -64,7 +64,7 @@ pub fn check(
     workspace: &Workspace,
     crates: &[&Crate],
     published: &BTreeMap<String, Released>,
-    allow_missing_tags: bool,
+    allow_missing_tags: &BTreeSet<(String, Version)>,
     _fresh: &Materialized,
 ) -> Result<BTreeMap<String, Report>> {
     let root = git::toplevel(&workspace.root)?;
@@ -85,9 +85,13 @@ pub fn check(
             continue;
         }
         let baseline = match published.get(&krate.name) {
-            Some(released) => {
-                Tagged::open(&root, krate, released, allow_missing_tags, &mut report)?
-            }
+            Some(released) => Tagged::open(
+                &root,
+                krate,
+                released,
+                allow_missing_tags.contains(&(krate.name.clone(), released.version.clone())),
+                &mut report,
+            )?,
             None => {
                 report.notes.push(format!(
                     "{}: no published Rattle baseline, so the interface diff is skipped",
@@ -124,9 +128,7 @@ pub fn check(
                 .breaks
                 .extend(moved.breaks.into_iter().map(to_finding));
             let new = &rattle.surface;
-            let listed = |it: &Surface| {
-                [&it.exports, &it.refused, &it.refused_by_python, &it.zeroed].map(Clone::clone)
-            };
+            let listed = |it: &Surface| [&it.exports, &it.refused, &it.zeroed].map(Clone::clone);
             let (was, is) = (listed(&old), listed(new));
             if old_hash == hash && was == is {
                 continue;
@@ -168,15 +170,13 @@ pub fn check(
                     package: &baseline,
                     exports: &was[0],
                     refused: &was[1],
-                    refused_by_python: &was[2],
-                    zeroed: &was[3],
+                    zeroed: &was[2],
                 },
                 snek_semver::Exported {
                     package: &current,
                     exports: &is[0],
                     refused: &is[1],
-                    refused_by_python: &is[2],
-                    zeroed: &is[3],
+                    zeroed: &is[2],
                 },
                 baseline_schema,
             );
@@ -676,7 +676,6 @@ fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
             surface: Surface {
                 exports: rs.exports.into_iter().collect(),
                 refused: ffi.refused.into_iter().collect(),
-                refused_by_python: ffi.refused_by_python.into_iter().collect(),
                 zeroed: rs.zeroed.into_iter().collect(),
                 stand_ins: rs.stand_ins,
             },
@@ -717,7 +716,6 @@ fn released_surface(text: &str) -> Result<Surface> {
     Ok(Surface {
         exports: list("rs", "exports")?,
         refused: list("ffi", "refused")?,
-        refused_by_python: list("ffi", "refused-by-python")?,
         zeroed: list("rs", "zeroed")?,
         stand_ins: match of("rs", &table, "stand-ins")? {
             Some(it) => it.try_into().context("[rs.stand-ins]")?,
@@ -819,12 +817,19 @@ fn packed(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<(Vec<u8>, b
     let url = format!("{base}/{hash}.rpkg.zst");
     let output = Command::new("curl")
         .args([
+            "--disable",
             "--fail",
             "--silent",
             "--show-error",
             "--location",
             "--proto",
             "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            "600",
             "--url",
             &url,
         ])
@@ -839,9 +844,14 @@ fn packed(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<(Vec<u8>, b
 }
 
 fn unpack(hash: &str, packed: &[u8]) -> Result<Vec<u8>> {
-    let mut decoder = zstd::Decoder::new(packed).context("MIR package is not zstd")?;
+    const LIMIT: u64 = 512 << 20;
+    let decoder = zstd::Decoder::new(packed).context("MIR package is not zstd")?;
     let mut json = Vec::new();
-    std::io::Read::read_to_end(&mut decoder, &mut json)?;
+    decoder.take(LIMIT + 1).read_to_end(&mut json)?;
+    ensure!(
+        json.len() as u64 <= LIMIT,
+        "MIR package unpacks to more than {LIMIT} bytes"
+    );
     ensure!(
         hex(Sha256::digest(&json)) == hash,
         "MIR package {hash} has the wrong SHA-256"
@@ -900,7 +910,6 @@ mod tests {
             let found = released_surface(&text).expect("a manifest");
             assert_eq!(found.stand_ins["tls"], "ours::tls");
             assert_eq!(found.exports, ["a::f".to_owned()].into());
-            assert_eq!(found.exports, found.refused_by_python);
             assert!(found.refused.is_empty());
         }
         assert!(released_surface("").expect("empty") == Surface::default());

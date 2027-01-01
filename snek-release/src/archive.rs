@@ -158,7 +158,7 @@ pub fn unpack(bytes: &[u8], prefix: &str, dest: &Path) -> Result<BTreeSet<String
     let mut files = BTreeSet::new();
     let mut total = 0u64;
     for entry in archive.entries()? {
-        let mut entry = entry?;
+        let entry = entry?;
         let path = entry.path()?.into_owned();
         let mut parts = path.components();
         ensure!(
@@ -178,19 +178,28 @@ pub fn unpack(bytes: &[u8], prefix: &str, dest: &Path) -> Result<BTreeSet<String
                 std::fs::create_dir_all(dest.join(&inner))?;
             }
             tar::EntryType::Regular => {
-                total += entry.size();
+                ensure!(
+                    !inner.as_os_str().is_empty(),
+                    "entry {} is the archive prefix, not a file",
+                    path.display()
+                );
+                let size = entry.size();
+                let executable = entry.header().mode()? & 0o111 != 0;
+                total = total
+                    .checked_add(size)
+                    .context("archive unpacked size overflows")?;
                 ensure!(
                     total <= UNPACKED_LIMIT,
                     "unpacks to more than {UNPACKED_LIMIT} bytes"
                 );
                 let mut contents = Vec::new();
-                entry.read_to_end(&mut contents)?;
+                entry.take(size).read_to_end(&mut contents)?;
                 let target = dest.join(&inner);
                 std::fs::create_dir_all(target.parent().context("a file has a directory")?)?;
                 std::fs::write(&target, contents)?;
                 // A build script may run a script it ships directly.
                 #[cfg(unix)]
-                if entry.header().mode()? & 0o111 != 0 {
+                if executable {
                     use std::os::unix::fs::PermissionsExt;
                     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))?;
                 }
@@ -257,6 +266,37 @@ mod tests {
             "{:#}",
             unpack(&archive(entries), "a-0.1.0", dest.path()).unwrap_err()
         )
+    }
+
+    #[test]
+    fn refuses_a_regular_entry_at_the_archive_prefix() {
+        let dest = tempfile::tempdir().unwrap();
+        let error = unpack(
+            &archive(&[("a-0.1.0", tar::EntryType::Regular)]),
+            "a-0.1.0",
+            dest.path(),
+        )
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("archive prefix"));
+    }
+
+    #[test]
+    fn refuses_an_archive_that_exceeds_the_unpacked_limit() {
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Regular);
+        header.set_size(UNPACKED_LIMIT + 1);
+        header.set_mode(0o644);
+        header.as_old_mut().name[.."a-0.1.0/file".len()].copy_from_slice(b"a-0.1.0/file");
+        header.set_cksum();
+        builder.append(&header, &[][..]).unwrap();
+        let bytes = builder.into_inner().unwrap().finish().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let error = unpack(&bytes, "a-0.1.0", dest.path()).unwrap_err();
+        assert!(format!("{error:#}").contains("more than"), "{error:#}");
     }
 
     #[test]

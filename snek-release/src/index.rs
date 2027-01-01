@@ -208,8 +208,28 @@ fn get(url: &str) -> Result<(u16, Vec<u8>)> {
     let mut curl = Command::new("curl")
         // No .curlrc, which could add credentials.
         .args(["--disable", "--silent", "--show-error", "--location"])
-        .args(["--proto", "=https,http", "--proto-redir", "=https,http"])
-        .args(["--connect-timeout", "30", "--user-agent", "snek-release"])
+        .args([
+            "--proto",
+            if loopback_http(url) {
+                "=http,https"
+            } else {
+                "=https"
+            },
+            "--proto-redir",
+            if loopback_http(url) {
+                "=http,https"
+            } else {
+                "=https"
+            },
+        ])
+        .args([
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            "600",
+            "--user-agent",
+            "snek-release",
+        ])
         .args(["--write-out", "%{stderr}%{http_code}", "--url", url])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -230,6 +250,21 @@ fn get(url: &str) -> Result<(u16, Vec<u8>)> {
         status.with_context(|| format!("curl gave no status: {said}"))?,
         body,
     ))
+}
+
+pub(crate) fn loopback_http(url: &str) -> bool {
+    let Some(host) = url
+        .strip_prefix("http://")
+        .and_then(|it| it.split(['/', '?', '#']).next())
+    else {
+        return false;
+    };
+    let host = host.rsplit_once('@').map_or(host, |(_, host)| host);
+    let host = host
+        .strip_prefix('[')
+        .and_then(|it| it.split_once(']').map(|(host, _)| host))
+        .unwrap_or_else(|| host.split(':').next().unwrap_or(host));
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
 
 /// Check that `bytes` hash to `cksum`.

@@ -43,7 +43,7 @@ pub fn bump_with_options(
             all_checks: unit.is_some(),
             policy,
             max,
-            allow_missing_tags: false,
+            allow_missing_tags: BTreeSet::new(),
         },
     )?;
     if let Some(slug) = unit {

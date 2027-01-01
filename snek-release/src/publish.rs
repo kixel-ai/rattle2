@@ -4,7 +4,6 @@ use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -58,6 +57,10 @@ pub fn publish(options: Options<'_>) -> Result<()> {
     let workspace = Workspace::load(Some(&manifest))?;
     let explicit = parse_batch(&workspace, options.batch)?;
     let resume = resume_indexed_tags(&workspace, options.index, &root, &commit, options.dry_run)?;
+    let allow_missing_tags = resume
+        .iter()
+        .map(|(name, (version, _))| (name.clone(), version.clone()))
+        .collect();
     let plan = crate::plan::with_options(
         Some(&manifest),
         options.index,
@@ -66,7 +69,7 @@ pub fn publish(options: Options<'_>) -> Result<()> {
         false,
         !options.no_check,
         options.max,
-        options.dry_run,
+        allow_missing_tags,
     )?
     .enforce(!options.no_check, options.max)?;
     release(
@@ -283,12 +286,12 @@ fn resume_indexed_tags(
             Ok(remote) => remote,
             Err(error) if dry_run => {
                 eprintln!("publish dry-run could not inspect origin tags: {error:#}");
-                None
+                continue;
             }
             Err(error) => return Err(error),
         };
         if entry.vers == krate.version && remote.is_none() {
-            candidates.push((krate, entry.cksum.clone(), entries.len() == 1));
+            candidates.push((krate, entry.clone(), entries.len() == 1));
         } else if !dry_run
             && entry.vers == krate.version
             && remote.as_deref() == Some(commit)
@@ -301,7 +304,7 @@ fn resume_indexed_tags(
             // The tag was pushed, but GitHub Release creation failed. Return it to the normal
             // publish loop so registration, tag verification, and release creation are retried in
             // their intended order.
-            candidates.push((krate, entry.cksum.clone(), entries.len() == 1));
+            candidates.push((krate, entry.clone(), entries.len() == 1));
         }
     }
     if candidates.is_empty() {
@@ -311,24 +314,23 @@ fn resume_indexed_tags(
     for (krate, _, first) in &candidates {
         resume.insert(krate.name.clone(), (krate.version.clone(), *first));
     }
-    if dry_run {
-        return Ok(resume);
-    }
     let selected: Vec<_> = candidates.iter().map(|(krate, _, _)| *krate).collect();
     let _materialized = rattle::materialize(workspace, &selected)?;
-    let scratch = workspace.scratch()?;
-    for (krate, checksum, _) in candidates {
-        let bytes = repackage(workspace, krate, scratch.path())?;
-        let actual = Sha256::digest(&bytes);
-        let actual = actual
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        ensure!(
-            actual == checksum,
-            "published {} does not match the current checkout, so its missing tag cannot be resumed",
-            krate.name
-        );
+    for (krate, entry, _) in candidates {
+        let bytes = index.download(&krate.name, &entry)?;
+        verify_archive_bytes(
+            workspace,
+            krate,
+            commit,
+            &bytes,
+            &format!("published {}", krate.name),
+        )
+        .with_context(|| {
+            format!(
+                "published {} does not match the current checkout, so its missing tag cannot be resumed",
+                krate.name
+            )
+        })?;
     }
     Ok(resume)
 }
@@ -371,25 +373,39 @@ fn verified_archive(
     path: &Path,
 ) -> Result<Vec<u8>> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    verify_archive_bytes(
+        workspace,
+        krate,
+        commit,
+        &bytes,
+        &path.display().to_string(),
+    )
+}
+
+fn verify_archive_bytes(
+    workspace: &Workspace,
+    krate: &Crate,
+    commit: &str,
+    bytes: &[u8],
+    label: &str,
+) -> Result<Vec<u8>> {
     let scratch = workspace.scratch()?;
     let prefix = format!("{}-{}", krate.name, krate.version);
     let given = scratch.path().join("given");
-    let files = archive::unpack(&bytes, &prefix, &given)
-        .with_context(|| format!("{} is no archive of {prefix}", path.display()))?;
+    let files = archive::unpack(bytes, &prefix, &given)
+        .with_context(|| format!("{label} is no archive of {prefix}"))?;
     let vcs = detect::vcs(&given)?
-        .with_context(|| format!("{} doesn't say which commit it is of", path.display()))?;
+        .with_context(|| format!("{label} doesn't say which commit it is of"))?;
     ensure!(
         vcs.git.sha1 == commit,
-        "{} is of commit {}, not of the release commit {commit}",
-        path.display(),
+        "{label} is of commit {}, not of the release commit {commit}",
         vcs.git.sha1
     );
     // The release commit may be in a worktree of its own.
     let dir = detect::relative(&git::toplevel(&workspace.root)?, &krate.dir)?;
     ensure!(
         vcs.path_in_vcs.as_ref() == Some(&dir),
-        "{} is of {:?} in the repository, but {} is in {dir:?}",
-        path.display(),
+        "{label} is of {:?} in the repository, but {} is in {dir:?}",
         vcs.path_in_vcs,
         krate.name
     );
@@ -405,7 +421,7 @@ fn verified_archive(
             differ.insert(file.clone());
         }
     }
-    let (is, was) = (archive::modes(&bytes)?, archive::modes(&packed)?);
+    let (is, was) = (archive::modes(bytes)?, archive::modes(&packed)?);
     let paths = is.keys().chain(was.keys());
     for path in paths.filter(|it| is.get(*it) != was.get(*it)) {
         let inner = path.strip_prefix(&format!("{prefix}/")).unwrap_or(path);
@@ -413,11 +429,10 @@ fn verified_archive(
     }
     ensure!(
         differ.is_empty(),
-        "{} isn't what {commit} packages: {} differ",
-        path.display(),
+        "{label} isn't what {commit} packages: {} differ",
         differ.into_iter().collect::<Vec<_>>().join(", ")
     );
-    Ok(bytes)
+    Ok(bytes.to_owned())
 }
 
 struct Step {
@@ -522,9 +537,19 @@ fn remote_tag(root: &Path, tag: &str) -> Result<Option<String>> {
             &format!("refs/tags/{tag}"),
         ],
     )?;
-    Ok(output
-        .lines()
-        .find_map(|line| line.split_once('\t').map(|(sha, _)| sha.to_owned())))
+    let mut unpeeled = None;
+    for line in output.lines() {
+        let Some((sha, reference)) = line.split_once('\t') else {
+            continue;
+        };
+        if reference == format!("refs/tags/{tag}^{{}}") {
+            return Ok(Some(sha.to_owned()));
+        }
+        if reference == format!("refs/tags/{tag}") {
+            unpeeled = Some(sha.to_owned());
+        }
+    }
+    Ok(unpeeled)
 }
 
 fn cargo_publish(
@@ -634,6 +659,9 @@ fn upload_archive(
         }
     }
     let mut metadata = json!({"name": name, "vers": version.to_string(), "deps": deps});
+    if let Some(rust_version) = package.get("rust-version") {
+        metadata["rust_version"] = serde_json::to_value(rust_version)?;
+    }
     for key in [
         "authors",
         "description",
@@ -671,6 +699,10 @@ fn upload_archive(
     body.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
     body.extend_from_slice(bytes);
     let url = format!("{}/api/v1/crates/new", api.trim_end_matches('/'));
+    ensure!(
+        !token.contains(['\r', '\n']),
+        "registry token contains a newline"
+    );
     let header = NamedTempFile::new().context("creating a private curl header file")?;
     std::fs::write(header.path(), format!("Authorization: Bearer {token}\n"))?;
     let mut child = Command::new("curl")
@@ -681,7 +713,21 @@ fn upload_archive(
             "--show-error",
             "--location",
             "--proto",
-            "=https,http",
+            if index::loopback_http(&url) {
+                "=http,https"
+            } else {
+                "=https"
+            },
+            "--proto-redir",
+            if index::loopback_http(&url) {
+                "=http,https"
+            } else {
+                "=https"
+            },
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            "600",
             "-X",
             "PUT",
             "--header",
@@ -1153,9 +1199,15 @@ fn base64url(text: &str) -> Result<Vec<u8>> {
 
 fn request(method: &str, url: &str, headers: &[&str], body: Option<&str>) -> Result<(u16, String)> {
     ensure!(
-        url.starts_with("https://") || url.starts_with("http://"),
+        url.starts_with("https://") || index::loopback_http(url),
         "unsupported URL {url}"
     );
+    for header in headers {
+        ensure!(
+            !header.contains(['\r', '\n']),
+            "HTTP header contains a newline"
+        );
+    }
     fn quote(value: &str) -> String {
         format!(
             "\"{}\"",
@@ -1165,8 +1217,13 @@ fn request(method: &str, url: &str, headers: &[&str], body: Option<&str>) -> Res
                 .replace('\n', "\\n")
         )
     }
+    let proto = if index::loopback_http(url) {
+        "=http,https"
+    } else {
+        "=https"
+    };
     let mut config = format!(
-        "disable\nsilent\nshow-error\nlocation\nproto = \"=https,http\"\nrequest = {}\nwrite-out = \"\\n%{{http_code}}\"\nurl = {}\n",
+        "disable\nsilent\nshow-error\nlocation\nconnect-timeout = 30\nmax-time = 600\nproto = \"{proto}\"\nproto-redir = \"{proto}\"\nrequest = {}\nwrite-out = \"\\n%{{http_code}}\"\nurl = {}\n",
         quote(method),
         quote(url)
     );
@@ -1210,8 +1267,9 @@ fn request(method: &str, url: &str, headers: &[&str], body: Option<&str>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{add_dependencies, base64url};
+    use super::{Version, add_dependencies, base64url, remote_tag, upload_archive};
     use serde_json::Value;
+    use std::io::{Read, Write};
 
     #[test]
     fn base64url_decodes_every_length() {
@@ -1222,6 +1280,107 @@ mod tests {
         assert_eq!(base64url("-__8").unwrap(), [0xfb, 0xff, 0xfc]);
         assert!(base64url("Zm9vY").is_err());
         assert!(base64url("Zm9v+").is_err());
+    }
+
+    #[test]
+    fn remote_tag_prefers_the_peeled_commit_of_an_annotated_tag() {
+        let root = tempfile::tempdir().unwrap();
+        let bare = tempfile::tempdir().unwrap();
+        let run = |dir: &std::path::Path, args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap()
+        };
+        run(root.path(), &["init", "-q"]);
+        run(root.path(), &["config", "user.email", "test@example.com"]);
+        run(root.path(), &["config", "user.name", "test"]);
+        std::fs::write(root.path().join("file"), "x").unwrap();
+        run(root.path(), &["add", "file"]);
+        run(root.path(), &["commit", "-qm", "initial"]);
+        let commit = run(root.path(), &["rev-parse", "HEAD"]).trim().to_owned();
+        run(bare.path(), &["init", "--bare", "-q"]);
+        run(
+            root.path(),
+            &["remote", "add", "origin", bare.path().to_str().unwrap()],
+        );
+        run(root.path(), &["tag", "-am", "release", "demo-v1.0.0"]);
+        run(
+            root.path(),
+            &["push", "-q", "origin", "refs/tags/demo-v1.0.0"],
+        );
+        assert_eq!(
+            remote_tag(root.path(), "demo-v1.0.0").unwrap().as_deref(),
+            Some(commit.as_str())
+        );
+    }
+
+    #[test]
+    fn upload_archive_includes_rust_version_in_registry_metadata() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 8192];
+            let body_start = loop {
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+                if let Some(index) = request.windows(4).position(|it| it == b"\r\n\r\n") {
+                    break index + 4;
+                }
+            };
+            let headers = String::from_utf8_lossy(&request[..body_start]);
+            let length = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            while request.len() < body_start + length {
+                let count = stream.read(&mut buffer).unwrap();
+                assert!(count > 0);
+                request.extend_from_slice(&buffer[..count]);
+            }
+            let body = &request[body_start..body_start + length];
+            let metadata_length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
+            let metadata: Value = serde_json::from_slice(&body[4..4 + metadata_length]).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            metadata
+        });
+        let manifest =
+            b"[package]\nname = \"demo\"\nversion = \"1.0.0\"\nrust-version = \"1.85\"\n";
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o644);
+        header.set_size(manifest.len() as u64);
+        builder
+            .append_data(&mut header, "demo-1.0.0/Cargo.toml", &manifest[..])
+            .unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+        upload_archive(
+            &format!("http://{address}"),
+            &archive,
+            "demo",
+            &Version::parse("1.0.0").unwrap(),
+            "token",
+        )
+        .unwrap();
+        let metadata = server.join().unwrap();
+        assert_eq!(metadata["rust_version"], "1.85");
     }
 
     #[test]

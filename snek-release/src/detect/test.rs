@@ -116,6 +116,26 @@ fn requirements_compare_as_ranges() {
 }
 
 #[test]
+fn rattle_source_search_stops_at_nested_cargo_members() {
+    let root = tempfile::tempdir().unwrap();
+    let nested = root.path().join("nested");
+    std::fs::create_dir_all(nested.join("mir")).unwrap();
+    std::fs::write(
+        root.path().join("Cargo.toml"),
+        "[package]\nname=\"root\"\nversion=\"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        nested.join("Cargo.toml"),
+        "[package]\nname=\"nested\"\nversion=\"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(nested.join("snek.toml"), "").unwrap();
+    std::fs::write(nested.join("mir/rpkg.sha256"), "hash\n").unwrap();
+    assert!(!has_rattle_source(root.path()));
+}
+
+#[test]
 fn data_includes_skip_doc_attributes() {
     let source = r###"
 #![doc = include_str!("../README.md")]

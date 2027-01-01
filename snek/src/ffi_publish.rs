@@ -447,7 +447,11 @@ fn verify_artifact(
                 path.display()
             );
         } else {
-            files.insert(file, bytes);
+            ensure!(
+                files.insert(file, bytes).is_none(),
+                "{} contains duplicate archive path",
+                path.display()
+            );
         }
         Ok(())
     };
@@ -470,6 +474,11 @@ fn verify_artifact(
         }
     } else {
         let mut archive = ZipArchive::new(File::open(path)?)?;
+        ensure!(
+            !archive.has_duplicate_names(),
+            "{} contains duplicate archive path",
+            path.display()
+        );
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index)?;
             let file = entry.name()?.to_string();
@@ -776,12 +785,19 @@ fn registry_has_prior(
         let url = format!("https://pypi.org/pypi/{package}/json");
         let output = Command::new("curl")
             .args([
+                "--disable",
                 "--fail",
                 "--silent",
                 "--show-error",
                 "--location",
                 "--proto",
                 "=https",
+                "--proto-redir",
+                "=https",
+                "--connect-timeout",
+                "30",
+                "--max-time",
+                "600",
                 &url,
             ])
             .output()
@@ -1190,14 +1206,12 @@ fn compare_baseline(
                 package: &old,
                 exports: old_exports,
                 refused: &[],
-                refused_by_python: &[],
                 zeroed: &[],
             },
             Exported {
                 package: &new,
                 exports: new_exports,
                 refused: &[],
-                refused_by_python: &[],
                 zeroed: &[],
             },
             baseline_schema,
@@ -2122,11 +2136,17 @@ fn maven_exists(url: &str) -> Result<bool> {
 fn maven_curl(arguments: &[&str], context: &str) -> Result<std::process::Output> {
     let credentials = maven_credentials();
     let mut command = Command::new("curl");
-    command.args(arguments);
+    command
+        .args(["--disable", "--connect-timeout", "30", "--max-time", "600"])
+        .args(arguments);
     if credentials.is_some() {
         command.arg("--config").arg("-");
     }
     if let Some((username, password)) = credentials {
+        ensure!(
+            !username.contains(['\r', '\n']) && !password.contains(['\r', '\n']),
+            "Maven credentials contain a newline"
+        );
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -3142,6 +3162,60 @@ mod test {
     }
 
     #[test]
+    fn duplicate_tar_paths_are_rejected_before_attestation() {
+        let dir = tempfile::tempdir().expect("temporary archive");
+        let path = dir.path().join("demo-1.0.0-go.tar.gz");
+        let gzip = flate2::write::GzEncoder::new(
+            File::create(&path).expect("create archive"),
+            flate2::Compression::fast(),
+        );
+        let mut archive = tar::Builder::new(gzip);
+        for _ in 0..2 {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o644);
+            header.set_size(1);
+            archive
+                .append_data(&mut header, "duplicate", &b"x"[..])
+                .expect("append duplicate");
+        }
+        archive
+            .into_inner()
+            .expect("finish tar")
+            .finish()
+            .expect("finish gzip");
+        let error = verify_artifact(&path, "demo", "1.0.0", "commit", &BTreeMap::new())
+            .expect_err("duplicate path");
+        assert!(error.to_string().contains("duplicate archive path"));
+    }
+
+    #[test]
+    fn duplicate_zip_paths_are_rejected_before_attestation() {
+        let dir = tempfile::tempdir().expect("temporary archive");
+        let path = dir.path().join("demo-1.0.0.whl");
+        let mut archive = zip::ZipWriter::new(File::create(&path).expect("create archive"));
+        let options = zip::write::SimpleFileOptions::default();
+        archive
+            .start_file("duplicate1", options)
+            .expect("first path");
+        archive.write_all(b"first").expect("first bytes");
+        archive
+            .start_file("duplicate2", options)
+            .expect("second path");
+        archive.write_all(b"second").expect("second bytes");
+        archive.finish().expect("finish archive");
+        let mut bytes = std::fs::read(&path).expect("read archive");
+        for index in 0..bytes.len().saturating_sub(b"duplicate2".len()) {
+            if &bytes[index..index + b"duplicate2".len()] == b"duplicate2" {
+                bytes[index..index + b"duplicate2".len()].copy_from_slice(b"duplicate1");
+            }
+        }
+        std::fs::write(&path, bytes).expect("rewrite duplicate path");
+        let error = verify_artifact(&path, "demo", "1.0.0", "commit", &BTreeMap::new())
+            .expect_err("duplicate path");
+        assert!(error.to_string().contains("duplicate archive path"));
+    }
+
+    #[test]
     fn destination_import_paths_are_normalized() {
         assert_eq!(
             go_module_path("https://github.com/kixel-ai/demo.git").unwrap(),
@@ -3204,7 +3278,6 @@ mod test {
             package,
             exports,
             refused: &[],
-            refused_by_python: &[],
             zeroed: &[],
         };
         let only = std::slice::from_ref(&exported);
@@ -3525,7 +3598,6 @@ mod test {
             package,
             exports: &exports,
             refused: &[],
-            refused_by_python: &[],
             zeroed: &[],
         };
         let report = snek_semver::diff_releases(Callers::Rust, of(&old), of(&new));

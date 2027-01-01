@@ -15,7 +15,6 @@ fn diff_lists(
         package,
         exports,
         refused,
-        refused_by_python: &[],
         zeroed: &[],
     };
     diff_releases(
@@ -482,7 +481,6 @@ fn foreign_callers_break_on_fields_of_non_exhaustive_types() {
         package,
         exports: &exports,
         refused: &[],
-        refused_by_python: &[],
         zeroed: &[],
     };
     let report = diff_releases(Callers::Foreign(Arguments::Positional), of(&a), of(&b));
@@ -546,7 +544,6 @@ fn non_exhaustive_rules_cover_types_variants_and_old_baselines() {
         package,
         exports: &exports,
         refused: &[],
-        refused_by_python: &[],
         zeroed: &[],
     };
     let foreign = diff_releases(
@@ -590,14 +587,12 @@ fn non_exhaustive_rules_cover_types_variants_and_old_baselines() {
         package: &old_package,
         exports: &exports,
         refused: &[],
-        refused_by_python: &[],
         zeroed: &[],
     };
     let new = Exported {
         package: &new_package,
         exports: &exports,
         refused: &[],
-        refused_by_python: &[],
         zeroed: &[],
     };
     for schema in [1, 2] {
@@ -1114,11 +1109,11 @@ fn focused_interface_rules_have_expected_levels() {
     old.interface.impls.push(Impl {
         method_path: "from".into(),
         error: None,
-        arguments: vec![Type::Unit],
+        arguments: vec![named("T")],
         is_bounded: false,
         module: "m".into(),
         trait_name: "From".into(),
-        ty: Type::Unit,
+        ty: named("T"),
     });
     assert_eq!(level(old, new), Level::Breaking);
     let old = package();
@@ -1179,6 +1174,110 @@ fn focused_interface_rules_have_expected_levels() {
     old.interface.functions.insert("f".into(), old_function);
     new.interface.functions.insert("f".into(), new_function);
     assert_eq!(level(old, new), Level::Additive);
+}
+
+#[test]
+fn transparent_private_non_zst_field_changes_break_abi() {
+    let mut old = package();
+    let mut new = package();
+    let field = |ty| Field {
+        docs: vec![],
+        is_public: false,
+        name: "value".into(),
+        ty,
+    };
+    old.interface.types.insert(
+        "Wrapper".into(),
+        Shape {
+            reprs: vec!["transparent".into()],
+            fields: vec![field(Type::Scalar("u32".into()))],
+            ..shape()
+        },
+    );
+    new.interface.types.insert(
+        "Wrapper".into(),
+        Shape {
+            reprs: vec!["transparent".into()],
+            fields: vec![field(Type::Scalar("u64".into()))],
+            ..shape()
+        },
+    );
+    let report = diff(&old, &new);
+    assert!(
+        report
+            .breaks
+            .iter()
+            .any(|it| it.reason.contains("transparent"))
+    );
+}
+
+#[test]
+fn repr_c_private_fields_are_reached_through_export_filters() {
+    let mut old = package();
+    let mut new = package();
+    let inner = |ty| Shape {
+        reprs: vec!["C".into()],
+        fields: vec![Field {
+            docs: vec![],
+            is_public: false,
+            name: "private".into(),
+            ty,
+        }],
+        ..shape()
+    };
+    old.interface.types.insert(
+        "Outer".into(),
+        Shape {
+            reprs: vec!["C".into()],
+            fields: vec![Field {
+                docs: vec![],
+                is_public: false,
+                name: "inner".into(),
+                ty: named("Inner"),
+            }],
+            ..shape()
+        },
+    );
+    new.interface.types = old.interface.types.clone();
+    old.interface
+        .types
+        .insert("Inner".into(), inner(Type::Scalar("u32".into())));
+    new.interface
+        .types
+        .insert("Inner".into(), inner(Type::Scalar("u64".into())));
+    old.interface.functions.insert(
+        "export".into(),
+        Signature {
+            result: named("Outer"),
+            ..function(true)
+        },
+    );
+    new.interface.functions = old.interface.functions.clone();
+    let report = compare(&old, &new, Some(&ExportFilter::new(["export"])));
+    assert!(report.breaks.iter().any(|it| it.path == "type Inner"));
+}
+
+#[test]
+fn drop_to_copy_is_not_a_lost_drop_break() {
+    let mut old = package();
+    let mut new = package();
+    old.interface.types.insert(
+        "T".into(),
+        Shape {
+            derives: vec!["Drop".into()],
+            drop: Some("T::drop".into()),
+            ..shape()
+        },
+    );
+    new.interface.types.insert(
+        "T".into(),
+        Shape {
+            derives: vec!["Copy".into()],
+            ..shape()
+        },
+    );
+    let report = diff(&old, &new);
+    assert!(!report.breaks.iter().any(|it| it.reason == "lost Drop"));
 }
 
 #[test]
@@ -1416,6 +1515,59 @@ fn conversion_bounds_are_breaking_when_tightened() {
     assert!(report.breaks.iter().any(|f| f.reason.contains("tightened")));
 }
 
+#[test]
+fn v1_conversion_baselines_report_tightening_and_relaxation() {
+    let conversion = |bounded| Impl {
+        method_path: String::new(),
+        error: None,
+        arguments: vec![named("T")],
+        is_bounded: bounded,
+        module: "m".into(),
+        trait_name: "From".into(),
+        ty: named("T"),
+    };
+    let mut old = package();
+    let mut new = package();
+    old.interface.impls.push(conversion(false));
+    new.interface.impls.push(conversion(true));
+    let old_exported = Exported {
+        package: &old,
+        exports: &["T".into()],
+        refused: &[],
+        zeroed: &[],
+    };
+    let new_exported = Exported {
+        package: &new,
+        exports: &["T".into()],
+        refused: &[],
+        zeroed: &[],
+    };
+    assert_eq!(
+        diff_releases_baseline(Callers::Rust, old_exported, new_exported, Some(1)).level,
+        Level::Breaking
+    );
+    old.interface.impls[0].is_bounded = true;
+    new.interface.impls[0].is_bounded = false;
+    let relaxed = diff_releases_baseline(
+        Callers::Rust,
+        Exported {
+            package: &old,
+            exports: &["T".into()],
+            refused: &[],
+            zeroed: &[],
+        },
+        Exported {
+            package: &new,
+            exports: &["T".into()],
+            refused: &[],
+            zeroed: &[],
+        },
+        Some(1),
+    );
+    assert_eq!(relaxed.level, Level::Additive);
+    assert!(relaxed.additions[0].reason.contains("relaxed"));
+}
+
 fn named(path: &str) -> Type {
     Type::Named {
         arguments: vec![],
@@ -1493,7 +1645,6 @@ fn what_a_method_is_of_and_what_it_converts_to_are_part_of_its_export() {
             package,
             exports: &exports,
             refused: &[],
-            refused_by_python: &[],
             zeroed: &[],
         };
         let report = diff_releases(callers, release(&old), release(new));
@@ -1521,7 +1672,6 @@ fn another_parameter_name_breaks_only_callers_that_say_it() {
         package,
         exports: &exports,
         refused: &[],
-        refused_by_python: &[],
         zeroed: &[],
     };
     let diff = |callers| diff_releases(callers, release(&old), release(&new));
@@ -1585,24 +1735,22 @@ fn a_bounded_conversion_that_may_have_more_bounds_is_breaking() {
 fn a_function_that_python_lacked_is_gone_for_the_others() {
     let package = package();
     let exports = ["demo::f".to_owned()];
-    let release = |refused, refused_by_python| Exported {
+    let release = |refused| Exported {
         package: &package,
         exports: &exports,
         refused,
-        refused_by_python,
         zeroed: &[],
     };
-    let (all, python) = (release(&exports, &[]), release(&[], &exports));
+    let all = release(&[]);
+    let refused = release(&exports);
     let reasons = |old, new| -> Vec<String> {
         let diff = diff_releases(Callers::Rust, old, new);
         diff.breaks.into_iter().map(|it| it.reason).collect()
     };
-    assert_eq!(reasons(python, all), ["export was refused"]);
-    assert_eq!(
-        reasons(release(&[], &[]), python),
-        ["export was refused by Python"]
-    );
-    assert!(reasons(all, python).is_empty());
+    assert_eq!(reasons(all, refused), ["export was refused"]);
+    let lifted = diff_releases(Callers::Rust, refused, all);
+    assert_eq!(lifted.level, Level::Additive);
+    assert_eq!(lifted.additions[0].reason, "export refusal was lifted");
 }
 
 #[test]
@@ -1615,7 +1763,6 @@ fn zeroed_constructors_are_public_api() {
             package: &package,
             exports: &[],
             refused: &[],
-            refused_by_python: &[],
             zeroed,
         };
         diff_releases(Callers::Rust, release(&old), release(&new))

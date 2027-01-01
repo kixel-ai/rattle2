@@ -703,7 +703,6 @@ impl Draft {
     }
 }
 
-
 impl Plan {
     /// A plan with no steps.
     pub fn new() -> Self {

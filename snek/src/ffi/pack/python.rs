@@ -51,7 +51,7 @@ impl Pack<'_> {
             License-Expression: {license}\nProject-URL: Repository, {repository}\nRequires-Python: >=3.11\n"
         );
         let bindings = directory(&self.bindings("python"), "")?;
-        let root = format!("{name}-{version}");
+        let root = format!("{package}-{version}");
         let mut source = Entries::new();
         for (file, bytes) in &bindings {
             source.insert(format!("{root}/{file}"), bytes.clone());
@@ -148,7 +148,7 @@ Repository = {}
                 }
                 writeln!(record, "{dist}/RECORD,,")?;
                 wheel.insert(format!("{dist}/RECORD"), record.into_bytes());
-                let filename = format!("{root}-{tag}.whl");
+                let filename = format!("{package}-{version}-{tag}.whl");
                 archive::zip(&self.root.join(&filename), &wheel)?;
                 artifacts.push(filename);
             }
@@ -160,7 +160,9 @@ Repository = {}
             Language::Python,
             targets,
         )?;
-        artifacts.push(self.tar("", &source)?);
+        let file = format!("{package}-{version}.tar.gz");
+        archive::tar(&self.root.join(&file), &source)?;
+        artifacts.push(file);
         Ok(artifacts)
     }
 }

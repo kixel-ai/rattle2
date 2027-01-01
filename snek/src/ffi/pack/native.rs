@@ -1,7 +1,7 @@
 //! Check the bytes we will ship against the build record and C headers.
 use super::{DESKTOP, Digest, Entries, Language, Pack, directory, kinds, language_name, run_tool};
 use anyhow::{Context, Result, ensure};
-use mir2llvm::tools;
+use mir2llvm::{NativeTarget, tools};
 use regex_lite::Regex;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,6 +55,7 @@ pub(super) fn files(root: &Path) -> Result<BTreeMap<String, PathBuf>> {
 impl Libraries {
     pub(super) fn verify(pack: &Pack, languages: &[Language]) -> Result<Self> {
         let mut libraries = BTreeMap::new();
+        let mut coff_tools = None;
         for kind in languages.iter().copied().flat_map(kinds) {
             if libraries.contains_key(kind.folder) {
                 continue;
@@ -76,10 +77,22 @@ impl Libraries {
                 "native library {} came from other MIR of {glue}",
                 root.display()
             );
-            let required = if kind.suffix == "c" {
-                Some(symbols(&pack.headers(false)?)?)
-            } else {
-                None
+            let required = match kind.suffix {
+                "c" => symbols(&pack.headers(false)?)?,
+                "py" => BTreeSet::from([if kind.folder.ends_with("/abi3t") {
+                    "PyModExport__native"
+                } else {
+                    "PyInit__native"
+                }
+                .to_owned()]),
+                "kt" => {
+                    let package = pack.name.replace('_', "_1");
+                    ["contract", "address"]
+                        .map(|name| format!("Java_org_kixel_rattle_{package}_Native_{name}"))
+                        .into()
+                }
+                "node" => BTreeSet::from(["napi_register_module_v1".to_owned()]),
+                other => anyhow::bail!("no export check for {other}"),
             };
             let mut entries = Entries::new();
             let files = files(&root)?;
@@ -100,11 +113,21 @@ impl Libraries {
                     "native library {} isn't the one that was built",
                     path.display()
                 );
-                if let Some(required) = &required
-                    && file != "native-libs"
+                let archive = file.ends_with(".a") || file.ends_with(".lib");
+                if file != "native-libs"
                     && !file.ends_with(".dll.lib")
+                    && (kind.suffix == "c" || !archive)
                 {
-                    check_exports(&path, required, run_tool)?;
+                    let target = NativeTarget::named(target).map_err(anyhow::Error::msg)?;
+                    // A driverless foreign DLL can be built without the COFF inspector.
+                    // Acquire it once for verification and keep its bundle leased throughout.
+                    if target.is_windows() && !archive && coff_tools.is_none() {
+                        let settings = super::Repo::find()?.settings()?;
+                        let tools = super::ToolsBundle::of(Some(&settings), crate::cache()?);
+                        tools.ready(&["llvm-readobj"])?;
+                        coff_tools = Some(tools);
+                    }
+                    check_exports(target, &path, &required, run_tool)?;
                 }
                 entries.insert(relative, bytes);
             }
@@ -162,32 +185,42 @@ pub(super) fn symbols(headers: &Entries) -> Result<BTreeSet<String>> {
 }
 
 pub(super) fn check_exports(
+    target: NativeTarget,
     path: &Path,
     required: &BTreeSet<String>,
     run: impl FnOnce(&mut Command) -> Result<String>,
 ) -> Result<()> {
-    // A DLL has an export table instead of a symbol table.
-    let dll = path.extension().is_some_and(|ext| ext == "dll");
-    let listing = if dll {
-        run(tools::command("llvm-readobj")
-            .arg("--coff-exports")
-            .arg(path))
+    let shared = !matches!(
+        path.extension().and_then(|it| it.to_str()),
+        Some("a" | "lib")
+    );
+    let dll = shared && target.is_windows();
+    let mut command = if dll {
+        let mut command = tools::command("llvm-readobj");
+        command.arg("--coff-exports");
+        command
     } else {
-        run(tools::command("llvm-nm")
-            .args(["-g", "--defined-only"])
-            .arg(path))
-    }
-    .with_context(|| format!("cannot inspect native library {}", path.display()))?;
+        let mut command = tools::command("llvm-nm");
+        command.args(["--extern-only", "--defined-only", "--format=just-symbols"]);
+        if shared && !target.is_apple() {
+            command.arg("--dynamic");
+        }
+        command
+    };
+    let listing = run(command.arg(path))
+        .with_context(|| format!("cannot inspect native library {}", path.display()))?;
     let exported: BTreeSet<_> = listing
         .lines()
         .filter_map(|line| {
+            let name = line.trim();
             if dll {
-                line.trim().strip_prefix("Name: ")
+                name.strip_prefix("Name: ")
+            } else if target.is_apple() {
+                Some(name.strip_prefix('_').unwrap_or(name))
             } else {
-                line.split_whitespace().next_back()
+                Some(name)
             }
         })
-        .map(|s| s.trim_start_matches('_'))
         .collect();
     for name in required {
         ensure!(
@@ -251,11 +284,20 @@ pub(super) struct Dependency<'a> {
     pub name: &'a str,
 }
 
-fn flags(native: &Entries, target: &str) -> Result<String> {
+fn flags(native: &Entries, target: &str, msvc: bool) -> Result<String> {
     let mut flags = String::new();
     for lib in dependencies(native, target)? {
-        flags += if lib.framework { " -framework " } else { " -l" };
-        flags += lib.name;
+        if lib.framework {
+            flags += " -framework ";
+            flags += lib.name;
+        } else if msvc {
+            flags.push(' ');
+            flags += lib.name;
+            flags += ".lib";
+        } else {
+            flags += " -l";
+            flags += lib.name;
+        }
     }
     Ok(flags)
 }
@@ -279,7 +321,10 @@ impl Pack<'_> {
         let mut cmake = include_str!("Config.cmake.in").replace("@NAME@", name);
         for target in kinds(Language::C).iter().flat_map(|kind| kind.targets) {
             let library = static_lib(name, target);
-            let flags = flags(native, target)?;
+            if !native.contains_key(&format!("{target}/{library}")) {
+                continue;
+            }
+            let flags = flags(native, target, target.starts_with("windows-"))?;
             if !flags.is_empty() {
                 writeln!(
                     cmake,
@@ -331,7 +376,7 @@ impl Pack<'_> {
                 .replace("mac", "darwin")
                 .replace("x64", "amd64")
                 .replace('-', ",");
-            let sdk = self::flags(native, target)?;
+            let sdk = self::flags(native, target, false)?;
             writeln!(
                 flags,
                 "#cgo {constraint} LDFLAGS: ${{SRCDIR}}/../../{path}{sdk}"

@@ -303,6 +303,14 @@ def test_storage():
     """Both public and opaque Copy records put a 16-byte-aligned u128 inside Value."""
     wide = (1 << 127) + 17
     assert boundary.Wide.from_fields(5, wide).get_number() == wide
+    class BadInt(int):
+        def __and__(self, other):
+            raise AssertionError("int subclass bitwise dispatch")
+
+        def __rshift__(self, other):
+            raise AssertionError("int subclass shift dispatch")
+
+    assert boundary.Wide.from_fields(5, BadInt(wide)).get_number() == wide
     assert waits.ticket(1 << 63).number() == 1 << 63
     assert issubclass(boundary.Bytes, boundary.BytesRef)
     with Raises(TypeError, "cannot subclass"):
@@ -373,6 +381,12 @@ def test_reads():
         own = boundary.Vec_u32.view(memory.cast("I") if numbers else memory).clone()
         with own.read() as view:
             assert view.format == "I" and view.itemsize == 4 and view.tolist() == numbers and bytes(view) == bytes(memory)
+
+    # Only the immutable owner reaches the native alignment check.
+    for owner in bytes(16), bytearray(16):
+        unaligned = memoryview(owner)[1:9].cast("I")
+        with Raises(TypeError, "copy it with bytes()"):
+            boundary.Vec_u32.view(unaligned)
     assert boundary.Vec_u32.zeroed(2).read().tolist() == [0, 0]
 
 

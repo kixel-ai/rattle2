@@ -493,6 +493,7 @@ define internal void @node.tag(ptr %to) alwaysinline {
 const TASKS: &str = "\
 %node.task = type { ptr, ptr, ptr, i32 }
 @node.text.task = private unnamed_addr constant [7 x i8] c\"rattle\\00\"
+@node.text.queue = private unnamed_addr constant [18 x i8] c\"SNEK_QUEUE_FAILED\\00\"
 define internal void @node.task.give(ptr %env, ptr %callback, ptr %context, ptr %answer) {
   %args = alloca [2 x ptr], align 8
   %out = alloca ptr, align 8
@@ -699,8 +700,10 @@ free:
   call void @mir2llvm_deallocate(ptr %task, i64 32, i64 8)
   br label %lost
 lost:
+  ; Unlike a refused argument or external, this failure has consumed the inputs.
   call void @node.task.skip(ptr %work)
-  call void @node.failed(ptr %env)
+  %cleared = call i32 @napi_get_and_clear_last_exception(ptr %env, ptr %name)
+  %thrown = call i32 @napi_throw_error(ptr %env, ptr @node.text.queue, ptr @node.text.failed)
   ret i32 1
 }
 ",
@@ -850,48 +853,9 @@ end:
 ",
     ),
     (
-        // An `ArrayBuffer` of its own says that no other thread has it. Only a list without bytes may have no address.
+        // `bytes` is implemented by `bytes(target)` above, whose return ABI varies by target.
         "bytes",
-        "\
-define { ptr, i64 } @mir2llvm_node_bytes(ptr %env, ptr %js) {
-  %type = alloca i32, align 4
-  %len = alloca i64, align 8
-  %data = alloca ptr, align 8
-  %buffer = alloca ptr, align 8
-  %offset = alloca i64, align 8
-  %is = alloca i8, align 1
-  store i32 -1, ptr %type, align 4
-  store ptr null, ptr %data, align 8
-  store i8 0, ptr %is, align 1
-  %status = call i32 @napi_get_typedarray_info(ptr %env, ptr %js, ptr %type, ptr %len, ptr %data, ptr %buffer, ptr %offset)
-  %is_ok = icmp eq i32 %status, 0
-  %its = load i32, ptr %type, align 4
-  %is_u8 = icmp eq i32 %its, 1
-  %is_array = and i1 %is_ok, %is_u8
-  br i1 %is_array, label %array, label %no
-array:
-  %of = load ptr, ptr %buffer, align 8
-  %asked = call i32 @napi_is_arraybuffer(ptr %env, ptr %of, ptr %is)
-  %it = load i8, ptr %is, align 1
-  %is_own = icmp ne i8 %it, 0
-  br i1 %is_own, label %own, label %no
-own:
-  %n = load i64, ptr %len, align 8
-  %at = load ptr, ptr %data, align 8
-  %is_empty = icmp eq i64 %n, 0
-  br i1 %is_empty, label %yes, label %some
-some:
-  %is_none = icmp eq ptr %at, null
-  br i1 %is_none, label %no, label %yes
-yes:
-  %place = phi ptr [ inttoptr (i64 1 to ptr), %own ], [ %at, %some ]
-  %a = insertvalue { ptr, i64 } undef, ptr %place, 0
-  %b = insertvalue { ptr, i64 } %a, i64 %n, 1
-  ret { ptr, i64 } %b
-no:
-  ret { ptr, i64 } zeroinitializer
-}
-",
+        "",
     ),
     (
         "copied",

@@ -26,6 +26,11 @@ fun main() = runBlocking {
         val pump = engine.readers
         val track = checkNotNull(B.Engine_open_track(engine, null, 1, true))
         fun reader() = checkNotNull(B.Engine_open_reader(engine, track, 1, 9, 100))
+        val retired = reader()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { pump.stepsCopy(retired).toList() }
+        check(!waiting.isCompleted)
+        waiting.cancelAndJoin()
+        check(B.Engine_poll(engine, retired, 0) is Step.Step_End)
         val cancelled = reader()
         val early = reader()
         val live = reader()

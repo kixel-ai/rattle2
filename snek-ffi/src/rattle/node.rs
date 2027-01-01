@@ -1155,13 +1155,23 @@ pub fn lose(answer: Box<Answer>) {{
             passes,
             undo,
         } = self.arguments(function, called, &args)?;
-        let undo: String = (undo.iter().rev())
+        let refused: String = (undo.iter().rev())
             .map(|it| format!("        {it}\n"))
             .collect();
         let _ = write!(
             lines,
-            "    let Some((task, dispatch, completion)) = task::start() else {{\n{undo}        \
+            "    let Some((task, dispatch, completion)) = task::start() else {{\n{refused}        \
              return Err(raw::throw(env, raw::TYPE_ERROR, b\"{called}() needs a runtime that isn't shut down\"));\n    }};\n"
+        );
+        // The arguments are still reserved until the task has a JavaScript owner.
+        let mut rollback = undo;
+        rollback.push("dispatch.returned();".into());
+        rollback.push("completion.finish(None::<bool>, move |_cancelled, _value| ());".into());
+        lines += &Self::checked(
+            "external",
+            "made(env, Value::task(task))",
+            &rollback,
+            "    ",
         );
         for it in passes.iter().filter_map(|it| it.ready.as_ref()) {
             let _ = writeln!(lines, "    {it}");
@@ -1176,7 +1186,7 @@ pub fn lose(answer: Box<Answer>) {{
             "/// `{called}`, whose answer `then` gets.\npub fn {own}<'s>(env: &mut Env<'s>{params}, then: &'s Js) -> Result<&'s Js, Raised> {{\n    \
              if raw::kind(env, then) != raw::FUNCTION {{\n        return Err(unexpected(env, \"{called}() argument 'then'\", \"a function\", then));\n    }}\n{lines}    \
              let queued = queue(env, then, Box::new(Work::Call{n}(completion{packed})));\n    dispatch.returned();\n    queued?;\n    \
-             made(env, Value::task(task))\n}}\n"
+             Ok(external)\n}}\n"
         );
         self.add("tasks", called, &own, &text)?;
 

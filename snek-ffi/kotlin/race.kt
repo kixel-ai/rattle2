@@ -49,5 +49,5 @@ fun main() {
         many.forEach { it.close() }
         check(G.waits_live() == 0L)
     }
-    println("Close during a call, concurrent close, blocking drop and nursery eviction passed")
+    println("Close during a call, concurrent close, blocking drop and bulk close passed")
 }

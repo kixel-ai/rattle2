@@ -240,6 +240,11 @@ export async function borrows({ folder }, host) {
 	const sparse = [];
 	sparse.length = 0x8000_0000;
 	refuses(RangeError, () => api.copyIn(nothings, sparse), "array too long");
+	for (const of of [nothings, bytes]) {
+		for (const length of [-1, 1.5, 0x8000_0000]) refuses(RangeError, () => api.copyIn(of, { length }), "array too long");
+	}
+	const iterable = (function* () { yield 7; yield 8; })();
+	assert(String(api.copyOut(api.copyIn(bytes, iterable))) === "7,8", "numbers from an iterable");
 
 	const copied = api.t.same(api.copy(Uint8Array.of(1, 2, 3)));
 	refuses(TypeError, () => api.withView(copied, () => 0), "shared slice");

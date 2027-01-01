@@ -16,7 +16,7 @@ Non-goals: multi-threaded stress harnesses inside the fast `just ci` gate.
 ## Plan
 
 Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
-- ✅ Keep `snek-ffi-fuzz` expansion as a ready `[S]` quest separate from `mir2llvm-fuzz` while landing the concrete C++/Python/Kotlin/Node bug fixes immediately in [`/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md`](/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md).
+- ✅ Keep `snek-ffi-fuzz` expansion as a ready `[S]` quest separate from `mir2llvm-fuzz` while landing the concrete C++/Python/Kotlin/Node bug fixes in [PR #856](https://github.com/kixel-ai/snek/pull/856).
 
 1. Extend `snek-ffi-fuzz/src/{generate,model,language}.rs` with callbacks, opaque `Copy` records, `[T; N]` arrays, `Result<T, E>` params/fields, nested `Option`s, and adversarial boundary inputs.
 2. Enable `mir2llvm-tv` validation on generated `_py`, `_kt`, and `_node` glue crates in `snek-ffi-fuzz/src/check.rs`, update `snek-ffi-fuzz/run.sh --test` planted-bug controls, and keep `just ci`'s fixed-seed run fast and deterministic.
@@ -27,4 +27,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md`](/quest/m13/fix-ffi-cpp-python-kotlin-node-ts-and-pack-bugs.md) - concrete C++/Python/Kotlin/Node bug fixes uncovered during audit
+- [PR #856](https://github.com/kixel-ai/snek/pull/856) - concrete C++/Python/Kotlin/Node bug fixes uncovered during audit

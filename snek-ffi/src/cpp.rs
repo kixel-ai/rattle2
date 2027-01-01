@@ -29,14 +29,13 @@ pub fn files(library: &Library) -> Result<Files, String> {
                 continue;
             };
             let fallback = closure.err.as_ref().unwrap_or(&closure.ok);
-            if let Type::Object(i) = fallback
-                && !abi.api.objects[*i].form.is_bytes()
-                && abi.api.objects[*i].form != Form::String
-            {
+            if contains_unconstructible_fallback(abi.api, fallback) {
                 return Err(format!(
                     "{}: no valid C++ callback failure result for {}",
                     function.path.join("::"),
-                    abi.object(*i)
+                    abi.api
+                        .path(fallback)
+                        .map_or_else(|| "the callback result".into(), |path| path.join("::"))
                 ));
             }
         }
@@ -45,6 +44,36 @@ pub fn files(library: &Library) -> Result<Files, String> {
         (format!("include/{}.hpp", abi.prefix), header(&abi)),
         ("include/snek/std.hpp".into(), runtime()),
     ])
+}
+
+/// Whether constructing the value used after a callback throws would materialize a value that
+/// only the defining crate can construct. `first` follows the same fallback shape below, with
+/// `None` for an option and `Err` for a result, so neither of those inspects its skipped payload.
+fn contains_unconstructible_fallback(api: &crate::ir::Api, ty: &Type) -> bool {
+    match ty {
+        Type::Option(_) => false,
+        Type::Result(_, err) => contains_unconstructible_fallback(api, err),
+        Type::Tuple(all) => all
+            .iter()
+            .any(|it| contains_unconstructible_fallback(api, it)),
+        Type::Array(_, it) => contains_unconstructible_fallback(api, it),
+        Type::Record(i) => {
+            let record = &api.records[*i];
+            record.opaque.is_some()
+                || record
+                    .fields
+                    .iter()
+                    .any(|it| contains_unconstructible_fallback(api, &it.ty))
+        }
+        Type::Enum(i) => api.enums[*i].variants.first().is_some_and(|variant| {
+            variant
+                .fields
+                .iter()
+                .any(|it| contains_unconstructible_fallback(api, &it.ty))
+        }),
+        Type::Object(i) => !api.objects[*i].form.is_bytes() && api.objects[*i].form != Form::String,
+        _ => false,
+    }
 }
 
 fn runtime() -> String {

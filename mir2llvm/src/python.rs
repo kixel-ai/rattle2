@@ -1070,13 +1070,15 @@ define RESULT @SYMBOL(OUTptr %buffer) {
   %buf = load ptr, ptr %buffer, align 8
   %at = getelementptr i8, ptr %buffer, i64 16
   %bytes = load i64, ptr %at, align 8
-  %n = udiv i64 %bytes, BYTES
-  %is_empty = icmp eq i64 %n, 0
+  %raw.n = udiv i64 %bytes, BYTES
+  %is_empty = icmp eq i64 %raw.n, 0
   %number = ptrtoint ptr %buf to i64
   %left = urem i64 %number, BYTES
   %is_aligned = icmp eq i64 %left, 0
   %some = select i1 %is_aligned, ptr %buf, ptr null
   %start = select i1 %is_empty, ptr inttoptr (i64 BYTES to ptr), ptr %some
+  %missing = icmp eq ptr %start, null
+  %n = select i1 %missing, i64 0, i64 %raw.n
   END
 }
 ";

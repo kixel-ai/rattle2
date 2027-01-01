@@ -95,24 +95,24 @@ class ReaderPump internal constructor(private val engine: ENGINE) {
         catch (closed: CancellationException) { if (!synchronized(this) { stopped }) throw closed }
     }
 
+    private suspend fun next(reader: READER): ReaderStep {
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            request(reader).await()?.let { return it }
+        }
+    }
+
     /** Copy the next chunk, if any. Cancellation retires this reader. */
     suspend fun nextCopy(reader: READER): ReaderStep {
-        try {
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                request(reader).await()?.let { return it }
-            }
-        } catch (cancelled: CancellationException) {
-            closeReader(reader)
-            throw cancelled
-        }
+        return try { next(reader) }
+        catch (cancelled: CancellationException) { closeReader(reader); throw cancelled }
     }
 
     /** Owns the reader until end, cancellation or a downstream operator such as take. */
     fun stepsCopy(reader: READER): Flow<ReaderStep> = flow {
         try {
             while (true) {
-                val result = nextCopy(reader)
+                val result = next(reader)
                 emit(result)
                 if (result.step is STEP.STEP_End) break
             }

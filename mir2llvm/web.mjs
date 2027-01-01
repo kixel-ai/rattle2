@@ -725,7 +725,7 @@ export async function instantiate(wasm, json) {
 			fill = (to) => writeNumbers(element, to, from);
 		} else {
 			const length = source?.length;
-			if (length !== undefined && (!Number.isSafeInteger(length) || length > 0x7fff_ffff)) throw new RangeError("array too long");
+			if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > 0x7fff_ffff)) throw new RangeError("array too long");
 			let items;
 			if (source != null && typeof source[Symbol.iterator] === "function") {
 				items = [];

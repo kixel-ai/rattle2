@@ -54,16 +54,35 @@ const [kindOf, bufferOf, offsetOf, lengthOf] = [Symbol.toStringTag, "buffer", "b
 	return (it) => get.call(it);
 });
 
-export const isKind = (Kind, it) => kindOf(it) === Kind.name;
+export { bufferOf, offsetOf, lengthOf };
+export const isKind = (Kind, it) => Kind !== undefined && kindOf(it) === Kind.name;
 
 // Numbers of this type as the typed array for it, from one of that kind or from whatever has or gives them, each of which is checked.
 // It has the caller's own memory only if no other thread changes that and it isn't `memory`, whose growth would detach it.
 export function numbersOf(t, source, memory) {
 	const Kind = arrayOf(t);
 	if (!isKind(Kind, source)) {
-		if (source?.length > 0x7fff_ffff) throw new RangeError("array too long");
-		return Kind.from(source, (it) => check(t, it) && it);
+		const length = source.length;
+		if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > 0x7fff_ffff))
+			throw new RangeError("array too long");
+		if (source[Symbol.iterator] != null) {
+			const all = [];
+			for (const item of source) {
+				if (all.length === 0x7fff_ffff) throw new RangeError("array too long");
+				all.push(item);
+			}
+			return Kind.from(all, (it) => check(t, it) && it);
+		}
+		// Read the length only once, including for array-like objects with getters.
+		const all = new Kind(length);
+		for (let i = 0; i < length; i++) {
+			const item = source[i];
+			check(t, item);
+			all[i] = item;
+		}
+		return all;
 	}
+	if (lengthOf(source) > 0x7fff_ffff) throw new RangeError("array too long");
 	let own = new Kind(bufferOf(source), offsetOf(source), lengthOf(source));
 	if (!(own.buffer instanceof ArrayBuffer) || own.buffer === memory) own = own.slice();
 	// Any bits are a number of the other types.

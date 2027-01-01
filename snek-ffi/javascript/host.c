@@ -104,6 +104,7 @@ struct env {
 	uint32_t seed;
 	/** Which call from now on fails, of those that can: 0 is none. */
 	int fails;
+	bool queue_failed;
 	bool is_ending;
 	/** It is ending, and work that no thread has begun completes as cancelled, once the hooks are done. */
 	atomic_bool cancels;
@@ -238,6 +239,7 @@ int napi_get_cb_info(env *e, info *of, size_t *count, value **args, value **self
 	return OK;
 }
 int napi_create_external(env *e, void *data, finalizer end, void *hint, value **out) {
+	if (fails(e)) return GENERIC;
 	value *it = *out = new_value(e, EXTERNAL);
 	it->data = data;
 	it->end = end;
@@ -250,7 +252,7 @@ int napi_get_value_external(env *e, value *js, void **out) {
 	return *out = js->data, OK;
 }
 int napi_type_tag_object(env *e, value *js, const uint64_t *tag) {
-	(void)e;
+	if (fails(e)) return GENERIC;
 	memcpy(js->tag, tag, sizeof js->tag);
 	return js->is_tagged = true, OK;
 }
@@ -262,7 +264,11 @@ static int new_error(env *e, value **out) { return *out = new_value(e, OBJECT), 
 int napi_create_type_error(env *e, value *code, value *text, value **out) { return (void)code, (void)text, new_error(e, out); }
 int napi_create_range_error(env *e, value *code, value *text, value **out) { return (void)code, (void)text, new_error(e, out); }
 int napi_throw(env *e, value *it) { return e->raised = it, OK; }
-int napi_throw_error(env *e, const char *code, const char *text) { return (void)code, (void)text, new_error(e, &e->raised); }
+int napi_throw_error(env *e, const char *code, const char *text) {
+	(void)text;
+	e->queue_failed = code && !strcmp(code, "SNEK_QUEUE_FAILED");
+	return new_error(e, &e->raised);
+}
 int napi_throw_type_error(env *e, const char *code, const char *text) { return napi_throw_error(e, code, text); }
 int napi_is_exception_pending(env *e, bool *out) { return *out = e->raised != NULL, OK; }
 int napi_get_and_clear_last_exception(env *e, value **out) {
@@ -593,10 +599,21 @@ static void failures(value *(*load)(env *, value *)) {
 	value *mark = e->values;
 	struct answer answer;
 	int thrown = 0;
-	for (int at = 1; at <= 5; at++) {
+	// Failing to allocate or tag the task external must leave the input usable.
+	for (int at = 1; at <= 2; at++) {
+		value *one = list(e), *then = new_value(e, FUNCTION);
+		e->fails = at;
+		CHECK(!call(e, "lent::taken_async", 2, (value *[]){ one, then }));
+		CHECK(is_idle(e));
+		value *sum = call(e, "lent::taken", 1, &one);
+		CHECK(sum && sum->number == 32);
+		collect(e, mark);
+	}
+	for (int at = 1; at <= 7; at++) {
 		for (int i = 0; i < 20; i++) {
 			e->fails = at;
 			CHECK(!begun(e, &answer));
+			CHECK(e->queue_failed == (at > 2));
 			thrown++;
 			e->fails = 0;
 			while (!is_idle(e)) turn(e);
@@ -604,8 +621,8 @@ static void failures(value *(*load)(env *, value *)) {
 			collect(e, mark);
 		}
 	}
-	// The five are all of them.
-	e->fails = 6;
+	// The seven are all of them.
+	e->fails = 8;
 	CHECK(begun(e, &answer));
 	CHECK(e->fails == 1);
 	e->fails = 0;

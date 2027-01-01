@@ -1,4 +1,4 @@
-use super::{LANGUAGES, check_release, is_incompatible, kinds, parsed};
+use super::{LANGUAGES, NativeTarget, check_release, is_incompatible, kinds, parsed};
 use snek_ffi::lock::{self, Lock};
 use std::fs;
 use std::path::Path;
@@ -239,26 +239,36 @@ fn facts() -> Facts {
 
 static EMPTY: std::collections::BTreeSet<Vec<String>> = std::collections::BTreeSet::new();
 fn pack<'a>(root: &'a Path, facts: &'a Facts) -> Pack<'a> {
+    pack_named(root, facts, "demo")
+}
+
+fn pack_named<'a>(root: &'a Path, facts: &'a Facts, name: &'a str) -> Pack<'a> {
+    let all = [
+        name.to_owned(),
+        format!("{name}_c"),
+        format!("{name}_py"),
+        format!("{name}_node"),
+    ];
+    let glue = ["c", "py", "node"].map(|suffix| (format!("{name}_{suffix}"), suffix));
     Pack {
         may_panic: &EMPTY,
         root,
-        name: "demo",
+        name,
         facts,
         source_commit: COMMIT,
         rattle_commit: "12345678",
         maven_group: "ai.kixel",
         kotlin: None,
         mir: super::MirInputs {
-            all: ["demo", "demo_c", "demo_py", "demo_node"]
-                .map(|name| (name.into(), "mir".into()))
-                .into(),
-            glue: ["c", "py", "node"]
-                .map(|suffix| (format!("demo_{suffix}"), suffix))
-                .into(),
+            all: all.into_iter().map(|name| (name, "mir".into())).collect(),
+            glue: glue.into_iter().collect(),
         },
-        axioms: [("demo_c", "raw::open"), ("demo_py", "raw::other")]
-            .map(|(name, path)| (name.into(), vec![path.into()]))
-            .into(),
+        axioms: [
+            (format!("{name}_c"), vec!["raw::open".into()]),
+            (format!("{name}_py"), vec!["raw::other".into()]),
+        ]
+        .into_iter()
+        .collect(),
     }
 }
 
@@ -279,8 +289,38 @@ fn write(path: &Path, bytes: impl AsRef<[u8]>) -> Tested {
 
 fn library(root: &Path, folder: &str, file: &str, glue: &str) -> Tested {
     let dir = root.join("libraries").join(folder);
-    write(&dir.join(file), b"archive")?;
-    let said = json!({"source_commit": COMMIT, "crate": glue, "mir": "mir", "files": {file: Digest::of(b"archive")}});
+    let path = dir.join(file);
+    fs::create_dir_all(path.parent().unwrap())?;
+    let symbol = if glue.ends_with("_py") && folder.ends_with("abi3t") {
+        "PyModExport__native"
+    } else if glue.ends_with("_py") {
+        "PyInit__native"
+    } else if glue.ends_with("_node") {
+        "napi_register_module_v1"
+    } else {
+        glue
+    };
+    let source = format!("void {symbol}(void) {{}}\n");
+    let target = NativeTarget::named(file.split_once('/').unwrap().0)?;
+    let mut child = mir2llvm::tools::plain_clang(target)
+        .args([
+            "-fuse-ld=lld",
+            "-nostdlib",
+            "-shared",
+            "-fPIC",
+            "-x",
+            "c",
+            "-",
+            "-o",
+        ])
+        .arg(&path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    child.stdin.take().unwrap().write_all(source.as_bytes())?;
+    let status = child.wait()?;
+    assert!(status.success(), "clang failed to build {}", path.display());
+    let bytes = fs::read(&path)?;
+    let said = json!({"source_commit": COMMIT, "crate": glue, "mir": "mir", "files": {file: Digest::of(&bytes)}});
     write(&dir.join("snek-ffi.json"), said.to_string())
 }
 
@@ -355,13 +395,19 @@ fn required_symbols_are_definitions() -> Tested {
     let headers = [("demo.h".into(), b"/* demo_fake() */\n// demo_comment()\n#define demo_macro()\nstatic void demo_local();\nvoid demo_required(void);\n".to_vec())].into();
     let required = native::symbols(&headers)?;
     for (listing, present) in [
-        ("0000 T another\n", false),
-        ("0000 T _demo_required\n", true),
+        ("another\n", false),
+        ("_demo_required\n", true),
+        ("__demo_required\n", false),
     ] {
-        let result = native::check_exports(Path::new("libdemo_c.a"), &required, |command| {
-            assert!(command.get_args().any(|arg| arg == "--defined-only"));
-            Ok(listing.into())
-        });
+        let result = native::check_exports(
+            NativeTarget::IosArm64,
+            Path::new("libdemo_c.a"),
+            &required,
+            |command| {
+                assert!(command.get_args().any(|arg| arg == "--defined-only"));
+                Ok(listing.into())
+            },
+        );
         if present {
             result?;
         } else {
@@ -373,6 +419,72 @@ fn required_symbols_are_definitions() -> Tested {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn foreign_entry_symbols_are_checked_by_language() -> Tested {
+    use NativeTarget::{LinuxX64, MacArm64, WindowsX64};
+    for (target, path, symbol) in [
+        (LinuxX64, "native.so", "PyInit__native"),
+        (WindowsX64, "native.pyd", "PyModExport__native"),
+        (
+            WindowsX64,
+            "demo_kt.dll",
+            "Java_org_kixel_rattle_demo_Native_contract",
+        ),
+        (MacArm64, "native.node", "napi_register_module_v1"),
+    ] {
+        let required = std::collections::BTreeSet::from([symbol.to_owned()]);
+        let prefix = if target.is_windows() {
+            "Name: "
+        } else if target.is_apple() {
+            "_"
+        } else {
+            ""
+        };
+        for (extra, pass) in [("", true), ("_", false)] {
+            let result = native::check_exports(target, Path::new(path), &required, |command| {
+                let has = |arg: &str| command.get_args().any(|it| it == arg);
+                assert_eq!(has("--dynamic"), target == LinuxX64);
+                assert_eq!(has("--coff-exports"), target.is_windows());
+                Ok(format!("{prefix}{extra}{symbol}\n"))
+            });
+            assert_eq!(result.is_ok(), pass, "{path} {extra}{symbol}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn pkgconfig_is_written_only_for_packed_targets_and_uses_windows_flags() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let facts = facts();
+    let pack = pack(root, &facts);
+    write(&pack.bindings("include/demo.h"), "void demo_value(void);\n")?;
+
+    let native = Entries::from([
+        ("linux-x64/libdemo_c.a".into(), b"linux".to_vec()),
+        ("linux-x64/native-libs".into(), b"-lssl".to_vec()),
+        ("windows-x64/demo_c.lib".into(), b"windows".to_vec()),
+        (
+            "windows-x64/native-libs".into(),
+            b"kernel32.lib /defaultlib:msvcrt".to_vec(),
+        ),
+    ]);
+    let archive = pack.c_archive(Language::C, &native)?;
+    let files = untar(&root.join(archive))?;
+    assert!(files.contains_key("pkgconfig/linux-x64/demo.pc"));
+    assert!(files.contains_key("pkgconfig/windows-x64/demo.pc"));
+    let windows = std::str::from_utf8(&files["pkgconfig/windows-x64/demo.pc"])?;
+    assert!(windows.contains("kernel32.lib") && windows.contains("msvcrt.lib"));
+    assert!(!windows.contains("-lkernel32") && !windows.contains("-lmsvcrt"));
+    assert!(!files.keys().any(|it| it.contains("mac-arm64/demo.pc")));
+    write(&pack.bindings("go/demo/demo.go"), "package demo\n")?;
+    let files = untar(&root.join(pack.go(&native)?))?;
+    let go = std::str::from_utf8(&files["go/demo/snek_ffi_release.go"])?;
+    assert!(go.contains("windows-x64/libdemo_c.a -lkernel32 -lmsvcrt"));
     Ok(())
 }
 
@@ -477,6 +589,52 @@ fn wheel_and_sdist_agree() -> Tested {
 }
 
 #[test]
+fn wheel_filenames_normalize_distribution_hyphens() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let facts = facts();
+    let pack = pack_named(root, &facts, "demo-widget");
+    write(
+        &pack.bindings("python/demo_widget/__init__.py"),
+        "from ._native import value\n",
+    )?;
+    for folder in ["python/abi3", "python/abi3t"] {
+        library(
+            root,
+            folder,
+            "mac-arm64/libdemo-widget_py.dylib",
+            "demo-widget_py",
+        )?;
+    }
+    let artifacts = pack.write(&[Language::Python])?["artifacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| it.as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(
+        artifacts
+            .iter()
+            .any(|it| it.starts_with("demo_widget-1.0.0-cp311-"))
+    );
+    assert!(
+        artifacts
+            .iter()
+            .any(|it| it.starts_with("demo_widget-1.0.0-cp315-"))
+    );
+    assert!(
+        artifacts
+            .iter()
+            .filter(|it| it.ends_with(".whl"))
+            .all(|it| !it.starts_with("demo-widget-"))
+    );
+    assert!(artifacts.iter().any(|it| it == "demo_widget-1.0.0.tar.gz"));
+    let source = untar(&root.join("demo_widget-1.0.0.tar.gz"))?;
+    assert!(source.contains_key("demo_widget-1.0.0/demo_widget/__init__.py"));
+    Ok(())
+}
+
+#[test]
 fn generated_setup_guards_free_threaded_python_versions() -> Tested {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -488,19 +646,23 @@ fn generated_setup_guards_free_threaded_python_versions() -> Tested {
     let harness = r#"
 import pathlib
 import platform
+import shutil
 import sys
+import sysconfig
 import types
 
 sys.version_info = (int(sys.argv[2]), int(sys.argv[3]), 0)
 sys._is_gil_enabled = lambda: sys.argv[4] == 'true'
-sys.platform = 'linux'
-platform.machine = lambda: 'x86_64'
-target = 'linux-x64'
+sys.platform = sys.argv[5]
+platform.machine = lambda: sys.argv[6]
+sysconfig.get_platform = lambda: sys.argv[7]
+sys.maxsize = 2 ** (int(sys.argv[8]) - 1) - 1
 root = pathlib.Path(sys.argv[1]).parent
 for abi in ('abi3', 'abi3t'):
-    library = root / 'lib' / abi / target
-    library.mkdir(parents=True, exist_ok=True)
-    (library / 'native.so').write_bytes(abi.encode())
+    for target in ('linux-x64', 'windows-x64', 'windows-arm64'):
+        library = root / 'lib' / abi / target
+        library.mkdir(parents=True, exist_ok=True)
+        (library / 'native.so').write_bytes(f'{abi}/{target}'.encode())
 
 setuptools = types.ModuleType('setuptools')
 setuptools.Distribution = type('Distribution', (), {})
@@ -509,7 +671,14 @@ setuptools.setup = lambda **kwargs: None
 sys.modules['setuptools'] = setuptools
 exec(compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], 'exec'), {'__file__': sys.argv[1]})
 "#;
-    let run = |major: u32, minor: u32, gil_enabled: bool| -> std::io::Result<_> {
+    let run_on = |major: u32,
+                  minor: u32,
+                  gil_enabled: bool,
+                  platform: &str,
+                  machine: &str,
+                  python_platform: &str,
+                  bits: u32|
+     -> std::io::Result<_> {
         Command::new("python3")
             .arg("-c")
             .arg(harness)
@@ -517,11 +686,18 @@ exec(compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], 'exec'), {'__fi
             .arg(major.to_string())
             .arg(minor.to_string())
             .arg(gil_enabled.to_string())
+            .arg(platform)
+            .arg(machine)
+            .arg(python_platform)
+            .arg(bits.to_string())
             .output()
+    };
+    let run = |major, minor, gil_enabled, platform, machine| {
+        run_on(major, minor, gil_enabled, platform, machine, "", 64)
     };
 
     for minor in [13, 14] {
-        let output = run(3, minor, false)?;
+        let output = run(3, minor, false, "linux", "x86_64")?;
         assert!(
             !output.status.success(),
             "Python 3.{minor} accepted free-threaded setup"
@@ -536,14 +712,53 @@ exec(compile(pathlib.Path(sys.argv[1]).read_text(), sys.argv[1], 'exec'), {'__fi
     }
 
     for (minor, gil_enabled, abi) in [(15, false, "abi3t"), (11, true, "abi3")] {
-        let output = run(3, minor, gil_enabled)?;
+        let output = run(3, minor, gil_enabled, "linux", "x86_64")?;
         assert!(
             output.status.success(),
             "Python 3.{minor} setup failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(fs::read(root.join("demo/_native.so"))?, abi.as_bytes());
+        assert_eq!(
+            fs::read_to_string(root.join("demo/_native.so"))?,
+            format!("{abi}/linux-x64")
+        );
         fs::remove_dir_all(root.join("demo"))?;
+    }
+    // An x64 interpreter that ARM64 Windows emulates still loads only x64 libraries.
+    for (machine, python_platform, target) in [
+        ("AMD64", "win-amd64", "windows-x64"),
+        ("ARM64", "win-amd64", "windows-x64"),
+        ("ARM64", "win-arm64", "windows-arm64"),
+    ] {
+        let output = run_on(3, 11, true, "win32", machine, python_platform, 64)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("demo/_native.pyd"))?,
+            format!("abi3/{target}")
+        );
+        fs::remove_dir_all(root.join("demo"))?;
+    }
+    for (platform, machine, python_platform) in [
+        ("win32", "AMD64", "win32"),
+        ("linux", "x86_64", "linux-x86_64"),
+        ("linux", "aarch64", "linux-aarch64"),
+    ] {
+        let output = run_on(3, 11, true, platform, machine, python_platform, 32)?;
+        assert!(!output.status.success(), "{platform} took 32-bit Python");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("32-bit Python"));
+        assert!(!root.join("demo").exists(), "{platform} copied a library");
+    }
+    for (platform, machine, error) in [
+        ("freebsd", "x86_64", "unsupported operating system"),
+        ("linux", "ppc64le", "unsupported architecture"),
+    ] {
+        let output = run(3, 11, true, platform, machine)?;
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(error));
     }
     Ok(())
 }

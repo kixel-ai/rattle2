@@ -1,7 +1,7 @@
 //! Names that no crate which the replays call has.
 
 use super::*;
-use crate::ir::{Api, Int, Param};
+use crate::ir::{Api, Enum, Field, Int, Opaque, Param, Record, Type, Variant};
 use std::process::Command;
 
 /// The C++ header of `rattle/lent` once `change` has changed its API, and once a compiler took it.
@@ -84,4 +84,51 @@ fn async_exports_compile_as_raii_tasks() {
     has(&text, "inline void set_dispatcher(");
     has(&text, "[[nodiscard]] inline task");
     has(&text, "auto c_status = ::lent_taken_async(");
+}
+
+#[test]
+fn callback_fallback_follows_constructed_value() {
+    let opaque = Type::Record(0);
+    let api = Api {
+        records: vec![Record {
+            path: vec!["test".into(), "Opaque".into()],
+            docs: String::new(),
+            fields: Vec::new(),
+            tuple: false,
+            methods: Vec::new(),
+            opaque: Some(Opaque { size: 8, align: 8 }),
+        }],
+        enums: vec![Enum {
+            path: vec!["test".into(), "First".into()],
+            docs: String::new(),
+            variants: vec![Variant {
+                name: "First".into(),
+                docs: String::new(),
+                discriminant: 0,
+                fields: vec![Field {
+                    name: "opaque".into(),
+                    docs: String::new(),
+                    ty: opaque.clone(),
+                }],
+                tuple: false,
+            }],
+            methods: Vec::new(),
+            is_kind: false,
+        }],
+        ..Api::default()
+    };
+    assert!(contains_unconstructible_fallback(&api, &opaque));
+    assert!(contains_unconstructible_fallback(
+        &api,
+        &Type::Tuple(vec![Type::Int(Int::U8), opaque.clone()])
+    ));
+    assert!(contains_unconstructible_fallback(&api, &Type::Enum(0)));
+    assert!(!contains_unconstructible_fallback(
+        &api,
+        &Type::Option(Box::new(opaque.clone()))
+    ));
+    assert!(!contains_unconstructible_fallback(
+        &api,
+        &Type::Result(Box::new(opaque), Box::new(Type::Int(Int::U8)))
+    ));
 }

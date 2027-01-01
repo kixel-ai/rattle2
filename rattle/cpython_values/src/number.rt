@@ -93,7 +93,9 @@ fn unfit(python: Python<'_>, at: &str, kind: &str) -> Raised {
 /// An `int`, of one or of what has `__index__`.
 fn whole(python: Python<'_>, object: &Object, at: &str) -> Result<Owned, Raised> {
     if has(object, LONG) {
-        Ok(Py_NewRef(python, object))
+        // `PyNumber_And` and `PyNumber_Rshift` dispatch through the left
+        // operand. Normalize subclasses to an exact `int` before using them.
+        PyNumber_Index(python, object)
     } else if PyIndex_Check(object) != 0 {
         PyNumber_Index(python, object)
     } else {
@@ -102,30 +104,39 @@ fn whole(python: Python<'_>, object: &Object, at: &str) -> Result<Owned, Raised>
 }
 
 /// What an `int` is, unless 64 bits with or without a sign lack it.
-fn narrow(python: Python<'_>, object: &Object) -> Option<i128> {
+fn narrow(python: Python<'_>, object: &Object) -> Result<Option<i128>, Raised> {
     let mut overflow = 0;
     let number = PyLong_AsLongLongAndOverflow(python, object, &mut overflow);
     if overflow == 0 {
-        return Some(number as i128);
+        if let Some(raised) = typed::raised(python) {
+            return Err(raised);
+        }
+        return Ok(Some(number as i128));
     }
     if overflow < 0 {
-        return None;
+        return Ok(None);
     }
     match unsigned(python, object) {
-        Ok(it) => Some(it as i128),
+        Ok(it) => Ok(Some(it as i128)),
         Err(raised) => {
             PyErr_Clear(python, raised);
-            None
+            Ok(None)
         }
     }
 }
 
 fn integer(python: Python<'_>, object: &Object, at: &str) -> Result<Option<i128>, Raised> {
     if has(object, LONG) {
-        return Ok(narrow(python, object));
+        return narrow(python, object);
     }
     let own = whole(python, object, at)?;
-    let number = narrow(python, own.as_object());
+    let number = match narrow(python, own.as_object()) {
+        Ok(it) => it,
+        Err(raised) => {
+            Py_DecRef(python, own);
+            return Err(raised);
+        }
+    };
     Py_DecRef(python, own);
     Ok(number)
 }
@@ -230,7 +241,13 @@ fn halves(python: Python<'_>, object: &Object, at: &str) -> Result<(u64, Option<
         Ok(it) => it,
     };
     let rest = step(python, again, Step::Rshift, 64)?;
-    let high = narrow(python, rest.as_object());
+    let high = match narrow(python, rest.as_object()) {
+        Ok(it) => it,
+        Err(raised) => {
+            Py_DecRef(python, rest);
+            return Err(raised);
+        }
+    };
     Py_DecRef(python, rest);
     Ok((low, high))
 }

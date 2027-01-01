@@ -13,7 +13,8 @@ async function rejects(promise, type, why) {
 
 // `tasks` is the package's API, `raw` the native functions under it, `table` what its `index.json` says, and `collect()` collects garbage.
 // What a lost race leaves is for host.c to see, as an engine's own memory hides it.
-export async function promises({ tasks, raw, table, collect }) {
+export async function promises({ bindNative, tasks, raw, table, collect }) {
+	await failedStart(bindNative, raw, table);
 	await answers(tasks);
 	await refusals(tasks);
 	await aborted(tasks);
@@ -22,6 +23,35 @@ export async function promises({ tasks, raw, table, collect }) {
 	ok(won > 0 && lost > 0, `one side won each race: ${won} calls, ${lost} aborts`);
 	await collected(tasks, collect);
 	garbage(raw, table, () => raw["lent::Mark::new"](1));
+}
+
+// The host injects failures into the addon. Exercise both sides of the move in its JS wrapper too.
+async function failedStart(bindNative, raw, table) {
+	for (const queued of [false, true]) {
+		const failure = new Error("start failed");
+		const tasks = bindNative({
+			...raw,
+			"lent::taken"(item) {
+				ok(!queued, "wrapper forwarded a moved handle");
+				return raw["lent::taken"](item);
+			},
+			"lent::taken_async"(item) {
+				if (queued) {
+					raw["lent::taken"](item);
+					failure.code = "SNEK_QUEUE_FAILED";
+				}
+				throw failure;
+			},
+		}, table);
+		const { signal } = new AbortController();
+		let removed = false;
+		const remove = signal.removeEventListener.bind(signal);
+		signal.removeEventListener = (...args) => { removed = true; remove(...args); };
+		const item = tasks.types.Vec_lent_cases_Mark.make([tasks.lent.Mark.new(7)]);
+		ok((await settled(tasks.lent.taken_async(item, signal))).error === failure && removed, "failed start left a listener");
+		if (queued) refuses(() => tasks.lent.taken(item), TypeError, "moved handle");
+		else ok(tasks.lent.taken(item) === 7, "failed external took its argument");
+	}
 }
 
 function api(tasks) {

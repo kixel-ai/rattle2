@@ -120,6 +120,23 @@ private suspend fun keepAlive(large: Vec_lent_Mark) = coroutineScope {
 
 // What a lost race drops is native memory, which no collection would report: 6000 lists of 128 KiB are 750 MiB.
 fun main() = runBlocking {
+    // Refused outright, enqueued before throwing, or already running before throwing.
+    for (whenThrown in 0..2) {
+        var queued: Runnable? = null
+        var ran = 0
+        var cancelled = 0
+        val failure = IllegalStateException("rejected")
+        val result = runCatching {
+            dispatchTask({
+                if (whenThrown > 0) queued = it
+                if (whenThrown == 2) it.run()
+                throw failure
+            }, { ran++ }, { cancelled++ })
+        }
+        check(result.exceptionOrNull() === failure)
+        queued?.run()
+        check(ran + cancelled == 1 && (ran == 1) == (whenThrown == 2))
+    }
     answers()
     refusals()
     alreadyCancelled()

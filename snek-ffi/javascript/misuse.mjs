@@ -44,6 +44,7 @@ function numbers(slab, moq_wire) {
 	ok(Object.is(typeof Cache.used(Cache.new(64, 4, 1n)), "bigint"), "a u64");
 	const { Vec_u8 } = moq_wire.types;
 	const { Token } = moq_wire.moq_ietf;
+	refuses(() => Vec_u8.make({ length: -1 }), RangeError, "array too long");
 	for (const kind of [0n, 1n, 2n ** 53n - 1n, 2n ** 53n, 2n ** 53n + 1n, 2n ** 63n - 1n, 2n ** 63n, 2n ** 63n + 1n, 2n ** 64n - 1n]) {
 		const token = Token.make({ kind, value: Vec_u8.make([7]) });
 		const { fields } = Token.split(token);
@@ -106,6 +107,12 @@ function bytes(slab) {
 	const { StreamSlab } = slab.slab;
 	const store = StreamSlab.new(16, 4);
 	const whole = new Uint8Array([0, 1, 2, 3, 4, 5]);
+	if (typeof Buffer === "function") {
+		const original = Buffer.from([1, 2, 3]);
+		const copy = slab.borrowBytes(original).readBytes();
+		copy[0] = 9;
+		ok(original[0] === 1, "readBytes copied a Buffer");
+	}
 	const read = (piece) => hex(slab.copyBytes(some(slab, StreamSlab.get(store, piece))));
 	const piece = some(slab, StreamSlab.append(store, slab.borrowBytes(whole.subarray(2, 5))));
 	ok(read(piece) === "020304", "a part of a buffer");
@@ -125,11 +132,20 @@ function bytes(slab) {
 		const gone = new Uint8Array([1, 2]);
 		const view = slab.borrowBytes(gone);
 		gone.buffer.transfer();
-		try {
-			ok(read(some(slab, StreamSlab.append(store, view))) === "", "bytes that are gone");
-		} catch (error) {
-			ok(error instanceof TypeError, error);
-		}
+		refuses(() => StreamSlab.append(store, view), TypeError, "detached");
+	}
+	if (typeof ArrayBuffer.prototype.resize === "function") {
+		const buffer = new ArrayBuffer(2, { maxByteLength: 4 });
+		const tracking = new Uint8Array(buffer);
+		Object.defineProperties(tracking, { length: { value: 8 }, byteOffset: { value: 4 } });
+		const view = slab.borrowBytes(tracking);
+		buffer.resize(4);
+		ok(view.at === 0 && view.length === 2 && view.fill((bytes) => bytes.length) === 2, "borrowed range changed");
+		ok(view.readBytes().length === 2, "resizing grew a borrowed region");
+		buffer.resize(0);
+		refuses(() => view.readBytes(), TypeError, "resized ArrayBuffer");
+		refuses(() => view.fill(() => {}), TypeError, "resized ArrayBuffer");
+		refuses(() => view.write(new Uint8Array()), TypeError, "resized ArrayBuffer");
 	}
 	store[Symbol.dispose]();
 	fills(slab);

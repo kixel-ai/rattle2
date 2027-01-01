@@ -29,7 +29,7 @@ export async function suite({ bindNative, packages, kept, tasks, raw, read, coll
 		lines.push("kept: each borrow stands until it is ended, and no longer");
 	}
 	if (!only || only === "tasks") {
-		await promises({ tasks: await tasks.load(), raw: raw.tasks, table: tasks.table, collect });
+		await promises({ bindNative, tasks: await tasks.load(), raw: raw.tasks, table: tasks.table, collect });
 		lines.push("tasks: each promise gets its answer or its abort");
 	}
 	if (!only || only === "consumer") lines.push(`consumer: ${await consumer.run()}`);

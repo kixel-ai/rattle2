@@ -466,10 +466,10 @@ native = [
 ["rattle/tasks_node"]
 c = true
 unreached = [
-  "f304.swap_bytes",
-  "f779.empty_mut",
-  "f780.to_mut_array",
-  "f934.to_mut_array",
+  "f310.swap_bytes",
+  "f785.empty_mut",
+  "f786.to_mut_array",
+  "f940.to_mut_array",
   "s61.LEDGER",
 ]
 
@@ -927,9 +927,9 @@ unreached = ["f1682.to_mut_array", "f1032.swap_bytes", "s13.LEDGER"]
 ["rattle/kept_node"]
 c = true
 unreached = [
-  "f1148.to_mut_array",
-  "f1491.to_mut_array",
-  "f633.swap_bytes",
+  "f1156.to_mut_array",
+  "f1499.to_mut_array",
+  "f641.swap_bytes",
   "s83.LEDGER",
 ]
 

@@ -2,6 +2,7 @@ from pathlib import Path
 import platform
 import shutil
 import sys
+import sysconfig
 from setuptools import Distribution, find_packages, setup
 
 # It has a library of one platform, which setuptools only expects of a package that it compiles.
@@ -11,10 +12,17 @@ class Native(Distribution):
 
 root = Path(__file__).parent
 name = '@NAME@'
-machine = platform.machine().lower()
-if sys.platform == 'darwin': target = 'mac-arm64' if machine in ('arm64', 'aarch64') else 'mac-x64'
-elif sys.platform == 'win32': target = 'windows-arm64' if machine in ('arm64', 'aarch64') else 'windows-x64'
-else: target = 'linux-arm64' if machine in ('arm64', 'aarch64') else 'linux-x64'
+# The library has to match this interpreter, and a host also runs those of other architectures.
+if sys.maxsize <= 2**32: raise RuntimeError('unsupported architecture: 32-bit Python')
+# On ARM64 Windows, the host's machine is ARM64 for an x64 interpreter too.
+machine = (sysconfig.get_platform().rpartition('-')[2] if sys.platform == 'win32' else platform.machine()).lower()
+if machine in ('arm64', 'aarch64'): arch = 'arm64'
+elif machine in ('x86_64', 'amd64'): arch = 'x64'
+else: raise RuntimeError(f'unsupported architecture: {machine}')
+if sys.platform == 'darwin': target = f'mac-{arch}'
+elif sys.platform == 'win32': target = f'windows-{arch}'
+elif sys.platform == 'linux': target = f'linux-{arch}'
+else: raise RuntimeError(f'unsupported operating system: {sys.platform}')
 gil_enabled = getattr(sys, '_is_gil_enabled', lambda: True)()
 if gil_enabled is False and sys.version_info < (3, 15):
     version = f'{sys.version_info[0]}.{sys.version_info[1]}'

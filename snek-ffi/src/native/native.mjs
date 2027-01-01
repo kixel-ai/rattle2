@@ -1,6 +1,6 @@
 // The API over native functions, which take and give raw values: `native.rs` says what those are. Only a token of this module leads to
 // one, so nothing from outside reaches the native code but numbers, and bytes of JavaScript's own.
-import { arrayOf, bind, check, decode, numbersOf, regions } from "./shared.mjs";
+import { arrayOf, bind, bufferOf, check, decode, isKind, lengthOf, numbersOf, offsetOf, regions } from "./shared.mjs";
 
 export function bindNative(native, { contract, functions, types, bindings }) {
 	const expected = new Set(["::contract", "::free", ...functions.map((fn) => fn.native)]);
@@ -83,25 +83,37 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 	class View {
 		#own;
 		constructor(own) {
-			this.#own = own;
-			this.at = own.byteOffset;
-			this.length = own.length;
+			// An out-of-bounds typed array reports zero for both offset and length.
+			Uint8Array.prototype.values.call(own);
+			this.at = offsetOf(own);
+			this.length = lengthOf(own);
+			// Pin the original extent even if the caller's view tracks growth.
+			this.#own = new Uint8Array(bufferOf(own), this.at, this.length);
 			Object.freeze(this);
+		}
+		#live() {
+			if (lengthOf(this.#own) !== this.length) throw new TypeError("detached or resized ArrayBuffer");
+			if (this.length === 0) Uint8Array.prototype.values.call(this.#own);
+			return this.#own;
 		}
 		write(source, offset = 0) {
 			if (!(source instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
+			this.#live();
 			if (!Number.isSafeInteger(offset) || offset < 0 || offset > this.length) throw new RangeError("invalid byte offset");
 			if (source.byteLength > this.length - offset) throw new RangeError("too many bytes");
 			this.#own.set(source, offset);
 		}
-		readBytes() { return new Uint8Array(this.#own); }
+		readBytes() { return new Uint8Array(this.#live()); }
 		fill(run) {
 			if (typeof run !== "function") throw new TypeError("expected fill callback");
-			const result = run(this.#own);
+			const result = run(this.#live());
 			if (typeof result?.then === "function") throw new TypeError("a region fill can't wait");
 			return result;
 		}
-		static get(it) { return typeof it === "object" && it !== null && #own in it ? it.#own : undefined; }
+		static get(it) {
+			if (typeof it !== "object" || it === null || !(#own in it)) return undefined;
+			return it.#live();
+		}
 	}
 	// No handle leads to its class, which could make one of anything.
 	for (const { prototype } of [Handle, View]) {
@@ -196,9 +208,12 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 	const { range, api } = regions(memory);
 
 	// The caller's own bytes as a region, without a copy.
+	const arrayBufferSize = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
 	function borrowBytes(bytes) {
-		if (!(bytes instanceof Uint8Array)) throw new TypeError("expected Uint8Array");
-		if (!(bytes.buffer instanceof ArrayBuffer)) throw new TypeError("expected an ArrayBuffer-backed Uint8Array");
+		if (!isKind(Uint8Array, bytes)) throw new TypeError("expected Uint8Array");
+		// The intrinsic also rejects a SharedArrayBuffer with a forged prototype.
+		try { arrayBufferSize.call(bufferOf(bytes)); }
+		catch { throw new TypeError("expected an ArrayBuffer-backed Uint8Array"); }
 		return new View(bytes);
 	}
 
@@ -234,22 +249,31 @@ export function bindNative(native, { contract, functions, types, bindings }) {
 			const input = inputs();
 			const given = fn.parameters.map(({ of, access }, i) => input.take(of, args[i], access));
 			let isAborted = false;
+			let task;
 			function abort() {
 				isAborted = true;
 				reject(signal.reason);
-				native["::cancel"](task);
+				if (task) native["::cancel"](task);
 			}
-			// It gives `null` if it was cancelled, an array of one otherwise, and an error if there was no memory for that.
-			const task = native[fn.native](...given, (answer, ...error) => {
+			signal?.addEventListener("abort", abort, { once: true });
+			function completed(answer, ...error) {
 				signal?.removeEventListener("abort", abort);
-				if (error.length) reject(error[0]);
+				if (error.length) return reject(error[0]);
 				if (!answer) return;
 				const it = wrap(fn.result, answer[0], null);
 				if (!isAborted) resolve(it);
 				else if (Handle.get(it)) it[Symbol.dispose]();
-			});
+			}
+			try {
+				task = native[fn.native](...given, completed);
+			} catch (error) {
+				signal?.removeEventListener("abort", abort);
+				// Only a failed queue has already dropped the moved arguments.
+				if (error?.code === "SNEK_QUEUE_FAILED") input.commit();
+				throw error;
+			}
 			input.commit();
-			signal?.addEventListener("abort", abort, { once: true });
+			if (isAborted) native["::cancel"](task);
 		});
 	}
 

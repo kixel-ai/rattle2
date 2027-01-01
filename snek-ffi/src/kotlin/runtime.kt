@@ -30,10 +30,26 @@ private fun loadNative(name: String) {
     val file = System.mapLibraryName(name)
     val packed = Lifetime::class.java.getResourceAsStream("/lib/$system-$processor/$file")
     if (packed == null) return System.loadLibrary(name)
-    val own = java.io.File.createTempFile(name, file)
-    own.deleteOnExit()
-    packed.use { from -> own.outputStream().use { from.copyTo(it) } }
-    System.load(own.path)
+    packed.use { from ->
+        val windows = system == "windows"
+        val prefix = "snek-$name-"
+        if (windows) {
+            // Windows holds a loaded DLL open even during deleteOnExit. Only
+            // mark it for a later JVM once System.load has finished with it.
+            val temporary = java.io.File(System.getProperty("java.io.tmpdir"))
+            temporary.listFiles { it ->
+                it.name.startsWith(prefix) && it.name.endsWith("-$file.loaded")
+            }?.forEach { marker ->
+                val dll = java.io.File(temporary, marker.name.removeSuffix(".loaded"))
+                if (!dll.exists() || dll.delete()) marker.delete()
+            }
+        }
+        val own = java.io.File.createTempFile(prefix, "-$file")
+        own.deleteOnExit()
+        own.outputStream().use { from.copyTo(it) }
+        System.load(own.path)
+        if (windows) java.io.File(own.path + ".loaded").createNewFile()
+    }
 }
 
 private fun statusMessage(status: Int) = when (status) {
@@ -78,16 +94,6 @@ internal class Lifetime(private val pointer: Long, private val free: (Long, Long
     }
 }
 
-private class Nursery {
-    val owners = arrayOfNulls<Handle>(64)
-    var next = 0
-    fun keep(owner: Handle) {
-        owners[next] = owner
-        next = (next + 1) % owners.size
-    }
-}
-
-private val nursery = ThreadLocal.withInitial { Nursery() }
 private val cleanupQueue = ReferenceQueue<Handle>()
 
 // The queue holds no reference until the owner dies. Keep the phantom itself alive
@@ -118,7 +124,6 @@ sealed class Handle protected constructor() : AutoCloseable {
         private val cleanup = Cleanup(this, life)
         init {
             live.add(cleanup)
-            nursery.get().keep(this)
         }
         final override fun close() {
             beforeClose()

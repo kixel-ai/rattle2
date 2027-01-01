@@ -95,17 +95,21 @@ impl World {
     /// The same plan with this step's input at the path that ends so, taken from the bytes that an honest run of it wrote and not from
     /// the step. Every step then does and says the same, and only where that file came from differs.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    fn cut(&self, plan: &Plan, asks: &Asks, action: Action, kind: Kind, end: &str) -> Plan {
+    fn cut(
+        &self,
+        plan: &Plan,
+        asks: &Asks,
+        action: Action,
+        is_it: impl Fn(&Step) -> bool,
+        end: &str,
+    ) -> Plan {
         let session = Session::new(plan, self.host.toolchain.clone(), Policy::Reuse, 4);
         let folders = BTreeMap::new();
         let done = self
             .host
             .drive(session, action, asks, &folders, |_| Ok(None));
         let (session, ..) = done.expect("an answer");
-        let (id, step) = plan
-            .steps()
-            .find(|it| it.1.kind == kind)
-            .expect("such a step");
+        let (id, step) = plan.steps().find(|it| is_it(it.1)).expect("such a step");
         let mut step = step.clone();
         let (path, from) = step
             .inputs
@@ -411,7 +415,13 @@ fn what_ran_has_to_come_from_a_verdict() {
     let (said, has_passed) = world.says(&plan, &asks, Action::Prove);
     assert!(has_passed);
     assert_eq!(said, Verdict::Answered);
-    let cut = world.cut(&plan, &asks, Action::Prove, Kind::Print, "top.mir");
+    let cut = world.cut(
+        &plan,
+        &asks,
+        Action::Prove,
+        |it| it.kind == Kind::Print,
+        "top.mir",
+    );
     let (said, has_passed) = world.says(&cut, &asks, Action::Prove);
     assert!(has_passed);
     assert_eq!(said, Verdict::Wrong);
@@ -426,10 +436,34 @@ fn what_ran_has_to_come_from_a_verdict() {
     };
     let test = plan.steps().find(|it| it.1.kind == Kind::Test);
     let program = test.expect("a test").1.command[1].clone();
-    let cut = world.cut(&plan, &asks, Action::Tests, Kind::Test, &program);
-    let (said, has_passed) = world.says(&cut, &asks, Action::Tests);
-    assert!(has_passed);
-    assert_eq!(said, Verdict::Wrong);
+    let list = test.expect("a test").1.command[2].clone();
+    // The test runs something else, or another list, or its program was proved on another library.
+    let is_harness = |kind: Kind, end: &'static str| {
+        move |it: &Step| it.kind == kind && it.outputs.iter().any(|it| it.ends_with(end))
+    };
+    let is_test = |it: &Step| it.kind == Kind::Test;
+    let verdict = |it: &Step| {
+        it.kind == Kind::Verdict && it.inputs.contains_key("proofs/lo_w_harness.theorem")
+    };
+    type Is<'a> = &'a dyn Fn(&Step) -> bool;
+    let cuts: [(Is<'_>, &str); 7] = [
+        (&is_test, &program),
+        (&is_test, &list),
+        (&is_harness(Kind::Interface, "_harness.rti"), "-tests.rti"),
+        (&is_harness(Kind::Bodies, "_harness.rtb"), "-tests.rti"),
+        (
+            &is_harness(Kind::Theorem, "_harness.theorem"),
+            "-tests.contracts",
+        ),
+        (&verdict, "-tests.rtb"),
+        (&verdict, "-tests.typing"),
+    ];
+    for (is_it, end) in cuts {
+        let cut = world.cut(&plan, &asks, Action::Tests, is_it, end);
+        let (said, has_passed) = world.says(&cut, &asks, Action::Tests);
+        assert!(has_passed, "{end}");
+        assert_eq!(said, Verdict::Wrong, "{end}");
+    }
 }
 
 #[test]
@@ -448,6 +482,10 @@ fn a_pass_with_another_bundle_of_the_same_library_counts_for_nothing() {
         before
     );
     world.host.toolchain = pinned;
+    for name in ["MIR2LLVM_HOSTED_ALLOCATOR", "MIR2LLVM_HOSTED_CGUS"] {
+        let with = crate::checked::Tree::with(&world.host, |it| (it == name).then(|| "2".into()));
+        assert_ne!(with.expect("other hosted code"), before, "{name}");
+    }
     world.host.toolchain.compiler = Digest::of(b"a different compiler");
     assert_ne!(
         crate::checked::Tree::of(&world.host).expect("another compiler"),

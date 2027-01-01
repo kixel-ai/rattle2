@@ -715,6 +715,8 @@ impl Runner<'_> {
             }
             let mut told = Told::default();
             let mut starts = HashMap::new();
+            // The steps that ran here and whose files are for other runs, by their keys.
+            let mut kept = HashMap::new();
             (|| {
                 loop {
                     let (tag, mut it) = receive(&mut from)?;
@@ -771,7 +773,10 @@ impl Runner<'_> {
                             let id = it.number()?;
                             let (is_kept, key) = (it.flag()?, it.digest()?);
                             let files = it.list(|it| Ok((it.digest()?, it.text()?)))?;
-                            let kept = it.text()?;
+                            let trial = it.text()?;
+                            if is_kept {
+                                kept.insert(id, key);
+                            }
                             let step = steps.get(id).context("no such step")?.1;
                             heavy_guards
                                 .lock()
@@ -782,7 +787,7 @@ impl Runner<'_> {
                                 let done = self.take(
                                     step,
                                     files,
-                                    &kept,
+                                    &trial,
                                     is_kept.then_some(key),
                                     toolchain,
                                 );
@@ -812,6 +817,12 @@ impl Runner<'_> {
                                 _ => ("BROKEN", Ended::Broken(text), String::new()),
                             };
                             let step = steps.get(id).context("no such step")?.1;
+                            if let Some(ran) = kept.remove(&id)
+                                && matches!(ended, Ended::Passed(_))
+                            {
+                                ensure!(ran == key, "the runner has two keys for {}", step.name());
+                                self.store.keep_ran(key)?;
+                            }
                             let took = starts
                                 .remove(&id)
                                 .map_or(0.0, |it| it.elapsed().as_secs_f64());

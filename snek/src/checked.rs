@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use snek::Digest;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -101,6 +102,11 @@ pub struct Tree {
 
 impl Tree {
     pub fn of(host: &Host) -> Result<Self> {
+        Self::with(host, |name| std::env::var_os(name))
+    }
+
+    /// The same with these environment variables.
+    pub(crate) fn with(host: &Host, env: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
         let (repo, manifest, tools) = (&host.repo, &host.manifest, &host.tools);
         // Steps read what is there, whether Git ignores it or not, and `sources.sha256` has what Git lists.
         let listed = repo.listed_in(manifest.crates())?;
@@ -125,7 +131,7 @@ impl Tree {
 
         let toolchain = &host.toolchain;
         let mut parts: Vec<Vec<u8>> = vec![
-            b"snek checked 2".to_vec(),
+            b"snek checked 3".to_vec(),
             host.runner
                 .as_ref()
                 .map(|it| it.digest.as_bytes().to_vec())
@@ -142,6 +148,7 @@ impl Tree {
             // What this run goes by, also if its files changed since it read them. It has the hashes of other repositories' files.
             format!("{manifest:?}").into_bytes(),
         ];
+        parts.extend(hosted_codegen(env)?);
         let known = [
             &tools.harness,
             &tools.printing,
@@ -201,8 +208,15 @@ impl Tree {
     }
 
     /// Notes that a run passed, and what it said.
-    pub fn passed(&self, folder: &Path, said: String, dependencies: Dependencies) -> Result<()> {
-        if dependencies.steps.is_empty() {
+    /// Nor does it if some of it came from a seed, as a later run takes a pass for what this host's own cache shows.
+    pub fn passed(
+        &self,
+        folder: &Path,
+        store: &Store,
+        said: String,
+        dependencies: Dependencies,
+    ) -> Result<()> {
+        if dependencies.steps.is_empty() || store.used_seed() {
             return Ok(());
         }
         let marker = Marker {
@@ -213,6 +227,29 @@ impl Tree {
         };
         write(&self.path(folder), &serde_json::to_vec(&marker)?)
     }
+}
+
+/// The choices that go into each hosted build, also when one names an object by its path and that changes.
+fn hosted_codegen(env: impl Fn(&str) -> Option<OsString>) -> Result<Vec<Vec<u8>>> {
+    let allocator = env("MIR2LLVM_HOSTED_ALLOCATOR");
+    let object = allocator.as_ref().and_then(|it| it.to_str());
+    let object = object.and_then(|it| it.split_once(':')).map(|it| it.1);
+    let object = object.map(|path| -> Result<_> {
+        let file = File::open(path).with_context(|| format!("can't read the allocator {path}"))?;
+        hash(&file)
+    });
+    let object = object.transpose()?;
+    let said = |it: Option<OsString>| it.map(OsString::into_encoded_bytes);
+    // One that is set to nothing isn't one that is unset.
+    let parts = [
+        said(allocator),
+        object.map(|it| it.as_bytes().to_vec()),
+        said(env("MIR2LLVM_HOSTED_CGUS")),
+    ];
+    let parts = parts
+        .into_iter()
+        .flat_map(|it| [vec![it.is_some().into()], it.unwrap_or_default()]);
+    Ok(parts.collect())
 }
 
 fn has_ignored_target(path: &str) -> bool {

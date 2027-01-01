@@ -235,13 +235,28 @@ fn files(them: &[Source_]) -> Vec<Source_> {
     them.iter().map(|it| Source_ { path: it.path.clone(), digest: it.digest, is_of_program: it.is_of_program }).collect()
 }
 
+/// Starts the program whose words come next without the variables that tell Git of a repository. A hook that runs `snek` has those of
+/// the user's own, and they win over `-C`.
+fn without_git() -> Vec<Vec<u8>> {
+    let mut words = Vec::new();
+    words.push(b"env".to_vec());
+    for (name, _) in std::env::vars_os() {
+        let name = name.as_os_str().as_encoded_bytes();
+        if name.starts_with(b"GIT_") {
+            words.push(b"-u".to_vec());
+            words.push(name.to_vec());
+        }
+    }
+    words
+}
+
 /// The foreign code of a program as it is now, with all files that Git knows or would add below the paths that it names.
 fn foreign(ask: &Ask, disk: &Disk) -> Result<Option<Foreign>, String> {
     let Part::Linked { image, sources, axioms, stack } = &ask.part else { return Ok(None) };
     let Some(place) = ask.chain.last().and_then(|at| disk.places.get(*at)) else {
         return Err(String::from("a claim is about no crate"));
     };
-    let mut words: Vec<Vec<u8>> = Vec::new();
+    let mut words = without_git();
     for it in ["git", "-C", &disk.root, "--literal-pathspecs", "ls-files", "-coz", "--exclude-standard", "--"] {
         words.push(it.as_bytes().to_vec());
     }

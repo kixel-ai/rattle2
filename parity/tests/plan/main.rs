@@ -59,14 +59,15 @@ fn plans() -> Vec<Planned> {
         vec![calling, library("b")],
     ];
     let mut plans = Vec::new();
-    for crates in chains.map(|it| stacked(&it)) {
+    let chains = chains.map(|it| stacked(&it));
+    for crates in &chains {
         let all = modes
             .iter()
             .flat_map(|mode| diagnosed(mode).map(move |it| (mode, it)));
         for (mode, (notes, no_fallback)) in all {
             let mut plan = Plan::new().o3_options(notes, no_fallback);
             let made = plan.add(
-                &crates,
+                crates,
                 mode,
                 &simulate::logic(),
                 &tools(),
@@ -81,6 +82,17 @@ fn plans() -> Vec<Planned> {
                     older,
                 });
             }
+        }
+    }
+    for crates in chains {
+        let mut plan = Plan::new().for_hosted(true);
+        let made = plan.add(&crates, &Mode::Tests, &simulate::logic(), &tools(), None);
+        if made.is_ok() {
+            plans.push(Planned {
+                plan,
+                crates,
+                older: 0,
+            });
         }
     }
     let mut add = |versions: &[&[Crate]]| {
@@ -354,5 +366,59 @@ fn diagnostics_are_taken_only_as_a_plan_has_them() {
     ];
     for words in refused {
         assert_eq!(asks((false, false), Some(words)), [0, 1], "{words:?}");
+    }
+}
+
+/// Each step still has the inputs and outputs that lead from the proof to the report, and passes. Only what it runs is a lie.
+#[test]
+fn no_step_of_a_tested_claim_can_run_something_else() {
+    let crates = stacked(&[library("a"), library("b")]);
+    for is_hosted in [false, true] {
+        let mut whole = Plan::new().for_hosted(is_hosted);
+        whole
+            .add(&crates, &Mode::Tests, &simulate::logic(), &tools(), None)
+            .expect("a plan");
+        let is_taken = |plan: &Plan| {
+            let mut world = World::default();
+            world.run(plan, Policy::Afresh, 3, &mut Random(1));
+            let mut transcript = Transcript::new(plan, &toolchain());
+            for (id, _, files) in &world.told {
+                let files = files.clone().expect("all pass");
+                transcript.tells(*id, &Told::Passed(files));
+            }
+            let aim = plan.aims().last().expect("a claim");
+            transcript.bytes.push(6);
+            tells(&mut transcript, &subject(&crates, aim));
+            transcript.aim(aim);
+            let out = snek_plan::replay(&transcript.bytes);
+            let left: &[u8] = &out;
+            let mut answers = Answers { left, plan };
+            for _ in &world.told {
+                assert_eq!(answers.byte(), 1);
+            }
+            answers.is_good()
+        };
+        assert!(is_taken(&whole));
+        let mut count = 0;
+        for (id, step) in whole.steps() {
+            // Which programs join and print is up to the plan.
+            if ["proofs/join", "proofs/mirtext"].contains(&step.outputs[0].as_str()) {
+                continue;
+            }
+            count += 1;
+            let other = ("proofs/.other".to_owned(), plan::From::File(file("other")));
+            let mut copied = step.clone();
+            copied.command = ["copy-helper", &other.0].map(str::to_owned).into();
+            copied.inputs.extend([other.clone()]);
+            let mut more = step.clone();
+            more.inputs.extend([other]);
+            let mut another = step.clone();
+            another.command.push("another".to_owned());
+            for it in [copied, more, another] {
+                let name = it.name();
+                assert!(!is_taken(&whole.replaced(id, it)), "{name}");
+            }
+        }
+        assert_eq!(count, if is_hosted { 21 } else { 16 });
     }
 }

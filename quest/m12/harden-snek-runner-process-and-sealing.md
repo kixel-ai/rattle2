@@ -39,13 +39,8 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Related
 
-- [`/quest/m12/harden-seed-cache-and-plan-test-claims.md`](/quest/m12/harden-seed-cache-and-plan-test-claims.md) - sibling `SNEK_SEED_CACHE` and `covers::tests` hardening
 - [`/quest/m12/allows-and-guarantee-permanent-crates.md`](/quest/m12/allows-and-guarantee-permanent-crates.md) - permanent crate `Allows.antt` / `Guarantee.antt` locks
 
-
-## Required
-
-- [`/quest/m12/harden-seed-cache-and-plan-test-claims.md`](/quest/m12/harden-seed-cache-and-plan-test-claims.md) - land the overlapping `snek_runner` proof and `mir/` refresh serially with this quest.
 
 ## Hosts
 

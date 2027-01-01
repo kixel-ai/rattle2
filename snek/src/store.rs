@@ -108,6 +108,8 @@ pub struct Store {
     /// Optional read-only seed cache (e.g. `SNEK_SEED_CACHE`) consulted only on local misses.
     /// Never written to, locked, stamped, or pruned; every read is verified against its SHA-256.
     seed: Option<PathBuf>,
+    /// Whether anything that this run found came from there.
+    used_seed: AtomicBool,
     // After Drop saves seen, fields drop in declaration order. Close the handle before
     // unlinking the lease, then close pins before removing the folder (Windows).
     _lock: (File, tempfile::TempPath),
@@ -226,18 +228,22 @@ impl Store {
     /// Opens the cache in this folder for a run that starts now, and deletes what runs that were killed left.
     /// Reads `SNEK_SEED_CACHE` as an optional read-only fallback store.
     pub fn open(root: &Path, now: SystemTime) -> Result<Self> {
-        Self::open_with_seed(root, seed_from_env(root), now)
+        let named = std::env::var_os("SNEK_SEED_CACHE").filter(|it| !it.is_empty());
+        Self::open_with_seed(root, named.map(PathBuf::from), now)
     }
 
     /// Opens the cache in `root` with an explicit optional read-only `seed` cache consulted on local misses.
+    ///
+    /// What came from a seed is this run's alone. Its receipts go to a folder that ends with the run, and never to `steps`, so that
+    /// no later run takes them for what this host proved.
     pub fn open_with_seed(root: &Path, seed: Option<PathBuf>, now: SystemTime) -> Result<Self> {
-        let seed = seed.filter(|it| it != root && it.is_dir());
         let runs = root.join("runs");
         for folder in ["objects", UNPACKED, UNPACKING, "steps", "roots", "runs"] {
             let folder = root.join(folder);
             fs::create_dir_all(&folder)
                 .with_context(|| format!("can't create {}", folder.display()))?;
         }
+        let seed = seed.map(|it| seed_of(root, &it)).transpose()?.flatten();
         // Only one run opens at a time, or another could sweep this one's lock before it is held.
         let opening = gate(root)?;
         opening.lock()?;
@@ -251,10 +257,14 @@ impl Store {
             .rand_bytes(0)
             .tempdir_in(&runs)?;
         let pins = File::create_new(scratch.path().join(PINS))?;
+        if seed.is_some() {
+            fs::create_dir(scratch.path().join(OVERLAY))?;
+        }
         opening.unlock()?;
         Ok(Store {
             root: root.to_owned(),
             seed,
+            used_seed: AtomicBool::new(false),
             _lock: lock.into_parts(),
             pins: Mutex::new(pins),
             scratch,
@@ -296,6 +306,18 @@ impl Store {
         self.seed
             .as_ref()
             .map(|seed| seed.join("steps").join(key.to_string()))
+    }
+
+    /// Where a run with a seed has the receipts that it found or made.
+    fn overlay(&self) -> Option<PathBuf> {
+        self.seed
+            .as_ref()
+            .map(|_| self.scratch.path().join(OVERLAY))
+    }
+
+    /// Whether this run took anything from a seed, so that what it says isn't all known to this host's own cache.
+    pub fn used_seed(&self) -> bool {
+        self.used_seed.load(Ordering::Relaxed)
     }
 
     /// Adds a file to this run's folder.
@@ -495,13 +517,29 @@ impl Store {
         Ok(())
     }
 
-    /// Publishes an already-verified seed receipt into `self.root` after all its objects are local.
-    fn import_seed_entry(&self, key: Digest, bytes: &[u8]) -> Result<()> {
-        self.has_grown.store(true, Ordering::Relaxed);
-        let mut tmp = self.temporary()?;
-        tmp.write_all(bytes)?;
-        self.stamp(tmp.as_file());
-        publish(tmp, &self.entry(key))?;
+    /// Puts a receipt, all of whose objects are local and whole, where the native runner of a run with a seed reads it.
+    fn lay_over(&self, key: Digest, bytes: &[u8]) -> Result<()> {
+        if let Some(overlay) = self.overlay() {
+            let mut file = self.temporary()?;
+            file.write_all(bytes)?;
+            publish(file, &overlay.join(key.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Keeps the receipt that the native runner wrote of a step that it just ran, whose files `pack` kept. Without a seed it wrote that
+    /// in its place.
+    pub fn keep_ran(&self, key: Digest) -> Result<()> {
+        let Some(overlay) = self.overlay() else {
+            return Ok(());
+        };
+        let bytes = fs::read(overlay.join(key.to_string()))
+            .with_context(|| format!("the runner left no receipt of {key}"))?;
+        Entry::parse(key, &bytes)?;
+        let mut file = self.temporary()?;
+        file.write_all(&bytes)?;
+        self.stamp(file.as_file());
+        publish(file, &self.entry(key))?;
         Ok(())
     }
 
@@ -537,22 +575,17 @@ impl Store {
     /// What a step with this key made, if all of it is still as it was.
     pub fn look(&self, key: Digest, trust: Trust) -> Found {
         let checked = self.find(key).and_then(|found| {
-            let Some((entry, seed_bytes)) = found else {
+            let Some((entry, bytes, from_seed)) = found else {
                 return Ok(None);
             };
-            if let Some(bytes) = seed_bytes {
-                for digest in entry.objects() {
-                    self.import_seed_object(digest)?;
-                }
-                self.import_seed_entry(key, &bytes)?;
-            } else {
-                for digest in entry.objects() {
-                    match trust {
-                        Trust::Bytes => self.check(digest)?,
-                        Trust::Stamps => self.check_stamp(digest)?,
-                    }
+            for digest in entry.objects() {
+                match trust {
+                    _ if from_seed => self.import_seed_object(digest)?,
+                    Trust::Bytes => self.check(digest)?,
+                    Trust::Stamps => self.check_stamp(digest)?,
                 }
             }
+            self.lay_over(key, &bytes)?;
             Ok(Some(entry.outputs))
         });
         match checked {
@@ -563,8 +596,8 @@ impl Store {
     }
 
     /// Reads an entry, and pins it with all that it names before a collection can come between.
-    /// When the entry comes from `self.seed`, returns its raw sealed bytes so `look` can import it locally.
-    fn find(&self, key: Digest) -> Result<Option<(Entry, Option<Vec<u8>>)>> {
+    /// Returns its bytes too, and whether they came from `self.seed`.
+    fn find(&self, key: Digest) -> Result<Option<(Entry, Vec<u8>, bool)>> {
         let gate = gate(&self.root)?;
         gate.lock_shared()?;
         let (mut file, from_seed) = match for_stamp(&self.entry(key)) {
@@ -574,7 +607,10 @@ impl Store {
                     return Ok(None);
                 };
                 match File::open(&seed) {
-                    Ok(file) => (file, true),
+                    Ok(file) => {
+                        self.used_seed.store(true, Ordering::Relaxed);
+                        (file, true)
+                    }
                     Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
                     Err(error) => return Err(error.into()),
                 }
@@ -587,9 +623,8 @@ impl Store {
         self.pin(&gate, entry.objects().into_iter().chain([key]))?;
         if !from_seed {
             self.stamp(&file);
-            return Ok(Some((entry, None)));
         }
-        Ok(Some((entry, Some(bytes))))
+        Ok(Some((entry, bytes, from_seed)))
     }
 
     /// Notes that this run used an entry or a copy.
@@ -608,9 +643,10 @@ impl Store {
         &self.root
     }
 
-    /// The folder with the entry of each key.
+    /// The folder where the native runner reads and writes the entry of each key. With a seed it is this run's own, which has what `look`
+    /// found, and `keep_ran` takes from it what ran.
     pub fn steps(&self) -> PathBuf {
-        self.root.join("steps")
+        self.overlay().unwrap_or_else(|| self.root.join("steps"))
     }
 
     /// Pin the runner before opening either its folder or its setup lock. Setup itself runs another
@@ -685,27 +721,36 @@ impl Store {
     }
 }
 
-/// Read-only fallback seed store from `SNEK_SEED_CACHE`, ignored when unset, missing,
-/// pointing at an unverified runner's isolated store, or identical to `root`.
-fn seed_from_env(root: &Path) -> Option<PathBuf> {
-    let seed = std::env::var_os("SNEK_SEED_CACHE")
-        .filter(|it| !it.is_empty())
-        .map(PathBuf::from)?;
-    if seed == root || !seed.is_dir() {
-        return None;
-    }
-    if matches!(
-        seed.file_name(),
-        Some(name) if name == OsStr::new("unsafe-rust-runner") || name == OsStr::new("custom-runner")
-    ) {
-        return None;
-    }
-    if let (Ok(a), Ok(b)) = (fs::canonicalize(&seed), fs::canonicalize(root))
-        && a == b
-    {
-        return None;
-    }
-    Some(seed)
+/// The stores in a cache of what something other than the installed native runner decided.
+const ISOLATED: [&str; 2] = ["unsafe-rust-runner", "custom-runner"];
+
+/// The folder of a seed, whatever links name it. The cache itself adds nothing to itself, so it is none.
+///
+/// The Rust override gets none either: what it proves of the native runner is installed for later runs, which a seed must not decide.
+fn seed_of(root: &Path, named: &Path) -> Result<Option<PathBuf>> {
+    let seed = fs::canonicalize(named).with_context(|| {
+        format!(
+            "SNEK_SEED_CACHE names {}, which isn't there",
+            named.display()
+        )
+    })?;
+    ensure!(
+        seed.is_dir(),
+        "SNEK_SEED_CACHE names {}, which is no folder",
+        named.display()
+    );
+    let isolated = seed.components().find(|it| {
+        ISOLATED
+            .iter()
+            .any(|name| it.as_os_str() == OsStr::new(name))
+    });
+    ensure!(
+        isolated.is_none(),
+        "SNEK_SEED_CACHE refuses {}, as the native runner didn't decide what is there",
+        seed.display()
+    );
+    let root = fs::canonicalize(root)?;
+    Ok((seed != root && !root.ends_with(ISOLATED[0])).then_some(seed))
 }
 
 /// Windows needs write access to set the time. On Unix the copies are 0555.
@@ -792,6 +837,9 @@ const UNPACKED: &str = "unpacked";
 
 /// Per-object locks, independent of the packed bytes.
 const UNPACKING: &str = "unpacking";
+
+/// The folder in that of a run with a seed that has the receipts of that run.
+const OVERLAY: &str = "steps";
 
 /// The file in a run's folder that lists what it pins. No object has this name.
 const PINS: &str = "pins";

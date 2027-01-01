@@ -5,18 +5,21 @@ from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_ledger.specs.Steps use Has, at, written
 from Rattle.snek_ledger.specs.Runs use Grounded, IsProven, Run
 from Rattle.snek_plan.specs.Steps use in_proofs
-from Rattle.snek_plan.types use covers-PRINT as PRINT, covers-HOSTED_PRINT as HOSTED_PRINT, covers-PRINTED as PRINTED, covers-TEST as TEST, covers-HOSTED_TEST as HOSTED_TEST, covers-TEST_LIST as TEST_LIST, covers-VERDICT as VERDICT
+from Rattle.snek_plan.types use covers-PRINT as PRINT, covers-HOSTED_PRINT as HOSTED_PRINT, covers-PRINTED as PRINTED
 from Rattle.snek_ledger.types use Proven, ledger-Input as Input, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Crates use is_one_of, stem
-from Rattle.snek_plan.specs.Steps use bodies, contracts, interface, made_by, theorem, theorem_of_program, typing, verdict
+from Rattle.snek_plan.specs.Steps use
+    bodies, contracts, harness, hosted_build, hosted_join, hosted_print, interface, made_by, test_list, test_run, theorem, theorem_of_program, typing, verdict
 from Rattle.snek_plan.types use
-    Executable, Fast, Mir, covers-Subject as Subject, memo-Known as Known, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft,
+    Executable, Fast, Mir, covers-Subject as Subject, memo-Known as Known, crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic, draft-Draft as Draft,
     steps-Making as Making, steps-Planned as Planned, steps-CORE as CORE, steps-OS as OS, steps-ACCESS as ACCESS,
-    steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC, steps-HEAP as HEAP, steps-STD as STD, steps-ARENA as ARENA
+    steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC, steps-HEAP as HEAP, steps-STD as STD, steps-ARENA as ARENA, steps-DOT_REPORT as DOT_REPORT,
+    steps-DOT_MIR as DOT_MIR, steps-DOT_WHOLE as DOT_WHOLE, steps-DOT_HOSTED as DOT_HOSTED, steps-DOT_JOINED as DOT_JOINED,
+    steps-DOT_PROVEN as DOT_PROVEN
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, leb, eqb, true, ◌&&◌, ◌||◌
 from native.List use length
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
@@ -149,48 +152,72 @@ pub record Covers (steps : List Step) (aim : Aim) (of : Subject) : Type 0 where
     ⊎ ((of.as_program ≡ true) × (suc (length made) ≡ length of.chain)
       × ((one : Crate) × (at of.chain (length made) ≡ Some one) × IsProgram steps aim of.logic made one))
 
--- The published package comes from a print of the same verdict path and hash.
--- A test report comes from a run of an executable that a verdict of the claim wrote, above proven libraries.
--- `tests` also compares the harness's other steps with the fixed plan, which these fields don't state.
+-- A build of this program from the MIR of its verdict. One step prints that, and others the joined bodies, and the build compiles the
+-- package of these if the two are the same. The claim needs the last three only through the build. Which programs join and print is up
+-- to the plan, as is what they do.
+pub record IsHostedBuild (steps : List Step) (needs : List ℕ) (one : Crate) (made : List Planned) (compiled linked maker : ℕ)
+    : Type 0 where
+  pub backend : Text
+  pub packed : ℕ
+  pub whole : ℕ
+  pub proven : ℕ
+  pub bodies : ℕ
+  pub mirtext : ℕ
+  pub join : ℕ
+  pub has_build : Is steps needs maker (hosted_build one backend packed whole proven)
+  pub has_proven : Is steps needs proven (hosted_print one DOT_PROVEN DOT_MIR linked mirtext false)
+  pub has_whole : Is steps [ whole ] whole (hosted_print one DOT_JOINED DOT_WHOLE bodies mirtext false)
+  pub has_packed : Is steps [ packed ] packed (hosted_print one DOT_HOSTED DOT_WHOLE bodies mirtext true)
+  pub has_bodies : Is steps [ bodies ] bodies (hosted_join one made compiled join)
 
--- The claim needs this step, and its command is that word of the compiler.
-abbrev pub IsProofStep : List Step → List ℕ → ℕ → Text → Type 0
-IsProofStep steps needs id word = Has needs id × ((one : Step) × (at steps id ≡ Some one) × (at one.command 1 ≡ Some word))
-
--- This step built what that verdict's MIR was printed for.
-abbrev pub IsHostedBuild : List Step → ℕ → ℕ → Type 0
-IsHostedBuild steps build verdict =
-    (built : Step) × (printed : Step) × (id : ℕ) × (proven : Text) × (mir : Text)
-    × (at steps build ≡ Some built) × Has built.inputs (record { path = proven; source = ledger.Step id })
-    × (at steps id ≡ Some printed) × Has printed.inputs (record { path = mir; source = ledger.Step verdict })
-
--- The report is what a run of this executable wrote, which this step made.
-pub record IsTestRun (it : ledger.ledger-Ledger) (needs : List ℕ) (out : Place) (compiled : ℕ) (executable : Text) : Type 0 where
-  pub test : Step
-  pub needed : Has needs out.step
-  pub step : at it.steps out.step ≡ Some test
-  pub worker : (at test.command 0 ≡ Some TEST) ⊎ (at test.command 0 ≡ Some HOSTED_TEST)
-  pub program : at test.command 1 ≡ Some executable
-  pub reads : Has test.inputs (record { path = executable; source = ledger.Step compiled })
+-- The report is what a run wrote of what this step made of the crate's harness, with the tests that that step listed.
+pub record IsTestRun (it : ledger.ledger-Ledger) (needs : List ℕ) (one : Crate) (is_hosted : Bool) (compiled listed : ℕ) (out : Place)
+    : Type 0 where
+  pub named : out.path ≡ in_proofs (stem one) DOT_REPORT
+  pub has_run : Is it.steps needs out.step (test_run one is_hosted compiled listed)
   pub report : (hash : Text) × (written it.states out.step out.path ≡ Some hash)
 
-pub record IsHarness (it : ledger.ledger-Ledger) (needs : List ℕ) (out : Place) : Type 0 where
-  pub maker : ℕ
-  pub executable : Text
-  pub run : IsTestRun it needs out maker executable
+-- The claim has all steps of a proof of a program that runs the tests of this crate, and uses these libraries, the last of which is the
+-- crate with its tests. What that program's own files are is up to the plan.
+pub record IsHarness (it : ledger.ledger-Ledger) (needs : List ℕ) (logics : Logic) (one : Crate) (made : List Planned) (listed : ℕ) (out : Place)
+    : Type 0 where
+  pub files : List CrateFile
+  pub is_hosted : Bool
+  pub front : ℕ
   pub compiled : ℕ
-  pub verdict : IsProofStep it.steps needs compiled VERDICT
+  pub checked : ℕ
+  pub linked : ℕ
+  pub maker : ℕ
+  pub has_interface : Is it.steps needs front (interface (harness one files) true made)
+  pub has_bodies : Is it.steps needs compiled (bodies (harness one files) true made)
+  pub has_theorem : Is it.steps needs checked (theorem_of_program (harness one files) logics made)
+  pub has_verdict : Is it.steps needs linked (verdict (harness one files) logics made compiled checked (cond is_hosted Mir Executable))
   -- Rattle's own backend made it, or a build of the MIR that the verdict is about, whose lowering is only tested.
-  pub made_it : (maker ≡ compiled) ⊎ IsHostedBuild it.steps maker compiled
+  pub made_it : ((is_hosted ≡ false) × (maker ≡ linked)) ⊎ ((is_hosted ≡ true) × IsHostedBuild it.steps needs (harness one files) made compiled linked maker)
+  pub run : IsTestRun it needs one is_hosted maker listed out
 
+-- The same crate as a library that keeps its tests.
+abbrev pub with_tests : Crate → Crate
+with_tests one = record { name = one.name; files = one.files; below = one.below; is_foreign = one.is_foreign; is_tested = true }
+
+-- A test report comes from a run of a program that was proved with the last of these crates, above proven libraries. Its tests are
+-- those that were listed in the crate's files as they are.
 pub record CoversTested (it : ledger.ledger-Ledger) (aim : Aim) (of : Subject) : Type 0 where
   pub out : Place
   pub claim : aim.claim ≡ ledger.Tested out
   pub made : List Planned
+  pub one : Crate
+  pub own : Planned
+  pub listed : ℕ
   pub chain : IsChain of.chain
+  pub count : suc (length made) ≡ length of.chain
+  pub last : at of.chain (length made) ≡ Some one
   pub below : AreLibraries it.steps aim.needs of.logic of.chain made
-  pub harness : IsHarness it aim.needs out
+  pub library : IsLibrary it.steps aim.needs of.logic made (with_tests one) own
+  pub has_list : Is it.steps aim.needs listed (test_list (with_tests one) made)
+  pub harness : IsHarness it aim.needs of.logic (with_tests one) (made ++ [ own ]) listed out
 
+-- The published package comes from a print of the same verdict path and hash.
 pub record CoversAnswers (it : ledger.ledger-Ledger) (aim : Aim) (of : Subject) : Type 0 where
   pub proof : Aim
   pub name : Text

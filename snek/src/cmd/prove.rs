@@ -198,7 +198,7 @@ pub(crate) fn run(
         && done == ExitCode::SUCCESS
         && Tree::of(&host).ok().as_ref() == Some(&tree)
     {
-        tree.passed(&checked, said, dependencies)?;
+        tree.passed(&checked, &host.store, said, dependencies)?;
     }
     if upload && done == ExitCode::SUCCESS {
         let programs: Vec<_> = chains.into_iter().filter_map(|it| it.program).collect();

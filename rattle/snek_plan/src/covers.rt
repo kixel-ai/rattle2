@@ -1,15 +1,14 @@
 //! Whether the steps of a plan are those of a proof of these crates, and what may be called `proven` then.
 
-use crate::crates::{Crate, Logic, is_one_of, is_same, stem};
+use crate::crates::{Crate, File, Logic, is_one_of, is_same, stem};
 use crate::draft::Draft;
-use crate::memo::{Checked, is_logic};
+use crate::memo::{Checked, files_like, is_logic};
 use crate::steps::{
-    ACCESS, ALLOC, ARENA, CORE, GLOBAL, HEAP, Making, OS, Planned, STD, bodies, contracts, interface, in_proofs, made_by, theorem, theorem_of_program, typing,
-    verdict,
+    ACCESS, ALLOC, ARENA, CORE, DOT_HOSTED, DOT_JOINED, DOT_MIR, DOT_PROVEN, DOT_REPORT, DOT_WHOLE, GLOBAL, HARNESS, HEAP, JOIN, MIRTEXT, Making, OS, Planned,
+    STD, at, bodies, contracts, harness, hosted_build, hosted_join, hosted_print, in_proofs, interface, made_by, test_list, test_run, theorem, theorem_of_program, typing, verdict,
 };
 use core::cmp::Ordering;
-use snek_ledger::ledger::{Input, Ledger, Source, copy, written};
-use snek_ledger::command::proves;
+use snek_ledger::ledger::{Input, Ledger, Source, copies, copy, written};
 use snek_ledger::settle::{Aim, Claim, Place, Standing, has};
 
 /// What a claim is about: the last of these crates, each of which comes after those that it uses.
@@ -488,14 +487,6 @@ fn is_letter(it: u8) -> bool
 pub const PRINT: [u8; 5] = *b"print";
 pub const HOSTED_PRINT: [u8; 12] = *b"hosted-print";
 pub const PRINTED: [u8; 8] = *b".printed";
-pub const TEST: [u8; 4] = *b"test";
-pub const HOSTED_TEST: [u8; 11] = *b"hosted-test";
-pub const TEST_LIST: [u8; 9] = *b"test-list";
-pub const VERDICT: [u8; 7] = *b"verdict";
-/// What the files of a crate's test harness end in, after the crate's name.
-const HARNESS: [u8; 8] = *b"_harness";
-const HARNESS_MIR: [u8; 12] = *b"_harness.mir";
-const HARNESS_PROVEN: [u8; 20] = *b"_harness.proven.json";
 
 /// Reconstruct the proof without any worker steps. Only a program verdict can produce MIR.
 fn answers(plan: &mut Checked<'_>, aim: &Aim, of: &Subject) -> bool
@@ -555,108 +546,184 @@ fn is_leaf(folder: &[u8], name: &[u8]) -> bool {
     is_same(&folder[at..], name) && (at == 0 || folder[at - 1] == b'/')
 }
 
-/// Whether a test claim has the library proofs, fixed test harness verdict and report.
+/// Whether a test claim has all steps of a proof of the library with its tests and of the harness that runs them, and the report of a run
+/// of just that harness.
 fn tests(plan: &mut Checked<'_>, aim: &Aim, of: &Subject) -> bool
     ensures same { plan.new.it ≡ plan.old.it }
     ensures whole { result ≡ true → specs.CoversTested plan.old.it.now aim.now of.now }
 {
     let Claim::Tested(report) = &aim.claim else { return false };
-    if of.as_program || of.chain.len() == 0 { return false; }
-    if !is_chain(&of.chain) { return false; }
+    if of.as_program || of.chain.len() == 0 || !is_chain(&of.chain) {
+        return false;
+    }
     let libraries = of.chain.len() - 1;
-    let Some(base) = libraries.checked_mul(5) else { return false; };
-    let Some(rest) = aim.needs.len().checked_sub(base) else { return false; };
-    // The hosted plan has two more, of the MIR that its build is compared with.
-    let is_hosted = rest == 13;
-    if !is_hosted && rest != 11 { return false; }
-    let made = split(&of.chain[..libraries], &aim.needs, false);
-    if made.len() != libraries || !are_libraries(plan, &aim.needs, of, &made) { return false; }
+    if libraries > aim.needs.len() / 5 || aim.needs.len() - libraries * 5 < 7 {
+        return false;
+    }
+    let mut made = split(&of.chain[..libraries], &aim.needs, false);
+    if made.len() != libraries || !are_libraries(plan, &aim.needs, of, &made) {
+        return false;
+    }
     let it = plan.it;
-    let one = &of.chain[libraries];
-    let tested = Crate {
-        name: copy(&one.name), files: one.files.iter().map(|file| crate::crates::File {
-            path: copy(&file.path), digest: file.digest, is_of_program: file.is_of_program,
-        }).collect(), below: one.below.iter().map(|name| copy(name)).collect(),
-        is_foreign: one.is_foreign, is_tested: true,
-    };
+    let base = libraries * 5;
+    let tested = with_tests(&of.chain[libraries]);
     let own = Planned {
-        name: copy(&one.name), stem: stem(&tested), interface: aim.needs[base], bodies: aim.needs[base + 1],
-        contracts: aim.needs[base + 2], theorem: aim.needs[base + 3], typing: aim.needs[base + 4],
+        name: copy(&tested.name),
+        stem: stem(&tested),
+        interface: aim.needs[base],
+        bodies: aim.needs[base + 1],
+        contracts: aim.needs[base + 2],
+        theorem: aim.needs[base + 3],
+        typing: aim.needs[base + 4],
     };
-    if !is(it, &aim.needs, own.interface, &interface(&tested, false, &made))
-        || !is(it, &aim.needs, own.bodies, &bodies(&tested, false, &made))
-        || !is(it, &aim.needs, own.contracts, &contracts(&tested, &of.logic, &made))
-        || !is(it, &aim.needs, own.theorem, &theorem(&tested, &of.logic, &made, own.contracts))
-        || !is(it, &aim.needs, own.typing, &typing(&tested, &of.logic, &made, own.theorem)) { return false; }
-    let verdict = aim.needs[base + 8];
-    let maker = if is_hosted { aim.needs[base + 10] } else { verdict };
+    let has_library = is_library(it, &aim.needs, &of.logic, &tested, &made, &own);
+    if !has_library {
+        return false;
+    }
     let listed = aim.needs[aim.needs.len() - 2];
-    if report.step != aim.needs[aim.needs.len() - 1] || report.path != in_proofs(&own.stem, b".report") { return false; }
-    if !is_proof_step(it, &aim.needs, aim.needs[base + 5], b"interface")
-        || !is_proof_step(it, &aim.needs, aim.needs[base + 6], b"bodies")
-        || !is_proof_step(it, &aim.needs, aim.needs[base + 7], b"theorem") { return false; }
-    let list = in_proofs(&own.stem, b".test-list");
-    if listed >= it.steps.len() || !has(&aim.needs, listed) || !it.steps[listed].outputs.iter().any(|path| is_same(path, &list)) { return false; }
-    is_harness(it, &aim.needs, report, &[verdict, aim.needs[base + 9], maker], &own.name, &list)
+    let has_list = is(it, &aim.needs, listed, &test_list(&tested, &made));
+    if !has_list {
+        return false;
+    }
+    made.push(own);
+    is_harness(it, &aim.needs, &of.logic, &tested, &made, &aim.needs[base + 5..], listed, report)
 }
 
-/// Whether this report is of a run of what this verdict made of the crate's harness, or of what this maker built from its MIR.
-fn is_harness(it: &Ledger, needs: &[usize], report: &Place, ids: &[usize; 3], name: &[u8], list: &[u8]) -> bool
-    ensures { result ≡ true → specs.IsHarness it.now needs.now report.now }
+/// The same crate as a library that keeps its tests.
+fn with_tests(one: &Crate) -> Crate
+    ensures { result ≡ specs.with_tests one.now }
 {
-    let (verdict, printed, maker) = (ids[0], ids[1], ids[2]);
-    if !is_proof_step(it, needs, verdict, &VERDICT) {
-        return false;
+    Crate {
+        name: copy(&one.name),
+        files: files_like(&one.files),
+        below: copies(&one.below),
+        is_foreign: one.is_foreign,
+        is_tested: true,
     }
-    if !is_test_run(it, needs, report, maker, &in_proofs(name, &HARNESS), list) {
-        return false;
-    }
-    if maker == verdict {
-        return true;
-    }
-    is_hosted_build(it, maker, printed, verdict, name)
 }
 
-/// Whether this step built a harness of what that one printed, which read the MIR that this verdict wrote.
-fn is_hosted_build(it: &Ledger, build: usize, printed: usize, verdict: usize, name: &[u8]) -> bool
-    ensures { result ≡ true → specs.IsHostedBuild it.now.steps build verdict }
+/// Whether the steps after those of the libraries, the last of which keeps its tests, are those of a program that runs these, and this
+/// report is of a run of what was made of it. The hosted plan has two more, of the MIR that its build is compared with.
+fn is_harness(
+    it: &Ledger,
+    needs: &[usize],
+    logic: &Logic,
+    one: &Crate,
+    made: &[Planned],
+    own: &[usize],
+    listed: usize,
+    report: &Place,
+) -> bool
+    ensures { result ≡ true → specs.IsHarness it.now needs.now logic.now one.now made.now listed report.now }
 {
-    if build >= it.steps.len() || printed >= it.steps.len() {
+    let is_hosted = own.len() == 8;
+    if !is_hosted && own.len() != 6 || own[0] >= it.steps.len() {
         return false;
     }
-    is_in(&Input { path: in_proofs(name, &HARNESS_PROVEN), source: Source::Step(printed) }, &it.steps[build].inputs)
-        && is_in(&Input { path: in_proofs(name, &HARNESS_MIR), source: Source::Step(verdict) }, &it.steps[printed].inputs)
+    // Only the plan says what its files are, and then each of its steps has to read the same.
+    let runner = harness(one, files_of(&one.name, &it.steps[own[0]].inputs));
+    let has_interface = is(it, needs, own[0], &interface(&runner, true, made));
+    if !has_interface {
+        return false;
+    }
+    let has_bodies = is(it, needs, own[1], &bodies(&runner, true, made));
+    if !has_bodies {
+        return false;
+    }
+    let has_theorem = is(it, needs, own[2], &theorem_of_program(&runner, logic, made));
+    if !has_theorem {
+        return false;
+    }
+    let making = if is_hosted { Making::Mir } else { Making::Executable };
+    let has_verdict = is(it, needs, own[3], &verdict(&runner, logic, made, (own[1], own[2]), making));
+    if !has_verdict {
+        return false;
+    }
+    if is_hosted {
+        is_hosted_build(it, needs, &runner, made, own[1], own[3], own[4], own[5])
+            && is_test_run(it, needs, one, true, own[5], listed, report)
+    } else {
+        is_test_run(it, needs, one, false, own[3], listed, report)
+    }
 }
 
-/// Whether this report is of a run of the executable that this step made.
-fn is_test_run(it: &Ledger, needs: &[usize], report: &Place, compiled: usize, executable: &[u8], list: &[u8]) -> bool
-    ensures { result ≡ true → specs.IsTestRun it.now needs.now report.now compiled executable.now }
+/// The files that a step reads of the harness of the crate with this name. Nothing relies on this: what it says is checked.
+fn files_of(name: &[u8], inputs: &[Input]) -> Vec<File> {
+    let runner = Crate { name: crate::draft::joined(name, &HARNESS, &[], &[]), files: Vec::new(), below: Vec::new(), is_foreign: false, is_tested: false };
+    let folder = at(&runner, &[]);
+    let mut files = Vec::new();
+    'inputs: for it in inputs {
+        if let Source::File(digest) = it.source && it.path.starts_with(&folder) {
+            files.push(File { path: copy(&it.path[folder.len()..]), digest, is_of_program: false });
+        }
+    }
+    files
+}
+
+/// Whether these steps built the harness from the MIR that its verdict is about: one prints what the verdict wrote, and the build
+/// compares that with a print of the joined bodies, which it compiles. Nothing says what the tools that join and print do.
+fn is_hosted_build(
+    it: &Ledger,
+    needs: &[usize],
+    runner: &Crate,
+    made: &[Planned],
+    compiled: usize,
+    verdict: usize,
+    proven: usize,
+    build: usize,
+) -> bool
+    ensures { result ≡ true → specs.IsHostedBuild it.now.steps needs.now runner.now made.now compiled verdict build }
 {
-    if !has(needs, report.step) || report.step >= it.steps.len() {
+    let count = it.steps.len();
+    if build >= count || proven >= count || it.steps[build].command.len() < 3 {
         return false;
     }
-    let test = &it.steps[report.step];
-    if test.command.len() != 3 {
+    let backend = &it.steps[build].command[2];
+    let Some(packed) = maker(&it.steps[build].inputs, &in_proofs(&runner.name, &DOT_HOSTED)) else { return false };
+    let Some(whole) = maker(&it.steps[build].inputs, &in_proofs(&runner.name, &DOT_JOINED)) else { return false };
+    let Some(mirtext) = maker(&it.steps[proven].inputs, &MIRTEXT) else { return false };
+    if whole >= count {
         return false;
     }
-    let op = &test.command[0];
-    if !is_same(op, &TEST) && !is_same(op, &HOSTED_TEST) {
+    let Some(bodies) = maker(&it.steps[whole].inputs, &in_proofs(&runner.name, &DOT_WHOLE)) else { return false };
+    if bodies >= count {
         return false;
     }
-    if !is_same(&test.command[1], executable) || !is_same(&test.command[2], list) {
+    let Some(join) = maker(&it.steps[bodies].inputs, &JOIN) else { return false };
+    let has_build = is(it, needs, build, &hosted_build(runner, backend, packed, whole, proven));
+    if !has_build {
+        return false;
+    }
+    let has_proven = is(it, needs, proven, &hosted_print(runner, &DOT_PROVEN, &DOT_MIR, verdict, mirtext, false));
+    if !has_proven {
+        return false;
+    }
+    // The claim needs these only through the build.
+    let has_whole = is(it, &[whole], whole, &hosted_print(runner, &DOT_JOINED, &DOT_WHOLE, bodies, mirtext, false));
+    if !has_whole {
+        return false;
+    }
+    let has_packed = is(it, &[packed], packed, &hosted_print(runner, &DOT_HOSTED, &DOT_WHOLE, bodies, mirtext, true));
+    if !has_packed {
+        return false;
+    }
+    is(it, &[bodies], bodies, &hosted_join(runner, made, compiled, join))
+}
+
+/// The step that wrote what is read at this path. Nothing relies on this: what it says is checked.
+fn maker(inputs: &[Input], path: &[u8]) -> Option<usize> {
+    let at = place_of(inputs, path);
+    if at < inputs.len() && let Source::Step(id) = inputs[at].source { Some(id) } else { None }
+}
+
+/// Whether this report is of a run of what this step made of the crate's harness, with the tests that that step listed.
+fn is_test_run(it: &Ledger, needs: &[usize], one: &Crate, is_hosted: bool, compiled: usize, listed: usize, report: &Place) -> bool
+    ensures { result ≡ true → specs.IsTestRun it.now needs.now one.now is_hosted compiled listed report.now }
+{
+    let is_named = is_same(&report.path, &in_proofs(&stem(one), &DOT_REPORT));
+    if !is_named {
         return false;
     }
     let Some(_wrote) = written(&it.states, report.step, &report.path) else { return false };
-    is_in(&Input { path: copy(executable), source: Source::Step(compiled) }, &test.inputs)
-}
-
-/// Whether the claim needs this step, which runs that word of the compiler.
-fn is_proof_step(it: &Ledger, needs: &[usize], id: usize, word: &[u8]) -> bool
-    ensures { result ≡ true → specs.IsProofStep it.now.steps needs.now id word.now }
-{
-    if !has(needs, id) || id >= it.steps.len() {
-        return false;
-    }
-    let one = &it.steps[id];
-    one.command.len() > 1 && is_same(&one.command[1], word) && !one.has_checkout && proves(&one.command, false)
+    is(it, needs, report.step, &test_run(one, is_hosted, compiled, listed))
 }

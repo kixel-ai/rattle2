@@ -6,13 +6,14 @@ from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 use Rattle.snek_plan.crate.needs as needs
 from Rattle.snek_ledger.specs.Steps use at
-from Rattle.snek_ledger.types use Proven, ledger-Step as Step
+from Rattle.snek_ledger.types use Proven, ledger-Ledger as Ledger, ledger-Step as Step, settle-Place as Place
 from Rattle.snek_plan.specs.Lemmas.Texts use same_text
-from Rattle.snek_plan.specs.Plans use Is
-from Rattle.snek_plan.specs.Steps use made_by
-from Rattle.snek_plan.types use Mir, draft-Draft as Draft
-from RattleGenerated.Prelude use List, Some, length, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
-from std.Logic use inl, inr
+from Rattle.snek_plan.specs.Plans use Is, IsHostedBuild, IsTestRun
+from Rattle.snek_plan.specs.Steps use bodies, harness, in_proofs, interface, made_by, test_list, theorem_of_program, verdict
+from Rattle.snek_plan.types use Executable, Mir, crates-Crate as Crate, draft-Draft as Draft, steps-Planned as Planned, steps-DOT_REPORT as DOT_REPORT
+from RattleGenerated.Prelude use Bool, List, Some, cond, false, length, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.Logic use inl, inr, ◌⊎◌
 use Rattle.snek_ledger.types as ledger
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
@@ -111,20 +112,120 @@ covers-answers-returns-clause-whole known same =
     }
 
 pub covers-is_test_run-returns {𝓁} : needs.covers-is_test_run-returns-goal {𝓁}
-covers-is_test_run-returns known found =
-    let op = rw known.deref-op.ensures.value at known.element-value-2.is in
+covers-is_test_run-returns known yes_it_is = record {
+  named =
+    sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same-is_named.ensures.value ∙ known.if-not-is_named.is)
+    ∙ known.deref-3.ensures.value ∙ known.in_proofs.ensures.value
+    ∙ ap (λ it. in_proofs it DOT_REPORT) (known.deref-2.ensures.value ∙ known.stem.ensures.value);
+  has_run = is_that known.test_run.ensures.value (known.is.ensures.value yes_it_is);
+  report = (known.in-Some.field-0, rw (known.deref-4.ensures.value, known.deref-5.ensures.value)
+    at (sym known.written-_wrote.ensures.value ∙ known.in-Some.is))
+}
+
+-- What made it, and the run of that.
+RanBy : Ledger → List ℕ → Crate → Crate → List Planned → ℕ → ℕ → Place → ℕ → Bool → Type 0
+RanBy it needs one runner made compiled listed out linked is_hosted =
+    (maker : ℕ)
+    × (((is_hosted ≡ false) × (maker ≡ linked)) ⊎ ((is_hosted ≡ true) × IsHostedBuild it.steps needs runner made compiled linked maker))
+    × IsTestRun it needs one is_hosted maker listed out
+
+pub covers-is_hosted_build-returns {𝓁} : needs.covers-is_hosted_build-returns-goal {𝓁}
+covers-is_hosted_build-returns known yes_it_is = record {
+  backend = known.deref-19.result.now;
+  packed = known.in-Some.field-0;
+  whole = known.in-Some-maker.field-0;
+  proven = known.args.proven;
+  bodies = known.in-Some-maker-3.field-0;
+  mirtext = known.in-Some-maker-2.field-0;
+  join = known.in-Some-maker-4.field-0;
+  has_build = is_that known.hosted_build.ensures.value (known.is-has_build.ensures.value known.if-not-has_build.is);
+  has_proven = is_that known.hosted_print.ensures.value (known.is-has_proven.ensures.value known.if-not-has_proven.is);
+  has_whole = is_that known.hosted_print-2.ensures.value (known.is-has_whole.ensures.value known.if-not-has_whole.is);
+  has_packed = is_that known.hosted_print-3.ensures.value (known.is-has_packed.ensures.value known.if-not-has_packed.is);
+  has_bodies = is_that known.hosted_join.ensures.value (known.is.ensures.value yes_it_is)
+}
+
+pub covers-is_harness-returns {𝓁} : needs.covers-is_harness-returns-goal {𝓁}
+unfolding RanBy
+covers-is_harness-returns known yes_it_is =
+    let runner = known.harness-runner.ensures.value in
+    let as_making : known.if-is_hosted.making ≡ cond known.is_hosted.result Mir Executable =
+      elim known.if-is_hosted.branch [
+      | inl way ↦ way.making-is ∙ ap (λ it. cond it Mir Executable) (sym way.if-is_hosted.is)
+      | inr way ↦ way.making-is ∙ ap (λ it. cond it Mir Executable) (sym way.if-is_hosted.is)
+      ] in
+    let ran : RanBy known.args.it.now known.args.needs.now known.args.one.now (harness known.args.one.now known.files_of.result) known.args.made.now known.element-own-2.value known.args.listed known.args.report.now known.element-own-4.value known.is_hosted.result =
+      elim known.if-is_hosted-2.branch [
+      | inl way ↦
+        elim way.after-if-is_hosted_build.branch [
+        | inl both ↦
+          subst (RanBy _ _ _ _ _ _ _ _ _) (sym way.if-is_hosted-2.is)
+            (way.element-own-6.value,
+              inr (refl, rw runner at (way.is_hosted_build.ensures.value both.if-is_hosted_build.is)),
+              both.is_test_run.ensures.value both.if-is_test_run.is)
+        | inr neither ↦ absurd (grind_qf only (sym yes_it_is ∙ way.value-is ∙ neither.value-is))
+        ]
+      | inr way ↦
+        subst (RanBy _ _ _ _ _ _ _ _ _) (sym way.if-is_hosted-2.is)
+          (known.element-own-4.value, inl (refl, refl), way.is_test_run-else-is_hosted.ensures.value (sym way.value-is ∙ yes_it_is))
+      ] in
     record {
-      test = known.element-value.value;
-      needed = known.has.ensures.value known.if-not-has.is;
-      step = rw known.deref-test.ensures.value at known.element-value.is;
-      worker = elim known.not-then-not-is_same.branch [
-        | inl way ↦ inl (op ∙ ap Some (sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ way.if-not-is_same.is)))
-        | inr way ↦ inr (op ∙ ap Some (sym way.deref-then-not-is_same.ensures.value
-            ∙ same_text _ _ (sym way.is_same-then-not-is_same.ensures.value ∙ way.if-not-is_same-then-not-is_same.is)))
-      ];
-      program = (rw known.deref-2.ensures.value at known.element-value-3.is)
-        ∙ ap Some (sym known.deref-3.ensures.value ∙ same_text _ _ (sym known.is_same-2.ensures.value ∙ known.if-not-is_same-2.is));
-      reads = rw (known.deref-6.ensures.value, known.copy.ensures.value) at (known.is_in.ensures.value found);
-      report = (known.in-Some.field-0, rw (known.deref-4.ensures.value, known.deref-5.ensures.value)
-        at (sym known.written-_wrote.ensures.value ∙ known.in-Some.is))
+      files = known.files_of.result;
+      is_hosted = known.is_hosted.result;
+      front = known.element-own.value;
+      compiled = known.element-own-2.value;
+      checked = known.element-own-3.value;
+      linked = known.element-own-4.value;
+      maker = ran.0;
+      has_interface =
+        is_that (known.interface.ensures.value ∙ ap (λ it. interface it true known.args.made.now) runner)
+          (known.is-has_interface.ensures.value known.if-not-has_interface.is);
+      has_bodies =
+        is_that (known.bodies.ensures.value ∙ ap (λ it. bodies it true known.args.made.now) runner)
+          (known.is-has_bodies.ensures.value known.if-not-has_bodies.is);
+      has_theorem =
+        is_that (known.theorem_of_program.ensures.value ∙ ap (λ it. theorem_of_program it known.args.logic.now known.args.made.now) runner)
+          (known.is-has_theorem.ensures.value known.if-not-has_theorem.is);
+      has_verdict =
+        is_that
+          (known.verdict.ensures.value
+            ∙ ap (λ it. verdict it known.args.logic.now known.args.made.now known.element-own-2.value known.element-own-3.value known.if-is_hosted.making) runner
+            ∙ ap (λ it. verdict (harness known.args.one.now known.files_of.result) known.args.logic.now known.args.made.now known.element-own-2.value known.element-own-3.value it)
+              as_making)
+          (known.is-has_verdict.ensures.value known.if-not-has_verdict.is);
+      made_it = ran.1;
+      run = ran.2
+    }
+
+pub covers-tests-returns-clause-whole {𝓁} : needs.covers-tests-returns-clause-whole-goal {𝓁}
+covers-tests-returns-clause-whole known yes_it_is =
+    let chain = known.args.of.now.chain in
+    let plan = known.are_libraries.ensures.same in
+    let tested = known.with_tests-tested.ensures.value in
+    let counted : length known.split-made.result ≡ known.libraries.result = sym known.len-4.ensures.value ∙ known.if-len-libraries.is in
+    record {
+      out = known.in-Tested.field-0;
+      claim = known.in-Tested.is;
+      made = known.split-made.result;
+      one = known.element-value.value;
+      own = record {
+        name = known.copy.result; stem = known.stem.result; interface = known.element-value-2.value; bodies = known.element-value-3.value;
+        contracts = known.element-value-4.value; theorem = known.element-value-5.value; typing = known.element-value-6.value
+      };
+      listed = known.element-value-7.value;
+      chain = rw known.deref.ensures.value at (known.is_chain.ensures.value known.if-not-is_chain.is);
+      count = omega only (counted, known.libraries.is, known.len-2.ensures.value, known.len.ensures.value, known.if-len-eq0.is);
+      last = ap (get_elem? chain) counted ∙ (rw known.deref-4.ensures.value at known.element-value.is);
+      below =
+        rw (known.deref-else-len-libraries.ensures.value, known.deref-else-len-libraries-2.ensures.value)
+          at (known.are_libraries.ensures.all known.if-not-are_libraries.is);
+      library =
+        rw (plan, known.deref-11.ensures.value, known.deref-12.ensures.value, tested)
+          at (known.is_library-has_library.ensures.value known.if-not-has_library.is);
+      has_list =
+        is_that (known.test_list.ensures.value ∙ (λ j. test_list (tested j) (known.deref-14.ensures.value j)))
+          (rw (plan, known.deref-13.ensures.value) at (known.is-has_list.ensures.value known.if-not-has_list.is));
+      harness =
+        rw (plan, known.deref-15.ensures.value, known.deref-16.ensures.value, known.push.ensures.value, tested)
+          at (known.is_harness.ensures.value yes_it_is)
     }

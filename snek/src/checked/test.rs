@@ -48,7 +48,7 @@ fn a_pass_counts_only_for_the_same_bytes() {
     let store = Store::open(cache, now()).unwrap();
     assert_eq!(before.said(cache, &store, now()), None);
     before
-        .passed(cache, "all proven\n".into(), used(cache, "step"))
+        .passed(cache, &store, "all proven\n".into(), used(cache, "step"))
         .unwrap();
     let said = |part: &str| tree(root, part).said(cache, &store, now());
     assert_eq!(said("tools").as_deref(), Some("all proven\n"));
@@ -77,8 +77,13 @@ fn a_pass_does_not_last() {
     let (root, cache) = (checkout(), TempDir::new().unwrap());
     let tree = tree(root.path(), "tools");
     let store = Store::open(cache.path(), SystemTime::now()).unwrap();
-    tree.passed(cache.path(), String::new(), used(cache.path(), "step"))
-        .unwrap();
+    tree.passed(
+        cache.path(),
+        &store,
+        String::new(),
+        used(cache.path(), "step"),
+    )
+    .unwrap();
     let at = fs::metadata(tree.path(cache.path())).unwrap();
     let at = at.modified().unwrap();
     assert!(tree.said(cache.path(), &store, at).is_some());
@@ -113,7 +118,9 @@ fn a_pass_checks_only_its_own_receipts_and_packed_objects() {
         .join("steps")
         .join(used.steps.first().unwrap().to_string());
     let object = cache.join(format!("objects/{}.zst", used.objects.first().unwrap()));
-    tree.passed(&folder, "passed".into(), used).unwrap();
+    let store = Store::open(cache, SystemTime::now()).unwrap();
+    tree.passed(&folder, &store, "passed".into(), used).unwrap();
+    drop(store);
     let path = tree.path(&folder);
     let hit = || {
         let now = SystemTime::now() + Duration::from_secs(1);
@@ -163,11 +170,15 @@ fn eviction_keeps_another_checkouts_pass() {
         steps: [new_key].into(),
         objects: old_step.objects.clone(),
     };
+    let store = Store::open(cache, SystemTime::now()).unwrap();
     by_object
-        .passed(&folder, "another".into(), with_old_object)
+        .passed(&folder, &store, "another".into(), with_old_object)
         .unwrap();
-    old.passed(&folder, "old".into(), old_step).unwrap();
-    recent.passed(&folder, "new".into(), new_step).unwrap();
+    old.passed(&folder, &store, "old".into(), old_step).unwrap();
+    recent
+        .passed(&folder, &store, "new".into(), new_step)
+        .unwrap();
+    drop(store);
     let legacy = folder.join(Digest::of(b"legacy").to_string());
     fs::write(&legacy, "an old answer").unwrap();
     File::options()
@@ -205,4 +216,67 @@ fn the_running_program_hashes_the_same_on_all_threads() {
             });
         }
     });
+}
+
+#[test]
+fn a_pass_counts_only_for_the_same_hosted_code() {
+    let root = checkout();
+    let object = root.path().join("heap.o");
+    fs::write(&object, "one").unwrap();
+    let heap = format!("heap:{}", object.display());
+    let key = |allocator: Option<&str>, cgus: Option<&str>| {
+        let parts = hosted_codegen(|name| {
+            let it = match name {
+                "MIR2LLVM_HOSTED_ALLOCATOR" => allocator,
+                "MIR2LLVM_HOSTED_CGUS" => cgus,
+                other => panic!("{other}"),
+            };
+            it.map(OsString::from)
+        });
+        Tree::new(root.path(), parts.unwrap(), BTreeSet::new())
+            .unwrap()
+            .key
+    };
+    let all = || {
+        [
+            key(None, None),
+            key(Some(""), None),
+            key(None, Some("4")),
+            key(Some("4"), None),
+            key(None, Some("8")),
+            key(Some(&heap), None),
+        ]
+    };
+    let before = all();
+    assert_eq!(BTreeSet::from(before).len(), before.len());
+    assert_eq!(all(), before);
+    // The path alone doesn't say what is linked.
+    fs::write(&object, "two").unwrap();
+    let after = all();
+    assert_eq!(after[..5], before[..5]);
+    assert_ne!(after[5], before[5]);
+    fs::remove_file(object).unwrap();
+    assert!(hosted_codegen(|_| Some(OsString::from(&heap))).is_err());
+}
+
+#[test]
+fn a_run_that_used_a_seed_notes_no_pass() {
+    let (root, seed, cache) = (checkout(), TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (seed, cache) = (seed.path(), cache.path());
+    let tree = tree(root.path(), "tools");
+    let seeded = *used(seed, "seeded").steps.first().unwrap();
+    let (key, outputs) = crate::store::test::kept(cache, &["own"]);
+    let own = || Dependencies {
+        steps: [key].into(),
+        objects: outputs.values().copied().collect(),
+    };
+    let store = Store::open_with_seed(cache, Some(seed.into()), SystemTime::now()).unwrap();
+    store.look(seeded, crate::store::Trust::Bytes);
+    tree.passed(cache, &store, "passed".into(), own()).unwrap();
+    assert!(!tree.path(cache).exists());
+    drop(store);
+    // One that had a seed and took nothing from it does.
+    let store = Store::open_with_seed(cache, Some(seed.into()), SystemTime::now()).unwrap();
+    tree.passed(cache, &store, "passed".into(), own()).unwrap();
+    assert!(tree.path(cache).exists());
 }

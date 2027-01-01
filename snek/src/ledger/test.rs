@@ -7,6 +7,7 @@ use crate::simulate::{
 };
 use alloc::collections::BTreeSet;
 use alloc::string::ToString;
+use alloc::vec;
 
 const PROVE: Mode = Mode::Prove { executable: None };
 
@@ -679,5 +680,126 @@ fn a_library_that_calls_c_for_a_proven_body_is_conditional() {
     };
     for it in [Standing::Unknown, failed] {
         assert_eq!(it.clone().with_imports(axioms.clone(), list), it);
+    }
+}
+
+/// Each step still passes and says the same, and only where one file of it came from is a lie.
+#[test]
+fn a_test_runs_the_library_that_was_proved() {
+    for name in ["a", "b"] {
+        let both = stacked(&[library("a"), library("b")]);
+        let crates = &both[..if name == "a" { 1 } else { 2 }];
+        let whole = plan(crates, &Mode::Tests);
+        let claim = whole.aims().last().unwrap();
+        let mut world = World::default();
+        let honest = world.run(&whole, Policy::Reuse, 3, &mut Random(1));
+        assert!(matches!(settled(&honest, claim), Standing::Tested(_)));
+        let stem = format!("proofs/{name}-tests");
+        let harness = format!("proofs/{name}_harness");
+        let named = |kind: Kind, stem: &str, end: &str| {
+            let output = format!("{stem}.{end}");
+            let found = whole
+                .steps()
+                .find(|it| it.1.kind == kind && it.1.outputs.contains(&output));
+            found.unwrap_or_else(|| panic!("nothing writes {output}")).0
+        };
+        let bodies = named(Kind::Bodies, &harness, "rtb");
+        let theorem = named(Kind::Theorem, &harness, "theorem");
+        let front = named(Kind::Interface, &harness, "rti");
+        let listed = named(Kind::TestList, &stem, "test-list");
+        let test = whole.steps().find(|it| it.1.kind == Kind::Test).unwrap().0;
+        let verdict = claim.needs.iter().copied().find(|id| {
+            let it = whole.step(*id).unwrap();
+            it.kind == Kind::Verdict && it.inputs.contains_key(&format!("{harness}.rtb"))
+        });
+        let cuts = [
+            (test, format!("{stem}.test-list")),
+            (front, format!("{stem}.rti")),
+            (front, format!("{stem}.rtc")),
+            (bodies, format!("{stem}.rti")),
+            (theorem, format!("{stem}.rtc")),
+            (theorem, format!("{stem}.contracts")),
+            (verdict.unwrap(), format!("{stem}.rtb")),
+            (verdict.unwrap(), format!("{stem}.typing")),
+            (verdict.unwrap(), format!("{harness}.rtb")),
+            (listed, format!("crates/{name}/src/lib.rt")),
+        ];
+        for (id, path) in cuts {
+            let mut step = whole.step(id).unwrap().clone();
+            let from = step.inputs.get_mut(&path);
+            let from = from.unwrap_or_else(|| {
+                panic!("{} doesn't read {path}", whole.step(id).unwrap().name())
+            });
+            *from = From::File(file("another"));
+            let lying = whole.replaced(id, step);
+            let session = World::default().run(&lying, Policy::Reuse, 3, &mut Random(1));
+            let said = super::settle(&session, lying.aims().last().unwrap());
+            assert!(
+                matches!(
+                    said,
+                    Err(LedgerRejection::MissingStep { .. }
+                        | LedgerRejection::UnclosedInput { .. }
+                        | LedgerRejection::NotAProof { .. })
+                ),
+                "{path}: {said:?}"
+            );
+        }
+    }
+}
+/// The steps that only pass on or wrap what another made can say that and do something else.
+#[test]
+fn a_test_runs_what_was_listed_and_built() {
+    let both = stacked(&[library("a"), library("b")]);
+    for is_hosted in [false, true] {
+        let mut whole = Plan::new().for_hosted(is_hosted);
+        whole
+            .add(&both, &Mode::Tests, &logic(), &tools(), None)
+            .unwrap();
+        let says = |plan: &Plan| {
+            let session = World::default().run(plan, Policy::Reuse, 3, &mut Random(1));
+            super::settle(&session, plan.aims().last().unwrap())
+        };
+        assert!(matches!(says(&whole), Ok(Standing::Tested(_))));
+        let mut outputs = vec!["b-tests.test-list"];
+        if is_hosted {
+            outputs.extend([
+                "b_harness",
+                "b_harness.whole",
+                "b_harness.hosted.json",
+                "b_harness.joined.json",
+                "b_harness.proven.json",
+            ]);
+        }
+        for output in outputs {
+            let output = format!("proofs/{output}");
+            let made = whole.steps().find(|it| it.1.outputs.contains(&output));
+            let (id, step) = made.unwrap();
+            // It reads all that it did, and copies another file to its output.
+            let mut copied = step.clone();
+            copied.command = ["copy-helper", "proofs/.other"].map(str::to_owned).into();
+            copied
+                .inputs
+                .insert("proofs/.other".to_owned(), From::File(file("other")));
+            let mut more = step.clone();
+            more.inputs
+                .insert("proofs/.other".to_owned(), From::File(file("other")));
+            let mut another = step.clone();
+            another.command.push("another".to_owned());
+            for step in [copied, more, another] {
+                let said = says(&whole.replaced(id, step));
+                assert!(said.is_err(), "{output}: {said:?}");
+            }
+        }
+    }
+}
+
+/// A crate can have the name of a step, and its tests count as those of any other.
+#[test]
+fn a_library_with_the_name_of_a_step_is_tested() {
+    for name in ["interface", "test_list", "tests", "output"] {
+        let plan = plan(&[library(name)], &Mode::Tests);
+        let session = World::default().run(&plan, Policy::Reuse, 3, &mut Random(1));
+        let said = super::settle(&session, plan.aims().last().unwrap());
+        assert!(matches!(said, Ok(Standing::Tested(_))), "{name}: {said:?}");
     }
 }

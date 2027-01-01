@@ -1437,3 +1437,44 @@ fn no_repository_is_not_a_broken_one() {
     fs::write(&file, "repository = \"o/r\"").unwrap();
     assert!(Repo::any_above(&inside).unwrap().is_some());
 }
+
+/// A hook has variables that name its own repository, which say nothing of what is tracked in this one.
+#[test]
+fn the_files_are_those_of_this_repository_whatever_git_is_told() {
+    const ROLE: &str = "SNEK_TEST_REPO";
+    if let Some(root) = std::env::var_os(ROLE) {
+        let repo = Repo::at(root.into()).unwrap();
+        let listed = repo.listed("rattle/a").unwrap();
+        assert_eq!(listed, ["rattle/a/src/lib.rt".to_owned()].into());
+        return;
+    }
+    let (folder, other) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let root = fs::canonicalize(folder.path()).unwrap();
+    for root in [root.as_path(), other.path()] {
+        let made = crate::toolchain::git()
+            .args(["init", "-q", "--template="])
+            .current_dir(root)
+            .status();
+        assert!(made.unwrap().success());
+    }
+    fs::create_dir_all(root.join("rattle/a/src")).unwrap();
+    fs::write(root.join("rattle/a/src/lib.rt"), "").unwrap();
+    fs::write(root.join("rattle/a/src/made"), "").unwrap();
+    fs::write(root.join(".gitignore"), "made\n").unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "repo::test::the_files_are_those_of_this_repository_whatever_git_is_told",
+        ])
+        .env(ROLE, &root)
+        .env("GIT_DIR", other.path().join(".git"))
+        .env("GIT_WORK_TREE", other.path())
+        .env("GIT_INDEX_FILE", other.path().join("index"))
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{}",
+        String::from_utf8_lossy(&child.stdout)
+    );
+}

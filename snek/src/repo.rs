@@ -686,7 +686,7 @@ impl Repo {
         paths: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     ) -> Result<BTreeSet<String>> {
         let listed = output(
-            Command::new("git")
+            crate::toolchain::git()
                 .args(["--literal-pathspecs", "ls-files", "-coz"])
                 .args(["--exclude-standard", "--"])
                 .args(paths)
@@ -1400,7 +1400,7 @@ fn committed_ffi_source(repo: &Repo, folder: &Path) -> Result<Option<PathBuf>> {
             let relative = path
                 .strip_prefix(&repo.root)
                 .with_context(|| format!("{} is outside the repository", path.display()))?;
-            let tracked = Command::new("git")
+            let tracked = crate::toolchain::git()
                 .args(["ls-files", "--error-unmatch", "--"])
                 .arg(relative)
                 .current_dir(&repo.root)

@@ -1,13 +1,13 @@
 //! The steps of a proof, as `snek`'s plan has them (`snek/src/plan.rs`): what each runs, reads and writes.
 
-use crate::crates::{ANTT, Crate, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_visible, stem};
+use crate::crates::{ANTT, Crate, File, LEMMAS, Logic, PROOFS, Part, SPECS, is_in, is_one_of, is_visible, stem};
 use crate::draft::{Draft, joined};
 use snek_ledger::command::{
     AN_ANTT, AN_BODIES, AN_CHECKED_LOGIC, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT, AN_CONTRACTS, AN_CRATE_NAME, AN_EXPORT_OUTPUT,
     AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_NOTES, AN_NO_FALLBACK, AN_O3, AN_OUTPUT, AN_SPEC, AN_TESTS, AN_THREADS,
     AN_UNTRACKED, AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
 };
-use snek_ledger::ledger::Source;
+use snek_ledger::ledger::{Source, copies, copy};
 
 /// The steps that others need of a crate that is proved as a library, by their numbers in the plan.
 #[derive(Drop)]
@@ -55,6 +55,40 @@ pub const DOT_RECORDS: [u8; 18] = *b".contracts.records";
 pub const DOT_THEOREM: [u8; 8] = *b".theorem";
 pub const DOT_TYPING: [u8; 7] = *b".typing";
 pub const DOT_MIR: [u8; 4] = *b".mir";
+pub const DOT_TEST_LIST: [u8; 10] = *b".test-list";
+pub const DOT_REPORT: [u8; 7] = *b".report";
+
+/// Lists a crate's tests.
+pub const TEST_LIST: [u8; 9] = *b"test-list";
+/// Runs what Rattle's own backend made of a crate's test harness.
+pub const TEST: [u8; 4] = *b"test";
+/// Runs what `mir2llvm` made of its MIR.
+pub const HOSTED_TEST: [u8; 11] = *b"hosted-test";
+/// What the name of a crate's test harness ends in.
+pub const HARNESS: [u8; 8] = *b"_harness";
+/// What joins the bodies that `mir2llvm` compiles, and the program that does.
+pub const HOSTED_JOIN: [u8; 11] = *b"hosted-join";
+pub const JOIN: [u8; 11] = *b"proofs/join";
+/// What prints a program from MIR for it, and the program that does.
+pub const HOSTED_MIRTEXT: [u8; 14] = *b"hosted-mirtext";
+pub const PROGRAM: [u8; 7] = *b"program";
+pub const MIRTEXT: [u8; 14] = *b"proofs/mirtext";
+pub const MAIN: [u8; 6] = *b"::main";
+/// What a thread of a hosted program calls at its end, which its `main` never reaches.
+pub const DESTROY: [u8; 29] = *b"os::thread_local::destroy_all";
+/// What builds that, after which come its entry, the backend's hash and how it compiles.
+pub const HOSTED_BUILD: [u8; 24] = *b"__snek_hosted_llvm_build";
+pub const AN_UNPROVED: [u8; 10] = *b"--unproved";
+pub const AN_LTO: [u8; 5] = *b"--lto";
+pub const NO_LTO: [u8; 4] = *b"none";
+pub const AN_ALLOCATOR: [u8; 11] = *b"--allocator";
+pub const SYSTEM: [u8; 6] = *b"system";
+pub const AN_CGUS: [u8; 6] = *b"--cgus";
+pub const ONE: [u8; 1] = *b"1";
+pub const DOT_WHOLE: [u8; 6] = *b".whole";
+pub const DOT_HOSTED: [u8; 12] = *b".hosted.json";
+pub const DOT_JOINED: [u8; 12] = *b".joined.json";
+pub const DOT_PROVEN: [u8; 12] = *b".proven.json";
 
 pub const LIB_ROOT: [u8; 10] = *b"src/lib.rt";
 pub const MAIN_ROOT: [u8; 11] = *b"src/main.rt";
@@ -456,6 +490,123 @@ pub fn made_by(name: &[u8], making: Making) -> Vec<u8>
     match making {
         Making::Mir => in_proofs(name, &DOT_MIR),
         _ => in_proofs(name, &[]),
+    }
+}
+
+/// Lists the tests of a library that keeps them.
+pub fn test_list(it: &Crate, made: &[Planned]) -> Draft
+    ensures { result ≡ specs.test_list it.now made.now }
+{
+    let mut draft = start(&TEST_LIST, &in_proofs(&stem(it), &DOT_TEST_LIST));
+    named(&mut draft, it);
+    sources(&mut draft, it, made);
+    root(&mut draft, it, false);
+    draft
+}
+
+/// The program that runs the tests of a library, and uses that and all that it uses. Whoever plans it says what its files are.
+pub fn harness(it: &Crate, files: Vec<File>) -> Crate
+    ensures { result ≡ specs.harness it.now files }
+{
+    let mut below = copies(&it.below);
+    below.push(copy(&it.name));
+    Crate { name: joined(&it.name, &HARNESS, &[], &[]), files, below, is_foreign: false, is_tested: false }
+}
+
+/// Runs each of the tests that one step listed, with the program that another made.
+pub fn test_run(it: &Crate, is_hosted: bool, compiled: usize, listed: usize) -> Draft
+    ensures { result ≡ specs.test_run it.now is_hosted compiled listed }
+{
+    let stem = stem(it);
+    let executable = in_proofs(&joined(&it.name, &HARNESS, &[], &[]), &[]);
+    let list = in_proofs(&stem, &DOT_TEST_LIST);
+    let mut draft = Draft::new();
+    if is_hosted { draft.say(&HOSTED_TEST) } else { draft.say(&TEST) }
+    draft.say(&executable);
+    draft.say(&list);
+    draft.read(&executable, Source::Step(compiled));
+    draft.read(&list, Source::Step(listed));
+    draft.write(&in_proofs(&stem, &DOT_REPORT));
+    draft
+}
+
+/// Joins the bodies of a hosted program with all that it uses, which the program that this step made does.
+pub fn hosted_join(it: &Crate, made: &[Planned], compiled: usize, tool: usize) -> Draft
+    ensures { result ≡ specs.hosted_join it.now made.now compiled tool }
+{
+    let bodies = in_proofs(&it.name, &RTB);
+    let mut draft = Draft::new();
+    draft.say(&HOSTED_JOIN);
+    draft.say(&it.name);
+    library_bodies(&mut draft);
+    draft.read(&JOIN, Source::Step(tool));
+    joined_bodies(&mut draft, it, made);
+    draft.say(&bodies);
+    draft.read(&bodies, Source::Step(compiled));
+    draft.write(&in_proofs(&it.name, &DOT_WHOLE));
+    draft
+}
+
+/// Prints a hosted program from what this step wrote there, also with what its threads call at their end.
+pub fn hosted_print(it: &Crate, end: &[u8], of: &[u8], maker: usize, mirtext: usize, has_destroy: bool) -> Draft
+    ensures { result ≡ specs.hosted_print it.now end.now of.now maker mirtext has_destroy }
+{
+    let path = in_proofs(&it.name, of);
+    let mut draft = Draft::new();
+    draft.say(&HOSTED_MIRTEXT);
+    draft.say(&PROGRAM);
+    draft.say(&path);
+    draft.say(&joined(&it.name, &MAIN, &[], &[]));
+    if has_destroy {
+        draft.say(&DESTROY);
+    }
+    draft.read(&path, Source::Step(maker));
+    draft.read(&MIRTEXT, Source::Step(mirtext));
+    draft.write(&in_proofs(&it.name, end));
+    draft
+}
+
+/// Builds a hosted test harness with this backend from its package, and from both prints of its `main`, which have to be the same.
+pub fn hosted_build(it: &Crate, backend: &[u8], packed: usize, whole: usize, proven: usize) -> Draft
+    ensures { result ≡ specs.hosted_build it.now backend.now packed whole proven }
+{
+    let mut draft = Draft::new();
+    draft.say(&HOSTED_BUILD);
+    draft.say(&joined(&it.name, &MAIN, &[], &[]));
+    draft.say(backend);
+    draft.say(&AN_UNPROVED);
+    option(&mut draft, &AN_LTO, &NO_LTO);
+    option(&mut draft, &AN_ALLOCATOR, &SYSTEM);
+    option(&mut draft, &AN_CGUS, &ONE);
+    draft.read(&in_proofs(&it.name, &DOT_HOSTED), Source::Step(packed));
+    draft.read(&in_proofs(&it.name, &DOT_JOINED), Source::Step(whole));
+    draft.read(&in_proofs(&it.name, &DOT_PROVEN), Source::Step(proven));
+    draft.write(&in_proofs(&it.name, &[]));
+    draft
+}
+
+fn library_bodies(draft: &mut Draft)
+    ensures { draft.new ≡ specs.library_bodies draft.old }
+{
+    draft.say(&in_library(&CORE, &RTB));
+    draft.say(&in_library(&OS, &RTB));
+    draft.say(&in_library(&ACCESS, &RTB));
+    draft.say(&in_library(&GLOBAL, &RTB));
+    draft.say(&in_library(&ALLOC, &RTB));
+    draft.say(&in_library(&HEAP, &RTB));
+    draft.say(&in_library(&STD, &RTB));
+    draft.say(&in_library(&ARENA, &RTB));
+}
+
+fn joined_bodies(draft: &mut Draft, it: &Crate, made: &[Planned])
+    ensures { draft.new ≡ specs.joined_bodies it.now.below made.now draft.old }
+{
+    for other in made {
+        if is_one_of(&it.below, &other.name) {
+            let path = in_proofs(&other.stem, &RTB);
+            draft.say(&path);
+            draft.read(&path, Source::Step(other.bodies));
+        }
     }
 }
 

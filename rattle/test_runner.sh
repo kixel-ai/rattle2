@@ -78,8 +78,8 @@ for publish in "--write" "--write --upload"; do
 	grep -qF 'refusing --write and --upload' "$work/refused"
 done
 SNEK_RUNNER=$(type -P false) XDG_CACHE_HOME=$work/own rattle/snek.sh status snek_key >/dev/null
-# A fresh local cache imports verified receipts from a read-only SNEK_SEED_CACHE through the native runner,
-# for both status and prove, and publishing refuses SNEK_SEED_CACHE.
+# The native runner takes verified receipts from a read-only SNEK_SEED_CACHE for both status and prove. None of them stays in the
+# local cache and no pass rests on them, so that no later run publishes them, and one that publishes refuses SNEK_SEED_CACHE.
 seed="${XDG_CACHE_HOME:-$HOME/.cache}/snek"
 mkdir -p "$work/seeded/snek" "$work/seeded-prove/snek"
 for dir in git rattle runners; do
@@ -89,13 +89,28 @@ done
 rattle/snek.sh status --json snek_key | jq -S . >"$work/snek_key.json"
 SNEK_SEED_CACHE="$seed" XDG_CACHE_HOME="$work/seeded" \
 	rattle/snek.sh status --json snek_key | jq -S . | diff "$work/snek_key.json" -
-[ -n "$(ls "$work/seeded/snek/steps")" ]
+[ -z "$(ls "$work/seeded/snek/steps")" ]
 [ -n "$(ls "$work/seeded/snek/objects")" ]
 SNEK_SEED_CACHE="$seed" XDG_CACHE_HOME="$work/seeded-prove" \
 	rattle/snek.sh prove snek_key >"$work/seeded_prove.out" 2>"$work/seeded_prove.err"
 if grep -qE '^passed ' "$work/seeded_prove.err"; then exit 1; fi
-[ -n "$(ls "$work/seeded-prove/snek/steps")" ]
+[ -z "$(ls "$work/seeded-prove/snek/steps")" ]
+[ -z "$(ls "$work/seeded-prove/snek/checked" 2>/dev/null)" ]
 [ -n "$(ls "$work/seeded-prove/snek/objects")" ]
+XDG_CACHE_HOME="$work/seeded-prove" rattle/snek.sh status --json snek_key >"$work/unseeded.json"
+jq -e 'all(.[]; .status != "proven")' "$work/unseeded.json" >/dev/null
+# What the Rust decided is no seed, whatever links name it.
+mkdir -p "$work/other/unsafe-rust-runner"
+ln -s "$work/other/unsafe-rust-runner" "$work/harmless"
+for refused in "$work/harmless" "$work/other/unsafe-rust-runner/" "$work/nowhere"; do
+	if SNEK_SEED_CACHE="$refused" XDG_CACHE_HOME="$work/seeded" rattle/snek.sh status snek_key >"$work/refused" 2>&1; then exit 1; fi
+	grep -qF 'SNEK_SEED_CACHE' "$work/refused"
+done
+# What Git is told of another repository, as a hook is, changes nothing of a crate with foreign code.
+git init -q --template= "$work/repository"
+rattle/snek.sh status --json snek_runner >"$work/foreign.json"
+GIT_DIR="$work/repository/.git" GIT_WORK_TREE="$work/repository" GIT_INDEX_FILE="$work/repository/index" \
+	rattle/snek.sh status --json snek_runner | diff "$work/foreign.json" -
 if SNEK_SEED_CACHE="$seed" XDG_CACHE_HOME="$work/seeded" \
 	rattle/snek.sh prove --write snek_key >"$work/refused" 2>&1; then exit 1; fi
 grep -qF 'SNEK_SEED_CACHE refuses --write and --upload' "$work/refused"

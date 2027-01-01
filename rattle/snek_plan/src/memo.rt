@@ -219,7 +219,7 @@ fn crate_like(it: &Crate) -> Crate
     }
 }
 
-fn files_like(files: &[File]) -> Vec<File>
+pub fn files_like(files: &[File]) -> Vec<File>
     ensures { result ≡ files.now }
 {
     let mut all = Vec::new();

@@ -19,6 +19,11 @@ from Rattle.snek_plan.types use
     crates-Part as Part, crates-SPECS as SPECS, draft-Draft as Draft, steps-Making as Making, steps-Planned as Planned,
     steps-IN_PROOFS as IN_PROOFS, steps-IN_CRATES as IN_CRATES, steps-IN_LIBRARY as IN_LIBRARY, steps-IN_LOGIC as IN_LOGIC,
     steps-LOGIC_SRC as LOGIC_SRC, steps-SLASH as SLASH, steps-IS as IS, steps-UP as UP, steps-IN_LEMMAS as IN_LEMMAS,
+    steps-DOT_REPORT as DOT_REPORT, steps-DOT_TEST_LIST as DOT_TEST_LIST, steps-HARNESS as HARNESS, steps-HOSTED_TEST as HOSTED_TEST,
+    steps-TEST as TEST, steps-TEST_LIST as TEST_LIST,
+    steps-HOSTED_JOIN as HOSTED_JOIN, steps-JOIN as JOIN, steps-HOSTED_MIRTEXT as HOSTED_MIRTEXT, steps-PROGRAM as PROGRAM, steps-MIRTEXT as MIRTEXT, steps-MAIN as MAIN, steps-DESTROY as DESTROY, steps-HOSTED_BUILD as HOSTED_BUILD,
+    steps-AN_UNPROVED as AN_UNPROVED, steps-AN_LTO as AN_LTO, steps-NO_LTO as NO_LTO, steps-AN_ALLOCATOR as AN_ALLOCATOR, steps-SYSTEM as SYSTEM, steps-AN_CGUS as AN_CGUS, steps-ONE as ONE,
+    steps-DOT_WHOLE as DOT_WHOLE, steps-DOT_HOSTED as DOT_HOSTED, steps-DOT_JOINED as DOT_JOINED, steps-DOT_PROVEN as DOT_PROVEN,
     steps-RTI as RTI, steps-RTC as RTC, steps-RTB as RTB, steps-RTG as RTG, steps-DOT_CONTRACTS as DOT_CONTRACTS,
     steps-DOT_BELOW as DOT_BELOW, steps-DOT_LAYOUTS as DOT_LAYOUTS, steps-DOT_RECORDS as DOT_RECORDS,
     steps-DOT_THEOREM as DOT_THEOREM, steps-DOT_TYPING as DOT_TYPING, steps-DOT_MIR as DOT_MIR, steps-LIB_ROOT as LIB_ROOT,
@@ -290,3 +295,68 @@ links one made compiled checked it =
 
 abbrev pub verdict : Crate → Logic → List Planned → ℕ → ℕ → Making → Draft
 verdict one logics made compiled checked making = links one made compiled checked (opens_verdict one logics making)
+
+-- ---- The tests of a library
+
+abbrev pub test_list : Crate → List Planned → Draft
+test_list one made =
+    root one false (sources one.below made (named one (start TEST_LIST (in_proofs (stem one) DOT_TEST_LIST))))
+
+abbrev pub harness_name : Crate → Text
+harness_name one = one.name ++ HARNESS ++ [] ++ []
+
+-- The program that runs them, which uses the library and all that this uses.
+abbrev pub harness : Crate → List types.crates-File → Crate
+harness one files =
+    record { name = harness_name one; files = files; below = one.below ++ [ one.name ]; is_foreign = false; is_tested = false }
+
+abbrev pub library_bodies : Draft → Draft
+library_bodies it =
+    let a = say (in_library CORE RTB) it in
+    let b = say (in_library OS RTB) a in
+    let c = say (in_library ACCESS RTB) b in
+    let d = say (in_library GLOBAL RTB) c in
+    let e = say (in_library ALLOC RTB) d in
+    let f = say (in_library HEAP RTB) e in
+    let g = say (in_library STD RTB) f in
+    say (in_library ARENA RTB) g
+
+abbrev pub joined_bodies : List Text → List Planned → Draft → Draft
+joined_bodies _ [] it = it
+joined_bodies below (first ∷ rest) it =
+    let path = in_proofs first.stem RTB in
+    joined_bodies below rest (cond (is_one_of below first.name) (read path (ledger.Step first.bodies) (say path it)) it)
+
+-- The bodies of a hosted program and of all that it uses, in one file.
+abbrev pub hosted_join : Crate → List Planned → ℕ → ℕ → Draft
+hosted_join one made compiled tool =
+    let path = in_proofs one.name RTB in
+    let a = read JOIN (ledger.Step tool) (library_bodies (say one.name (say HOSTED_JOIN nothing))) in
+    write (in_proofs one.name DOT_WHOLE) (read path (ledger.Step compiled) (say path (joined_bodies one.below made a)))
+
+abbrev pub entry : Crate → Text
+entry one = one.name ++ MAIN ++ [] ++ []
+
+-- A program printed from one of its files, also with what its threads call at their end.
+abbrev pub hosted_print : Crate → Text → Text → ℕ → ℕ → Bool → Draft
+hosted_print one end of maker mirtext has_destroy =
+    let path = in_proofs one.name of in
+    let a = say (entry one) (say path (say PROGRAM (say HOSTED_MIRTEXT nothing))) in
+    write (in_proofs one.name end)
+      (read MIRTEXT (ledger.Step mirtext) (read path (ledger.Step maker) (cond has_destroy (say DESTROY a) a)))
+
+-- It compiles the first of these, if the other two are the same.
+abbrev pub hosted_build : Crate → Text → ℕ → ℕ → ℕ → Draft
+hosted_build one backend packed whole proven =
+    let a = say AN_UNPROVED (say backend (say (entry one) (say HOSTED_BUILD nothing))) in
+    let b = option AN_CGUS ONE (option AN_ALLOCATOR SYSTEM (option AN_LTO NO_LTO a)) in
+    let c = read (in_proofs one.name DOT_JOINED) (ledger.Step whole) (read (in_proofs one.name DOT_HOSTED) (ledger.Step packed) b) in
+    write (in_proofs one.name []) (read (in_proofs one.name DOT_PROVEN) (ledger.Step proven) c)
+
+-- Of what one step made, with the tests that another listed.
+abbrev pub test_run : Crate → Bool → ℕ → ℕ → Draft
+test_run one is_hosted compiled listed =
+    let executable = in_proofs (harness_name one) [] in
+    let list = in_proofs (stem one) DOT_TEST_LIST in
+    let a = say list (say executable (say (cond is_hosted HOSTED_TEST TEST) nothing)) in
+    write (in_proofs (stem one) DOT_REPORT) (read list (ledger.Step listed) (read executable (ledger.Step compiled) a))

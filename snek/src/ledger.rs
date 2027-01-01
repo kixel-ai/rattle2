@@ -2,12 +2,16 @@
 
 use crate::Digest;
 use crate::explain::{Record, Was};
-use crate::plan::{Aim, Claim, From as PlanFrom, HOSTED_PROVEN, Kind, RATTLE, Step, StepId};
+use crate::plan::{
+    Aim, Claim, DESTROY, From as PlanFrom, HOSTED_JOINED, HOSTED_PROVEN, Kind, Plan, RATTLE, Step,
+    StepId,
+};
 use crate::session::{Session, State};
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 use core::str::FromStr;
@@ -681,8 +685,7 @@ fn tested_is_sound(
         let is_proven = |it: &str| it.ends_with(HOSTED_PROVEN);
         let (printed, _) = maker(built, &is_proven, "proven MIR of the test harness")?;
         let printed = needed(printed, "proven MIR of the test harness")?;
-        let (id, path) = maker(printed, &|it| it.ends_with(".mir"), "MIR verdict input")?;
-        (id, path)
+        maker(printed, &|it| it.ends_with(".mir"), "MIR verdict input")?
     } else {
         (compiled, executable.clone())
     };
@@ -694,10 +697,232 @@ fn tested_is_sound(
             kind,
         });
     }
+    runs_the_library(session, aim, test, verdict, executable)?;
+    if built.kind == Kind::Build {
+        compiles_the_proof(session, built, verdict, &output, executable)?;
+    }
     rests_on_proof_steps(session, &proof_steps(session, aim), false)?;
     require_output(session, report)?;
     Ok(())
 }
+
+/// Refuses a test whose program was proved without the library that it is about, or that runs another list than that library's. It
+/// follows the files from the harness's verdict back to the library's first step, each to the step that wrote it.
+fn runs_the_library(
+    session: &Session<'_>,
+    aim: &Aim,
+    test: &Step,
+    verdict: &Step,
+    harness: &str,
+) -> Result<(), LedgerRejection> {
+    let missing = |of: &Step, kind| LedgerRejection::MissingStep {
+        crate_name: of.crate_name.clone(),
+        kind,
+    };
+    // The step of this kind that wrote what that one reads at this path.
+    let maker = |of: &Step, path: String, kind: Kind, what| {
+        let Some(PlanFrom::Step(id)) = of.inputs.get(&path) else {
+            return Err(missing(of, what));
+        };
+        let made = session.plan().step(*id);
+        let made = made.ok_or(LedgerRejection::UnknownStep { id: id.0 })?;
+        let is_it = made.kind == kind && made.outputs.contains(&path) && aim.needs.contains(id);
+        is_it
+            .then_some((*id, made))
+            .ok_or_else(|| missing(of, what))
+    };
+    let what = "list of the tests of the library";
+    let list = test.command.get(2).ok_or_else(|| missing(test, what))?;
+    let stem = list
+        .strip_suffix(".test-list")
+        .filter(|it| it.ends_with("-tests"))
+        .ok_or_else(|| missing(test, what))?;
+    let (listing, _) = maker(test, list.clone(), Kind::TestList, what)?;
+
+    let what = "proof of the library in the test harness";
+    let (_, bodies) = maker(verdict, format!("{harness}.rtb"), Kind::Bodies, what)?;
+    let (_, theorem) = maker(verdict, format!("{harness}.theorem"), Kind::Theorem, what)?;
+    let (_, compiled) = maker(verdict, format!("{stem}.rtb"), Kind::Bodies, what)?;
+    let (_, typing) = maker(verdict, format!("{stem}.typing"), Kind::Typing, what)?;
+    let (_, proved) = maker(typing, format!("{stem}.theorem"), Kind::Theorem, what)?;
+    let (stated, contracts) = maker(proved, format!("{stem}.contracts"), Kind::Contracts, what)?;
+    let (interface, read) = maker(bodies, format!("{stem}.rti"), Kind::Interface, what)?;
+    // No other step of the claim may be the harness's interface, which nothing reads.
+    let front = aim.needs.iter().filter_map(|id| session.plan().step(*id));
+    let fronts: Vec<_> = front
+        .filter(|it| it.outputs.contains(&format!("{harness}.rti")))
+        .collect();
+    let [front] = fronts.as_slice() else {
+        return Err(missing(verdict, what));
+    };
+    if front.kind != Kind::Interface {
+        return Err(missing(front, what));
+    }
+    for step in [*front, bodies, theorem] {
+        for end in ["rti", "rtc"] {
+            let (id, _) = maker(step, format!("{stem}.{end}"), Kind::Interface, what)?;
+            if id != interface {
+                return Err(missing(step, what));
+            }
+        }
+    }
+    for end in ["contracts", "contracts.below"] {
+        let (id, _) = maker(theorem, format!("{stem}.{end}"), Kind::Contracts, what)?;
+        if id != stated {
+            return Err(missing(theorem, what));
+        }
+    }
+    // What lists the tests is told of the library just what its interface is, but for the layouts that only that writes.
+    let mut command = vec![RATTLE.to_owned(), "test-list".to_owned()];
+    let mut words = read.command.iter().skip(2);
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--codegen-output" => drop(words.next()),
+            "--output" => {
+                words.next();
+                command.extend([word.clone(), list.clone()]);
+            }
+            _ => command.push(word.clone()),
+        }
+    }
+    is_just(session, listing, &command, &read.inputs, list)?;
+    // Each step of the library reads the same source.
+    let source = |of: &Step| -> Vec<_> {
+        let inputs = of.inputs.iter();
+        let inputs = inputs.filter(|(path, _)| {
+            let mut parts = path.splitn(4, '/').skip(2);
+            path.starts_with("crates/") && parts.next() == Some("src")
+        });
+        inputs.map(|(path, from)| (path.clone(), *from)).collect()
+    };
+    let wanted = source(read);
+    for step in [compiled, contracts, proved] {
+        if wanted.is_empty() || source(step) != wanted {
+            return Err(missing(step, "source of the library"));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a step that does anything but this.
+fn is_just(
+    session: &Session<'_>,
+    id: StepId,
+    command: &[String],
+    inputs: &BTreeMap<String, PlanFrom>,
+    output: &str,
+) -> Result<(), LedgerRejection> {
+    let step = session.plan().step(id);
+    let step = step.ok_or(LedgerRejection::UnknownStep { id: id.0 })?;
+    let is_it = step.command == command
+        && step.inputs == *inputs
+        && step.outputs == [output]
+        && !step.has_checkout
+        && step.kept.is_none();
+    is_it
+        .then_some(())
+        .ok_or_else(|| LedgerRejection::NotAProof {
+            step: step.name(),
+            command: step.command.join(" "),
+        })
+}
+
+/// Refuses a hosted build of anything but the bodies that this verdict is about. It compares its package's `main` with that of the
+/// verdict, so each of the steps between has to be the one that makes just that. What the programs that join and print do is only tested.
+fn compiles_the_proof(
+    session: &Session<'_>,
+    built: &Step,
+    verdict: &Step,
+    mir: &str,
+    harness: &str,
+) -> Result<(), LedgerRejection> {
+    let missing = |of: &Step| LedgerRejection::MissingStep {
+        crate_name: of.crate_name.clone(),
+        kind: "build of the proven test harness",
+    };
+    let maker = |of: &Step, path: &str| match of.inputs.get(path) {
+        Some(PlanFrom::Step(id)) => match session.plan().step(*id) {
+            Some(step) => Ok((*id, step)),
+            None => Err(LedgerRejection::UnknownStep { id: id.0 }),
+        },
+        _ => Err(missing(of)),
+    };
+    let name = harness
+        .strip_prefix("proofs/")
+        .ok_or_else(|| missing(built))?;
+    let entry = format!("{name}::main");
+    let (packed, joined) = (
+        format!("{harness}.hosted.json"),
+        format!("{harness}{HOSTED_JOINED}"),
+    );
+    let (proven, whole) = (
+        format!("{harness}{HOSTED_PROVEN}"),
+        format!("{harness}.whole"),
+    );
+    let ids = [
+        maker(built, &packed)?,
+        maker(built, &joined)?,
+        maker(built, &proven)?,
+    ];
+    let [(packing, _), (joining, both), (proving, printed)] = ids;
+    let tool = PlanFrom::Step(maker(printed, MIRTEXT)?.0);
+    let (linked, bodies) = maker(both, &whole)?;
+
+    let inputs = [(&packed, packing), (&joined, joining), (&proven, proving)];
+    let inputs = inputs.map(|(path, id)| (path.clone(), PlanFrom::Step(id)));
+    let is_build = built.command == Plan::new().hosted_build_command(&entry, None, false, false)
+        && built.inputs == inputs.into()
+        && built.outputs == [harness]
+        && !built.has_checkout;
+    if !is_build {
+        return Err(missing(built));
+    }
+    let prints = [
+        (
+            packing,
+            whole.as_str(),
+            PlanFrom::Step(linked),
+            Some(DESTROY),
+            &packed,
+        ),
+        (
+            joining,
+            whole.as_str(),
+            PlanFrom::Step(linked),
+            None,
+            &joined,
+        ),
+        (
+            proving,
+            mir,
+            *printed.inputs.get(mir).ok_or_else(|| missing(printed))?,
+            None,
+            &proven,
+        ),
+    ];
+    for (id, of, from, more, output) in prints {
+        let command = ["hosted-mirtext", "program", of, &entry]
+            .into_iter()
+            .chain(more);
+        let command: Vec<_> = command.map(str::to_owned).collect();
+        let inputs = [(of.to_owned(), from), (MIRTEXT.to_owned(), tool)].into();
+        is_just(session, id, &command, &inputs, output)?;
+    }
+    // All that the verdict has bodies of, in its order.
+    let after = verdict.command.iter().skip(1);
+    let named = verdict.command.iter().zip(after);
+    let named = named.filter(|it| it.0 == "--bodies");
+    let command = ["hosted-join", name].map(str::to_owned).into_iter();
+    let command: Vec<_> = command.chain(named.map(|it| it.1.clone())).collect();
+    let inputs = verdict.inputs.iter().filter(|it| it.0.ends_with(".rtb"));
+    let mut inputs: BTreeMap<_, _> = inputs.map(|(path, from)| (path.clone(), *from)).collect();
+    inputs.insert(JOIN.to_owned(), PlanFrom::Step(maker(bodies, JOIN)?.0));
+    is_just(session, linked, &command, &inputs, &whole)
+}
+
+/// The programs that print MIR and that join bodies.
+const MIRTEXT: &str = "proofs/mirtext";
+const JOIN: &str = "proofs/join";
 
 /// Those that a claim needs and that prove something.
 fn proof_steps(session: &Session<'_>, aim: &Aim) -> Vec<StepId> {

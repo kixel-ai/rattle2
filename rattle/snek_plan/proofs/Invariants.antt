@@ -8,11 +8,11 @@ from Rattle.snek_plan.crate.given use
     covers-all_before-given, covers-are_all-given, covers-are_apart-given, covers-are_in_order-given, covers-are_in-given, covers-are_libraries-given, covers-are_ours-given,
     covers-are_same-given, covers-comes_before-given, covers-is_before-given, covers-is_chain-given, covers-is_in-given,
     covers-is_name-given, covers-place_of-given, covers-reads-given, crates-contains-size-type, crates-is_one_of-given, memo-are_files-given, memo-are_used-given, memo-files_like-given, memo-used-given, steps-all_bodies-given, steps-all_typings-given, steps-contracts_below-given,
-    steps-interfaces-given, steps-logic-given, steps-name-given, steps-see-given
+    steps-interfaces-given, steps-joined_bodies-given, steps-logic-given, steps-name-given, steps-see-given
 from Rattle.snek_plan.specs.Crates use is_one_of
 from Rattle.snek_plan.specs.Plans use IsLess, IsLibrary, IsNew, IsNobody, IsPlaced, IsSomebody, is_letter, used
 from Rattle.snek_plan.specs.Steps use
-    all_bodies, all_typings, contracts_below, each_contracts, each_interface, interfaces, libraries, logic, name, see
+    all_bodies, all_typings, contracts_below, each_contracts, each_interface, interfaces, joined_bodies, libraries, logic, name, see
 
 abbrev pub crates-contains-size {𝓁} : crates-contains-size-type {𝓁}
 crates-contains-size path _ = length path.now
@@ -50,6 +50,13 @@ abbrev pub steps-all_typings {𝓁} : steps-all_typings-given {𝓁, _}
 steps-all_typings = record {
   loop-other = λ now.
     all_typings now.it.now.below now.other-iterator now.draft.old ≡ all_typings now.it.now.below now.made.now now.args.draft.old
+}
+
+abbrev pub steps-joined_bodies {𝓁} : steps-joined_bodies-given {𝓁, _}
+steps-joined_bodies = record {
+  loop-other = λ now.
+    joined_bodies now.it.now.below now.other-iterator now.draft.old
+    ≡ joined_bodies now.it.now.below now.made.now now.args.draft.old
 }
 
 abbrev pub steps-see {𝓁} : steps-see-given {𝓁, _}

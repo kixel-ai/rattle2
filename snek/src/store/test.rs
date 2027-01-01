@@ -549,9 +549,12 @@ fn seed_cache_serves_verified_hits_without_writing_to_seed() {
     )
     .unwrap();
     assert_eq!(store.look(key, Trust::Bytes), Found::Whole(outputs.clone()));
-    // Importing on hit materializes verified objects and the receipt into local so the native
-    // runner reads them from `local/steps` and subsequent seed pruning cannot break this run.
-    assert!(local.path().join("steps").join(key.to_string()).is_file());
+    // A hit makes the objects local, so that pruning the seed can't break this run. The receipt goes where the native runner of
+    // this run reads it, and nowhere that another run looks.
+    assert!(store.used_seed());
+    let receipt = store.steps().join(key.to_string());
+    assert!(receipt.starts_with(store.scratch()) && receipt.is_file());
+    assert!(!local.path().join("steps").join(key.to_string()).exists());
     for digest in outputs.values() {
         assert!(
             local
@@ -567,10 +570,6 @@ fn seed_cache_serves_verified_hits_without_writing_to_seed() {
     set_tree_mode(seed.path(), 0o755, 0o644);
     fs::remove_dir_all(seed.path()).unwrap();
 
-    assert_eq!(
-        store.look(key, Trust::Stamps),
-        Found::Whole(outputs.clone())
-    );
     for (path, digest) in &outputs {
         assert_eq!(
             format!(
@@ -580,11 +579,15 @@ fn seed_cache_serves_verified_hits_without_writing_to_seed() {
             *path
         );
     }
+    // No later run, as one that publishes, finds what only the seed had, and no pass can rest on it.
     let deps = crate::checked::Dependencies {
         steps: [key].into(),
         objects: outputs.values().copied().collect(),
     };
-    store.verify_pass(&deps).unwrap();
+    assert!(store.verify_pass(&deps).is_err());
+    let later = open(local.path());
+    assert_eq!(later.look(key, Trust::Bytes), Found::Nothing);
+    assert!(!later.used_seed());
 
     // New writes land only in local, never recreating seed.
     let extra_digest = store.add_bytes(b"candidate-only").unwrap();
@@ -647,4 +650,93 @@ fn damaged_seed_object_is_rejected_and_local_write_replaces_it() {
         fs::read(seed.path().join("objects").join(format!("{digest}.zst"))).unwrap(),
         b"not valid zstd"
     );
+}
+
+#[test]
+fn a_seeded_run_keeps_only_what_ran() {
+    let (seed, local) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let (seeded, _) = kept(seed.path(), &["seeded"]);
+    let (own, _) = kept(local.path(), &["own"]);
+    let store =
+        Store::open_with_seed(local.path(), Some(seed.path().into()), SystemTime::now()).unwrap();
+    assert!(matches!(store.look(own, Trust::Bytes), Found::Whole(_)));
+    assert!(!store.used_seed());
+    assert!(matches!(store.look(seeded, Trust::Bytes), Found::Whole(_)));
+    // The native runner reads both there, and writes what it ran.
+    let ran = Digest::of(b"ran");
+    let digest = store.add_bytes(b"what it made").unwrap();
+    let outputs: Outputs = [("proofs/a".to_owned(), digest)].into();
+    store.pack(ran, &[digest]).unwrap();
+    assert!(store.keep_ran(ran).is_err());
+    let text = serde_json::to_string(&Entry {
+        key: ran,
+        step: "a.step".to_owned(),
+        outputs: outputs.clone(),
+    })
+    .unwrap();
+    store
+        .seal(&store.steps().join(ran.to_string()), &text)
+        .unwrap();
+    store.keep_ran(ran).unwrap();
+    for key in [own, seeded, ran] {
+        assert!(store.steps().join(key.to_string()).is_file());
+    }
+    drop(store);
+    let store = open(local.path());
+    assert!(matches!(store.look(own, Trust::Bytes), Found::Whole(_)));
+    assert_eq!(store.look(ran, Trust::Bytes), Found::Whole(outputs));
+    assert_eq!(store.look(seeded, Trust::Bytes), Found::Nothing);
+}
+
+#[test]
+fn a_seed_is_what_its_path_leads_to() {
+    let folder = TempDir::new().unwrap();
+    let path = |it: &str| folder.path().join(it);
+    for it in [
+        "root",
+        "seed",
+        "unsafe-rust-runner/steps",
+        "custom-runner/more",
+    ] {
+        fs::create_dir_all(path(it)).unwrap();
+    }
+    fs::write(path("file"), "").unwrap();
+    let open = |root: &str, seed: &Path| {
+        Store::open_with_seed(&path(root), Some(seed.into()), SystemTime::now())
+            .map(|it| it.seed.clone())
+    };
+    let seed = fs::canonicalize(path("seed")).unwrap();
+    assert_eq!(open("root", &path("seed")).unwrap(), Some(seed));
+    assert_eq!(open("root", &path("root")).unwrap(), None);
+    assert_eq!(open("unsafe-rust-runner", &path("seed")).unwrap(), None);
+    let mut refused = vec![
+        path("gone"),
+        path("file"),
+        path("unsafe-rust-runner"),
+        path("unsafe-rust-runner/"),
+        path("unsafe-rust-runner/steps/.."),
+        path("custom-runner/more"),
+    ];
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        for (to, link) in [
+            ("unsafe-rust-runner", "harmless"),
+            ("harmless", "twice"),
+            ("custom-runner", "other"),
+            ("nowhere", "dangling"),
+        ] {
+            symlink(path(to), path(link)).unwrap();
+            refused.push(path(link));
+        }
+        symlink(path("root"), path("itself")).unwrap();
+        assert_eq!(open("root", &path("itself")).unwrap(), None);
+    }
+    for it in refused {
+        let error = open("root", &it).expect_err(&it.display().to_string());
+        assert!(
+            format!("{error:#}").contains("SNEK_SEED_CACHE"),
+            "{error:#}"
+        );
+    }
 }

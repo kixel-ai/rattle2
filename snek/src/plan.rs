@@ -39,7 +39,7 @@ pub const HOSTED_JOINED: &str = ".joined.json";
 /// package that it compiles.
 pub const HOSTED_PROVEN: &str = ".proven.json";
 /// What a thread of a hosted program calls at its end, which its `main` never reaches.
-const DESTROY: &str = "os::thread_local::destroy_all";
+pub(crate) const DESTROY: &str = "os::thread_local::destroy_all";
 /// Invalidates hosted executable steps when their lowering or emitter changes.
 const HOSTED_BACKEND_DIGEST: &str = env!("SNEK_HOSTED_DIGEST");
 /// Where a step has the result of linking the foreign code.
@@ -726,7 +726,7 @@ impl Plan {
         flags
     }
 
-    fn hosted_build_command(
+    pub(crate) fn hosted_build_command(
         &self,
         entry: &str,
         level: Option<Level>,

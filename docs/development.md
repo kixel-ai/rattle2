@@ -41,8 +41,8 @@ just on azure-x64 bootstrap     # run any recipe on a synced copy on another hos
 ```
 
 The merge queue runs its gate on the ARM64 `public-linux-arm64` runner. The scheduled
-  [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs on the `public-async` runner and keeps the x86-64-only proving,
-  mir2rs code-generation tests, and AVX2 fallback targets covered on `public-async`.
+[`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs x86-64 proving, mir2rs code-generation tests,
+the permanent mir2rs instruction-count gate and AVX2 fallback tests on `public-async`.
 
 ### Translation validation
 
@@ -58,7 +58,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 54 crates and four MIR fixtures on native targets and for 33 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 55 crates and four MIR fixtures on native targets and for 34 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -137,7 +137,9 @@ just kodecs-syntax-streams      # compare rattle/kodecs_h264 against kodecs-h264
 
 ```bash
 just bench [CRATE] [--hosted] [--base REV] [--compare-rs] [--wall] [--notes] [--no-fallback]  # measure Rattle native x86-64 binaries, or mir2llvm's for hosted crates
-just rs-bench [CRATE] [--base REV] [--wall]              # compare generated Rust via LLVM against upstreams or base
+just rs-bench [CRATE] [--base REV] [--wall]              # compare generated Rust with the original and optionally a commit
+just rs-bench --permanent --base REV --max-regression 0  # gate instruction counts as in the x86-64 nightly
+# Admit a new port with --allow-new BENCH or a reviewed regression with --allow-regression BENCH=PCT.
 just rs-inspect CRATE [--bench NAME] [--base REV]        # attribute generated Rust instructions back to .rt lines
 just llvm-bench run|compile     # compare mir2llvm runtime or compile time against mir2rs and Rattle
 just web-bench [web]            # compare mir2llvm wasm32 against mir2rs and moq/js (`web` for streams/WebCodecs)

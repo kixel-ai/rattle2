@@ -1,0 +1,59 @@
+//! Scalar compiler fixtures. Both fold the output into an order-sensitive checksum.
+#![total]
+#![never_panics]
+
+mod calls;
+
+/// Read MSB first. After n zeros and a one, the next n bits complete a
+/// positive code word. Ignore a truncated word or a prefix wider than u64.
+pub fn prefixes(bytes: &[u8]) -> u64 {
+    let mut sum = 0u64;
+    let mut left = 0u8;
+    let mut word = 0u64;
+    for &byte in bytes {
+        for i in 0..8 {
+            let bit = ((byte >> (7 - i)) & 1) as u64;
+            if word == 0 {
+                if bit == 0 {
+                    if left == 63 {
+                        return sum;
+                    }
+                    left += 1;
+                    continue;
+                }
+                word = 1;
+            } else {
+                word = (word << 1) | bit;
+                left -= 1;
+            }
+            if left == 0 {
+                sum = sum.rotate_left(5) ^ word;
+                word = 0;
+            }
+        }
+    }
+    sum
+}
+
+/// Fold each sample's distance from the mean of its two neighbours.
+pub fn residuals(bytes: &[u8]) -> u64 {
+    let mut sum = 0u64;
+    for i in 2..bytes.len() {
+        let mean = (bytes[i - 2] as u64 + bytes[i] as u64) / 2;
+        sum = sum.rotate_left(5) ^ mean.abs_diff(bytes[i - 1] as u64);
+    }
+    sum
+}
+
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    0
+}

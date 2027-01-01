@@ -48,7 +48,7 @@ pub fn run(words: &Inspect) -> Result<()> {
     let fallback = host.manifest.root().mir_url.as_deref();
     let tree = words.base.as_ref().map(|it| {
         let tree = Tree::of(&host.repo, Tree::commit(&host.repo, it)?)?;
-        fetch_mir(&tree.repo()?, fallback)
+        fetch_mir(&tree.repo()?, fallback, false)
             .with_context(|| format!("can't build {}", tree.commit))?;
         anyhow::Ok(tree)
     });

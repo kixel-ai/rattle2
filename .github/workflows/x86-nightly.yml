@@ -1,6 +1,6 @@
 name: x86-64 nightly
 
-# Runs x86-64-only proving, mir2rs code-generation tests, and SIMD targets that the ARM64 merge queue skips.
+# Covers x86-64 proving, mir2rs code generation and instruction counts, and SIMD targets skipped on ARM64.
 on:
   workflow_dispatch:
   schedule:
@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: x86-nightly-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
@@ -23,7 +24,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # HEAD~1 on the first successful run
       - name: Run x86-64 proving and mir2rs code-generation tests
         run: exec nix develop --command quest test --tier gate --all --only prove --only prove-end-to-end --only tools
       - name: Run x86-64 SIMD targets
         run: exec nix develop --command rattle/snek.sh test --strict-targets --target avx2 --target no-avx2 --target no-fma
+      - name: Resolve the last green x86-64 nightly on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/x86-nightly.yml/runs"
+          BASE_SHA=$(nix develop --command gh api "$runs?branch=main&status=success&per_page=1" \
+            --jq 'if .total_count == 0 then "first" else .workflow_runs[0].head_sha end')
+          if [[ "$BASE_SHA" == first ]]; then
+            BASE_SHA=$(git rev-parse --verify HEAD~1)
+          fi
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          git fetch --depth=1 origin "$BASE_SHA"
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
+      - name: Gate permanent mir2rs instruction counts
+        run: |
+          # Admit only the two new cases while the last green tree predates the fixture.
+          args=()
+          fixture=$(git ls-tree "$BASE_SHA" -- rattle/bit_loops)
+          if [[ -z "$fixture" ]]; then
+            args+=(--allow-new prefixes_port --allow-new residuals_port)
+          fi
+          # Five uncached runs on x86-64 had identical counts for all 25 ports.
+          exec nix develop --command just rs-bench --permanent --base "$BASE_SHA" --max-regression 0 "${args[@]}"
+      - name: Check that extra instructions fail the gate
+        run: exec nix develop .#bench --command quest gate snek/tests/rs-bench.sh "${CARGO_TARGET_DIR:-target}/release/snek"

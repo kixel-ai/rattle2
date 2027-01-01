@@ -29,7 +29,19 @@ pub struct Bench {
     /// All that have `[[rs.benches]]` in their snek.toml, without one
     #[arg(value_name = "CRATE")]
     crates: Vec<String>,
-    /// Compare the ports with those of this commit instead of with their originals
+    /// Measure the self-contained compiler suite without preparing upstream sources
+    #[arg(long, conflicts_with = "crates")]
+    permanent: bool,
+    /// Fail if any port's instruction count grows by more than PCT percent
+    #[arg(long, requires = "base", conflicts_with = "wall", value_name = "PCT", value_parser = percent)]
+    max_regression: Option<f64>,
+    /// Admit a new benchmark by exact port name (repeatable)
+    #[arg(long, requires = "max_regression", value_name = "BENCH")]
+    allow_new: Vec<String>,
+    /// Give one benchmark a reviewed higher limit (repeatable)
+    #[arg(long, requires = "max_regression", value_name = "BENCH=PCT", value_parser = waiver)]
+    allow_regression: Vec<(String, f64)>,
+    /// Also compare the ports with those of this commit
     #[arg(long, value_name = "COMMIT")]
     base: Option<String>,
     /// Take the CPU time of all their threads on this host instead, which moves with its load, also of those that run many
@@ -40,14 +52,35 @@ pub struct Bench {
     pub json: bool,
 }
 
+// Require every suite member to have a manifest and at least one benchmark.
+const PERMANENT: [&str; 5] = ["bit_loops", "loudness", "slab", "wait", "wire_simd"];
+
+fn percent(text: &str) -> Result<f64, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .ok_or_else(|| format!("expected a non-negative finite percentage, got {text}"))
+}
+
+fn waiver(text: &str) -> Result<(String, f64), String> {
+    let (name, limit) = text.rsplit_once('=').ok_or("expected BENCH=PCT")?;
+    Ok((name.to_owned(), percent(limit)?))
+}
+
 /// A benchmark of a port.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Serialize)]
 struct Row {
     #[serde(rename = "crate")]
     name: String,
     benchmark: String,
     #[serde(flatten)]
     cost: Cost,
+    port_over_original: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    port_over_base: Option<f64>,
+    /// With --base, keep the original alongside the comparison.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original: Option<Other>,
     /// The original's, or the same one of the commit unless it lacks that.
     #[serde(skip_serializing_if = "Option::is_none")]
     other: Option<Other>,
@@ -66,8 +99,16 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     base: Option<String>,
     benchmarks: Vec<Row>,
+    text_bytes: BTreeMap<String, Size>,
     /// The programs that have nothing to compare.
     without: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct Size {
+    head: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    base: Option<u64>,
 }
 
 /// One `[[bench]]` of a package, and the crates whose ports it runs.
@@ -100,11 +141,18 @@ pub(super) fn targets<'a>(
 }
 
 pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
-    let (targets, without) = targets(manifest, &words.crates)?;
+    let permanent = PERMANENT.map(str::to_owned);
+    let selected = if words.permanent {
+        &permanent[..]
+    } else {
+        &words.crates
+    };
+    let (targets, without) = targets(manifest, selected)?;
+    let mut text_bytes = BTreeMap::new();
     let base = words
         .base
         .as_ref()
-        .map(|it| Base::new(repo, it, words.wall));
+        .map(|it| Base::new(repo, it, words.wall, words.permanent));
     let mut base = base.transpose()?;
     let mut rows = Vec::new();
     for ((package, target), crates) in &targets {
@@ -112,6 +160,10 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
         let mut wanted = Vec::new();
         for (name, it) in crates {
             let pairs = it.compared(name, words.wall);
+            ensure!(
+                !words.permanent || !pairs.is_empty(),
+                "{name} has no permanent benchmarks for {target}"
+            );
             if !pairs.is_empty() {
                 wanted.push((name.clone(), pairs));
             }
@@ -120,7 +172,7 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
             continue;
         }
         let harness = harness(crates)?;
-        upstream::prepare(&repo.root, manifest, harness)?;
+        prepare(repo, manifest, package, harness, words.permanent)?;
         let here = Swole::new(&repo.root, package, target, words.wall)?;
         let mut pairs = Vec::new();
         for (name, wanted) in &wanted {
@@ -128,36 +180,42 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
                 .with_context(|| format!("the benches of {name}, in {package}"))?;
             pairs.extend(paired.into_iter().map(|it| (name.clone(), it)));
         }
-        let ports = pairs.iter().map(|(_, [port, _])| port);
-        let originals = pairs.iter().map(|(_, [_, original])| original);
-        let (now, others) = match &mut base {
-            None => (here.costs(&ports.chain(originals).collect())?, None),
-            Some(base) => {
-                let ports = ports.collect();
-                let there = base.costs(package, target, harness, &ports)?;
-                (here.costs(&ports)?, Some(there))
+        let now = here.costs(&pairs.iter().flat_map(|(_, both)| both).collect())?;
+        let ports = pairs.iter().map(|(_, [port, _])| port).collect();
+        let names: BTreeSet<_> = wanted.iter().map(|(name, _)| name.as_str()).collect();
+        let there = base
+            .as_mut()
+            .map(|base| base.measure(package, target, harness, &ports, &names))
+            .transpose()?;
+        for name in names {
+            if !text_bytes.contains_key(name) {
+                let head = code_size(&repo.root, name)?;
+                let base = there
+                    .as_ref()
+                    .and_then(|it| it.text_bytes.get(name).copied());
+                text_bytes.insert(name.to_owned(), Size { head, base });
             }
-        };
+        }
         for (name, [port, original]) in pairs {
-            let cost = now
-                .get(&port)
-                .with_context(|| format!("swole left out {port}"))?;
-            let other = match &others {
-                Some(it) => it.get(&port).map(|it| (&port, it)),
-                None => Some((
-                    &original,
-                    now.get(&original).context("swole left out an original")?,
-                )),
+            let cost = |bench: &str| {
+                now.get(bench)
+                    .copied()
+                    .with_context(|| format!("swole left out {bench}"))
             };
-            rows.push(Row {
+            let original = Other {
+                cost: cost(&original)?,
+                benchmark: original,
+            };
+            let prior = there.as_ref().and_then(|it| it.costs.get(&port)).copied();
+            let cost = cost(&port)?;
+            rows.push(Row::new(
                 name,
-                cost: *cost,
-                other: other.map(|(benchmark, cost)| Other {
-                    benchmark: benchmark.clone(),
-                    cost: *cost,
-                }),
-                benchmark: port,
-            });
+                port,
+                cost,
+                original,
+                prior,
+                there.is_some(),
+            )?);
         }
     }
     // One crate may be in several packages.
@@ -170,18 +228,92 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
         },
         base: base.map(|it| it.commit.clone()),
         benchmarks: rows,
+        text_bytes,
         without,
     })
 }
 
+fn prepare(
+    repo: &Repo,
+    manifest: &Manifest,
+    package: &str,
+    harness: &str,
+    permanent: bool,
+) -> Result<()> {
+    if !permanent {
+        return upstream::prepare(&repo.root, manifest, harness);
+    }
+    ensure!(
+        !Path::new(package).starts_with("parity")
+            && package == harness
+            && manifest.sources(harness)?.is_none()
+            && !repo.root.join(harness).join("fetch.sh").exists(),
+        "{package} requires upstream sources or a parity harness, refused by --permanent"
+    );
+    Ok(())
+}
+
+/// Sum code sections of the generated library alone, excluding Rust metadata,
+/// the benchmark driver, original implementation and wrapper crate.
+fn code_size(root: &Path, name: &str) -> Result<u64> {
+    let folder = root.join("generated").join(name);
+    let messages = output(Command::new("cargo").current_dir(&folder).args([
+        "build",
+        "--lib",
+        "--profile",
+        "bench",
+        "--message-format=json-render-diagnostics",
+    ]))?;
+    for line in messages.lines() {
+        let message: serde_json::Value = serde_json::from_str(line)?;
+        if message.pointer("/target/name").and_then(|n| n.as_str()) == Some(name)
+            && let Some(files) = message.get("filenames").and_then(|f| f.as_array())
+            && let Some(path) = files
+                .iter()
+                .filter_map(|f| f.as_str())
+                .find(|p| p.ends_with(".rlib"))
+        {
+            let sections = output(Command::new("size").args(["-A", path]))?;
+            let mut total = None;
+            for section in sections.lines() {
+                let mut fields = section.split_whitespace();
+                if fields
+                    .next()
+                    .is_some_and(|it| it == ".text" || it.starts_with(".text."))
+                {
+                    let bytes = fields
+                        .next()
+                        .context("missing .text size")?
+                        .parse::<u64>()?;
+                    total = Some(
+                        total
+                            .unwrap_or(0u64)
+                            .checked_add(bytes)
+                            .context(".text size overflow")?,
+                    );
+                }
+            }
+            return total.with_context(|| format!("no .text section in {path}"));
+        }
+    }
+    anyhow::bail!("cargo built no library for {name}")
+}
+
 /// What each benchmark costs, by its name without its file.
 type Costs = BTreeMap<String, Cost>;
+
+#[derive(Default, Serialize, Deserialize)]
+struct Measurement {
+    costs: Costs,
+    text_bytes: BTreeMap<String, u64>,
+}
 
 /// The commit to compare with. Its files are only fetched and built for what no earlier run counted.
 struct Base<'a> {
     repo: &'a Repo,
     commit: String,
     by_clock: bool,
+    permanent: bool,
     tree: Option<Tree>,
     store: Store,
     /// All that decides its counts apart from its files.
@@ -189,7 +321,7 @@ struct Base<'a> {
 }
 
 impl<'a> Base<'a> {
-    fn new(repo: &'a Repo, name: &str, by_clock: bool) -> Result<Self> {
+    fn new(repo: &'a Repo, name: &str, by_clock: bool, permanent: bool) -> Result<Self> {
         let mut tools = vec![
             output(Command::new("rustc").arg("-vV"))?,
             output(Command::new("swole").args(["fingerprint", "sim"])).context(NO_SWOLE)?,
@@ -207,6 +339,7 @@ impl<'a> Base<'a> {
             repo,
             commit: Tree::commit(repo, name)?,
             by_clock,
+            permanent,
             tree: None,
             store: Store::open(&crate::cache()?, SystemTime::now())?,
             tools,
@@ -214,19 +347,30 @@ impl<'a> Base<'a> {
     }
 
     /// Of those that the commit has.
-    fn costs(
+    fn measure(
         &mut self,
         package: &str,
         target: &str,
         harness: &str,
         names: &BTreeSet<&String>,
-    ) -> Result<Costs> {
+        crates: &BTreeSet<&str>,
+    ) -> Result<Measurement> {
         const COSTS: &str = "costs";
         let tools = self.tools.iter().map(String::as_str);
-        let parts = ["snek rs bench --base", &self.commit, package, target]
-            .into_iter()
-            .chain(tools);
-        let parts = parts.chain(names.iter().map(|it| it.as_str()));
+        let parts = [
+            "snek rs bench --base v2",
+            &self.commit,
+            package,
+            target,
+            harness,
+            if self.permanent { "permanent" } else { "all" },
+        ]
+        .into_iter()
+        .chain(tools);
+        let parts = parts
+            .chain(crates.iter().copied())
+            .chain([""])
+            .chain(names.iter().map(|it| it.as_str()));
         let key = Digest::of_parts(parts.map(str::as_bytes));
         // A time is of the host's load too, so it is never kept.
         if !self.by_clock
@@ -242,7 +386,7 @@ impl<'a> Base<'a> {
             None => {
                 let tree = Tree::of(self.repo, self.commit.clone())?;
                 let fallback = self.repo.manifest()?.root().mir_url.clone();
-                fetch_mir(&tree.repo()?, fallback.as_deref())
+                fetch_mir(&tree.repo()?, fallback.as_deref(), self.permanent)
                     .with_context(|| format!("can't build {}", self.commit))?;
                 tree
             }
@@ -250,22 +394,34 @@ impl<'a> Base<'a> {
         let repo = tree.repo()?;
         let root = repo.root.clone();
         self.tree = Some(tree);
-        let mut costs = Costs::new();
+        let mut measured = Measurement::default();
         if has(&root, package, target) {
-            upstream::prepare(&root, &repo.manifest()?, harness)
+            prepare(&repo, &repo.manifest()?, package, harness, self.permanent)
                 .with_context(|| format!("can't build {}", self.commit))?;
             let there = Swole::new(&root, package, target, self.by_clock);
             let there = there.with_context(|| format!("{package} of {}", self.commit))?;
             let known = names.iter().copied().filter(|it| there.names.contains(it));
-            costs = there.costs(&known.collect())?;
+            measured.costs = there.costs(&known.collect())?;
+            for &name in crates {
+                if root
+                    .join("generated")
+                    .join(name)
+                    .join("Cargo.toml")
+                    .is_file()
+                {
+                    measured
+                        .text_bytes
+                        .insert(name.to_owned(), code_size(&root, name)?);
+                }
+            }
         }
         if !self.by_clock {
-            let digest = self.store.add_bytes(&serde_json::to_vec(&costs)?)?;
+            let digest = self.store.add_bytes(&serde_json::to_vec(&measured)?)?;
             let step = format!("{target}.base");
             self.store
                 .keep(key, &step, &[(COSTS.to_owned(), digest)].into())?;
         }
-        Ok(costs)
+        Ok(measured)
     }
 }
 
@@ -282,9 +438,16 @@ pub(super) fn harness<'a, N>(crates: &[(N, &'a snek::manifest::Bench)]) -> Resul
 
 /// Gets the MIR that a commit's builds read, which has the hashes that it says.
 /// When an older commit predates `mir-url` in `snek.toml`, falls back to the current checkout's `mir-url`.
-pub(super) fn fetch_mir(repo: &Repo, fallback_mir_url: Option<&str>) -> Result<()> {
+pub(super) fn fetch_mir(
+    repo: &Repo,
+    fallback_mir_url: Option<&str>,
+    permanent: bool,
+) -> Result<()> {
     let manifest = repo.manifest()?;
-    let folders = crate::programs(&manifest, &[])?;
+    let mut folders = crate::programs(&manifest, &[])?;
+    if permanent {
+        folders.retain(|it| PERMANENT.contains(&module_name(it).as_str()));
+    }
     let releases = Releases::of(manifest.root()).or_base(fallback_mir_url);
     let mirs = Mirs::new(&crate::cache()?, Kind::Mir);
     releases.fetch(
@@ -397,7 +560,11 @@ impl Swole {
             "--report",
             &utf8(&report)?,
         ])?;
-        costs_in(&fs::read_to_string(report)?, self.by_clock)
+        let costs = costs_in(&fs::read_to_string(report)?, self.by_clock)?;
+        for name in names {
+            ensure!(costs.contains_key(*name), "swole left out {name}");
+        }
+        Ok(costs)
     }
 }
 
@@ -431,7 +598,120 @@ fn costs_in(text: &str, by_clock: bool) -> Result<Costs> {
     Ok(costs)
 }
 
+impl Row {
+    fn new(
+        name: String,
+        benchmark: String,
+        cost: Cost,
+        original: Other,
+        prior: Option<Cost>,
+        against_base: bool,
+    ) -> Result<Self> {
+        let ratio = |other: Cost| {
+            ensure!(other.cost > 0 && cost.cost > 0, "zero cost for {benchmark}");
+            Ok(cost.cost as f64 / other.cost as f64)
+        };
+        let port_over_original = ratio(original.cost)?;
+        let port_over_base = prior.map(ratio).transpose()?;
+        let (other, original) = if against_base {
+            (
+                prior.map(|cost| Other {
+                    benchmark: benchmark.clone(),
+                    cost,
+                }),
+                Some(original),
+            )
+        } else {
+            (Some(original), None)
+        };
+        Ok(Self {
+            name,
+            benchmark,
+            cost,
+            original,
+            other,
+            port_over_base,
+            port_over_original,
+        })
+    }
+}
+
 impl Report {
+    /// Check before printing so a failure gets exactly one CLI error document.
+    pub fn gate(&self, words: &Bench) -> Result<()> {
+        let Some(limit) = words.max_regression else {
+            return Ok(());
+        };
+        let commit = self
+            .base
+            .as_deref()
+            .context("a regression gate requires --base")?;
+        ensure!(!self.benchmarks.is_empty(), "no instruction counts to gate");
+        let mut exceptions = BTreeMap::new();
+        for (name, pct) in words.allow_new.iter().map(|n| (n, None)).chain(
+            words
+                .allow_regression
+                .iter()
+                .map(|(n, pct)| (n, Some(*pct))),
+        ) {
+            ensure!(
+                exceptions.insert(name, pct).is_none(),
+                "duplicate allowance for {name}"
+            );
+            ensure!(
+                self.benchmarks
+                    .iter()
+                    .filter(|row| row.benchmark == *name)
+                    .count()
+                    == 1,
+                "allowance for {name} must match exactly one benchmark"
+            );
+        }
+        let mut failed = String::new();
+        for row in &self.benchmarks {
+            let name = &row.benchmark;
+            let allowance = exceptions.get(name);
+            let Some(base) = &row.other else {
+                if allowance == Some(&None) {
+                    eprintln!("allowed new benchmark {name}");
+                } else {
+                    writeln!(
+                        failed,
+                        "{} {name} missing from {commit} (use --allow-new '{name}')",
+                        row.name
+                    )?;
+                }
+                continue;
+            };
+            let (head, base) = (row.cost.cost, base.cost.cost);
+            let delta = head.saturating_sub(base) as f64 * 100.0 / base as f64;
+            let max = if let Some(Some(pct)) = allowance {
+                ensure!(
+                    delta > limit,
+                    "{name} is within {limit}%, remove --allow-regression"
+                );
+                ensure!(*pct > limit, "override for {name} must exceed {limit}%");
+                eprintln!("allowed regression for {name} up to {pct}% (global {limit}%)");
+                *pct
+            } else {
+                ensure!(
+                    allowance.is_none(),
+                    "{name} is present in {commit}, remove --allow-new"
+                );
+                limit
+            };
+            if delta > max {
+                writeln!(
+                    failed,
+                    "{} {name}: base {base}, head {head}, +{delta:.4}% exceeds {max}%\n  just rs-inspect {} --base {commit}",
+                    row.name, row.name
+                )?;
+            }
+        }
+        ensure!(failed.is_empty(), "instruction gate failed:\n{failed}");
+        Ok(())
+    }
+
     /// A table for people, with a mean for each crate.
     pub fn text(&self) -> Result<String> {
         let mut text = String::new();
@@ -450,7 +730,11 @@ impl Report {
             let own = self.benchmarks.iter().filter(|it| it.name == *name);
             let has_clock = self.unit == Unit::CpuNanoseconds;
             let head = [name, &against, "port", "change"];
-            let mut rows = vec![row(head, [&against, "port"], has_clock)];
+            let mut header = row(head, [&against, "port"], has_clock);
+            if self.base.is_some() {
+                header.extend(["port / base".to_owned(), "port / original".to_owned()]);
+            }
+            let mut rows = vec![header];
             let mut pairs = Vec::new();
             for it in own {
                 let other = it.other.as_ref().map(|it| it.cost);
@@ -463,9 +747,25 @@ impl Report {
                     change,
                 ];
                 row.extend(clock([other, Some(it.cost)], has_clock));
+                if self.base.is_some() {
+                    row.push(
+                        it.port_over_base
+                            .map_or_else(|| "new".to_owned(), |v| format!("{v:.4}")),
+                    );
+                    row.push(format!("{:.4}", it.port_over_original));
+                }
                 rows.push(row);
             }
             write!(text, "\n{}", columns(&rows))?;
+            let size = self
+                .text_bytes
+                .get(name)
+                .with_context(|| format!("no .text size for {name}"))?;
+            write!(text, "generated .text: {} bytes", size.head)?;
+            if let Some(base) = size.base {
+                write!(text, " (base {base} bytes)")?;
+            }
+            writeln!(text)?;
             if !pairs.is_empty() {
                 let ratio = mean_ratio(pairs.iter().copied())?;
                 writeln!(

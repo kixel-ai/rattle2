@@ -1,0 +1,21 @@
+deps = ["record"]
+
+[rs]
+test-32bit = true
+exports = ["bit_loops::prefixes", "bit_loops::residuals"]
+interpreted = ["bit_loops::prefixes", "bit_loops::residuals"]
+calls = "bit_loops::recorded"
+
+[[rs.benches]]
+package = "generated/bit_loops"
+name = "loops"
+pairs = [
+  [
+    "prefixes_port",
+    "prefixes_rust",
+  ],
+  [
+    "residuals_port",
+    "residuals_rust",
+  ],
+]

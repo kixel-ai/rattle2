@@ -24,21 +24,35 @@ fn counted(cost: u64) -> Cost {
 }
 
 fn row(name: &str, cost: Cost, other: Option<Cost>) -> Row {
-    let benchmark = format!("{name}[port]");
-    Row {
-        name: name.to_owned(),
+    Row::new(
+        name.into(),
+        format!("{name}[port]"),
         cost,
-        other: other.map(|cost| Other {
+        Other {
             benchmark: format!("{name}[original]"),
-            cost,
-        }),
-        benchmark,
-    }
+            cost: other.unwrap_or(counted(25)),
+        },
+        None,
+        other.is_none(),
+    )
+    .unwrap()
 }
 
 fn report(base: Option<String>, benchmarks: Vec<Row>) -> Report {
     Report {
         unit: Unit::Instructions,
+        text_bytes: benchmarks
+            .iter()
+            .map(|it| {
+                (
+                    it.name.clone(),
+                    Size {
+                        head: 1234,
+                        base: base.as_ref().map(|_| 1000),
+                    },
+                )
+            })
+            .collect(),
         base,
         benchmarks,
         without: vec!["spike".to_owned()],
@@ -127,4 +141,119 @@ fn a_benchmark_that_the_commit_lacks_is_new() {
     assert!(text.contains("cccccccccccc") && text.contains("new") && !text.contains("mean"));
     // Only a clock has this.
     assert!(!text.contains("elapsed"));
+}
+
+fn parse(flags: &str) -> Result<Bench, clap::Error> {
+    use clap::Parser;
+    let args = "snek rs bench"
+        .split_whitespace()
+        .chain(flags.split_whitespace());
+    let crate::Task::Rs {
+        task: crate::rs::Task::Bench(it),
+    } = crate::Cli::try_parse_from(args)?.command
+    else {
+        unreachable!()
+    };
+    Ok(it)
+}
+
+#[test]
+fn only_instruction_comparisons_can_gate() {
+    for flags in [
+        "--max-regression 0",
+        "--base HEAD --wall --max-regression 0",
+        "--base HEAD --max-regression NaN",
+        "--base HEAD --max-regression inf",
+        "--base HEAD --max-regression -1",
+        "--allow-new a",
+        "--base HEAD --max-regression 0 --allow-regression a=NaN",
+        "--permanent moq_wire",
+    ] {
+        assert!(parse(flags).is_err(), "{flags}");
+    }
+    assert!(parse("--base HEAD --wall").is_ok());
+}
+
+fn comparison(name: &str, head: u64, base: Option<u64>) -> Row {
+    Row::new(
+        "bit_loops".into(),
+        name.into(),
+        counted(head),
+        Other {
+            benchmark: "rust".into(),
+            cost: counted(50),
+        },
+        base.map(counted),
+        true,
+    )
+    .unwrap()
+}
+
+fn gate(rows: Vec<Row>, flags: &str) -> Result<()> {
+    let words = parse(&format!("--base HEAD --max-regression 0.5 {flags}")).unwrap();
+    report(Some("abcd".into()), rows).gate(&words)
+}
+
+#[test]
+fn counts_gate_per_benchmark_including_the_boundary() {
+    let rows = || {
+        vec![
+            comparison("fast", 1, Some(200)),
+            comparison("slow", 202, Some(200)),
+        ]
+    };
+    gate(vec![comparison("same", 201, Some(200))], "").unwrap();
+    let failure = gate(rows(), "").unwrap_err().to_string();
+    assert!(failure.contains("slow: base 200, head 202, +1.0000%"));
+    assert!(failure.contains("just rs-inspect bit_loops --base abcd"));
+    gate(rows(), "--allow-regression slow=1").unwrap();
+    let stale = gate(
+        vec![comparison("slow", 201, Some(200))],
+        "--allow-regression slow=1",
+    )
+    .unwrap_err();
+    assert!(stale.to_string().contains("remove --allow-regression"));
+    for flags in [
+        "--allow-regression slow=0.9",
+        "--allow-regression fast=1",
+        "--allow-regression slow=1 --allow-regression slow=2",
+        "--allow-new slow",
+    ] {
+        assert!(gate(rows(), flags).is_err(), "{flags}");
+    }
+}
+
+#[test]
+fn new_benchmarks_require_individual_explicit_admission() {
+    let rows = || vec![comparison("a", 10, None), comparison("b", 20, None)];
+    let failure = gate(rows(), "").unwrap_err().to_string();
+    for name in ["a", "b"] {
+        assert!(failure.contains(&format!("{name} missing from abcd")));
+    }
+    assert!(gate(rows(), "--allow-new a").is_err());
+    assert!(gate(rows(), "--allow-new a --allow-regression b=5").is_err());
+    gate(rows(), "--allow-new a --allow-new b").unwrap();
+}
+
+#[test]
+fn show_both_ratios_and_library_size() {
+    let report = report(Some("abcd".into()), vec![comparison("loop", 100, Some(80))]);
+    let text = report.text().unwrap();
+    for part in [
+        "port / original",
+        "port / base",
+        "2.0000",
+        "1.2500",
+        ".text: 1234 bytes (base 1000 bytes)",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    let json = serde_json::to_value(report).unwrap();
+    let row = &json["benchmarks"][0];
+    assert_eq!(row["port_over_base"], 1.25);
+    assert_eq!(row["port_over_original"], 2.0);
+    assert_eq!(
+        json["text_bytes"]["bit_loops"],
+        serde_json::json!({"head":1234,"base":1000})
+    );
 }

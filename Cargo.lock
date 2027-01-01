@@ -53,6 +53,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bit_loops"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "swole",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

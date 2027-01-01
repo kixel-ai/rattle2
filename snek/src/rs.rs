@@ -188,6 +188,7 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
         Task::Bench(words) => {
             let (manifest, repo) = open()?;
             let done = bench::run(&repo, &manifest, &words)?;
+            done.gate(&words)?;
             if words.json {
                 println!("{}", crate::json(&done)?);
             } else {

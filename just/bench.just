@@ -5,7 +5,7 @@
 bench *args: toolchain
     nix develop .#bench --command nix/with-llvm.sh quest gate rattle/snek.sh bench {{ args }}
 
-# Count the instructions of each port's Rust, through LLVM, beside those of what it was ported from, or of a commit's port (`--base COMMIT`). `--wall` takes the CPU time of all their threads instead, also of those that run many. It gets the originals from GitHub.
+# Count Rust instructions against the original and optionally a commit. Gate self-contained ports with `--permanent --base COMMIT --max-regression PCT`. Other suites can fetch originals from GitHub.
 [group('bench')]
 rs-bench *args:
     nix develop .#bench --command quest gate cargo run --release -q -p snek -- rs bench {{ args }}

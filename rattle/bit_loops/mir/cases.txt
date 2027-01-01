@@ -1,0 +1,16 @@
+prefixes  0 miri
+prefixes 00 0 miri
+prefixes ff 35468117025 miri
+prefixes 04b1ff0053 1272888460321 miri
+prefixes 0000000000000000 0 miri
+prefixes 0000000000000001fffffffffffffffe 18446744073709551615 miri
+prefixes 00ff00 510 miri
+prefixes 01020304 4321 miri
+residuals  0 miri
+residuals 00 0 miri
+residuals ff 0 miri
+residuals 04b1ff0053 54345 miri
+residuals 0000000000000000 0 miri
+residuals 0000000000000001fffffffffffffffe 4328253292545 miri
+residuals 00ff00 255 miri
+residuals 01020304 0 miri

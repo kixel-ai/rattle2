@@ -1,0 +1,12 @@
+use crate::{prefixes, residuals};
+use record::{Log, call};
+
+struct Here;
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    let bytes = [0x04, 0xb1, 0xff, 0, 0x53];
+    call!(log, prefixes(&bytes));
+    call!(log, residuals(&bytes));
+    log.into_text()
+}

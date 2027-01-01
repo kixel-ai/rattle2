@@ -87,6 +87,8 @@ c = true
 c = true
 unreached = ["f1098.swap_bytes", "s17.LEDGER"]
 
+["rattle/bit_loops"]
+
 ["rattle/boundary"]
 native = ["linux-arm64"]
 simd = true

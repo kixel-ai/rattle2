@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bit_loops.crate.given use prefixes-given
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+
+abbrev pub reading : ℕ → ℕ → Type 0
+reading left word = (left ≤ 63) × (0 < word → 0 < left)
+
+abbrev pub prefixes {𝓁} : prefixes-given {𝓁, _}
+prefixes = record {
+  loop-byte = λ now. reading now.left now.word;
+  loop-i = λ now. reading now.left now.word;
+}

@@ -2,7 +2,7 @@
 
 > snek takes code that Rattle proved to other platforms and languages. Rattle is Anthropic's Rust-like language whose contracts and proofs are checked by a machine, and it only compiles for x86-64 Linux. snek starts from its proven MIR.
 
-Unofficial, and not affiliated with Anthropic. Rattle's proof is about its 64-bit MIR. SMT solvers validate pre-optimization LLVM IR against that MIR for reachable functions in 54 crates on native targets and 33 of those crates on wasm32. LLVM optimizations, machine code and runtimes are tested only. x86-64 Linux, ARM64 Linux and ARM64 macOS can prove. Say which is which whenever you report a result.
+Unofficial, and not affiliated with Anthropic. Rattle's proof is about its 64-bit MIR. SMT solvers validate pre-optimization LLVM IR against that MIR for reachable functions in 55 crates on native targets and 34 of those crates on wasm32. LLVM optimizations, machine code and runtimes are tested only. x86-64 Linux, ARM64 Linux and ARM64 macOS can prove. Say which is which whenever you report a result.
 
 You have no training data on Rattle, and it isn't Rust. Read both skills before you write any.
 

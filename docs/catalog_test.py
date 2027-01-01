@@ -357,7 +357,7 @@ class Catalog(unittest.TestCase):
             "`low` isn't there. The other 1 crates are C, CPython, JNI and Node-API bindings.\n\n"
             "| `linux-x64` including C and JNI bindings, and the same elsewhere | 1,234 | 2 | 1 |\n| `wasm32` including web wrappers | 1,234 | 1 | 3 |\n\n"
             "Each is in exactly one place. Of 8 crates:\n\n| Covered | 3 | a |\n| `excluded` | 2 | b |\n| `shadow-exempt` | 3 | c |\n\n"
-            "**`just ci` validates 1 crates and one files for wasm32**\n"
+            "**`just ci-release` validates 1 crates and one files for wasm32**\n"
         )
         development = "# Development\n\nIt validates IR for 3 crates and one MIR fixtures on native targets and for 1 of those crates.\n"
         page = llvm + development

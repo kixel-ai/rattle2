@@ -38,10 +38,38 @@ const WASM_SHIFTS: [(&str, u32, usize); 5] = [
     ("probe_u16_8_var", 16, 8),
 ];
 
+/// rustc keeps its temporary files beside its output, or in the current folder for `-o -`, under names
+/// that depend only on the crate. Probes that share a folder would delete each other's.
+fn wasm_folder() -> std::io::Result<std::path::PathBuf> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let base = std::env::var_os("OUT_DIR").map_or_else(std::env::temp_dir, Into::into);
+    loop {
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = base.join(format!("mir2rs-wasm-{}-{next}", std::process::id()));
+        match std::fs::create_dir(&folder) {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            done => return done.map(|()| folder),
+        }
+    }
+}
+
 fn wasm_assembly(
+    rustc: std::process::Command,
+    target: &str,
+    level: &str,
+) -> std::io::Result<String> {
+    let folder = wasm_folder()?;
+    let assembly = wasm_compile(rustc, target, level, &folder.join("probe.s"));
+    std::fs::remove_dir_all(&folder)?;
+    assembly
+}
+
+fn wasm_compile(
     mut rustc: std::process::Command,
     target: &str,
     level: &str,
+    path: &std::path::Path,
 ) -> std::io::Result<String> {
     use std::io::{Error, Write};
     use std::process::Stdio;
@@ -69,12 +97,12 @@ fn wasm_assembly(
             target,
             "-Ctarget-feature=+simd128",
             "--emit=asm",
+            "-",
             "-o",
-            "-",
-            "-",
         ])
+        .arg(path)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()?;
     let sent = child
@@ -91,7 +119,7 @@ fn wasm_assembly(
         )));
     }
     sent?;
-    String::from_utf8(output.stdout).map_err(Error::other)
+    std::fs::read_to_string(path)
 }
 
 fn wasm_safe(assembly: &str) -> bool {

@@ -64,6 +64,21 @@ fn pinned_rustc_miscompiles_constants_and_variables_and_scalar_output_is_inconcl
     );
 }
 
+/// Each compiles the same crate, whose temporary files have the same names.
+#[test]
+fn probes_can_run_at_the_same_time() {
+    let probe = || wasm_assembly(Command::new("rustc"), "wasm32-wasip1", "3").unwrap();
+    let alone = probe();
+    std::thread::scope(|scope| {
+        let all: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| [probe(), probe(), probe()]))
+            .collect();
+        for it in all {
+            assert!(it.join().unwrap().iter().all(|it| *it == alone));
+        }
+    });
+}
+
 #[test]
 fn runtime_script_reports_probe_errors_and_only_probes_wasm_simd128() {
     let folder = tempfile::tempdir().unwrap();

@@ -598,6 +598,51 @@ for letter in e s; do "$snek" lookup "$letter" --limit 999999 || fail "a lookup 
 grep '^from ' "$work/log" | sort -u | awk '{ print $0 " as n" NR }' >"$work/imports/proofs/Lib.antt"
 [ "$(wc -l <"$work/imports/proofs/Lib.antt")" -gt 30000 ] || fail "lookup misses most lemmas"
 "$snek" check "$work/imports" >"$work/log" 2>&1 || fail "an import of lookup"
+
+# The same for each import of `--crate`: from a crate's specs and lemmas, and from one of another repository. Both are in a checkout
+# of their own, and that commit is made here, in the cache that `snek fetch` would put it in, so nothing needs the network or what
+# this host has.
+far=$work/far
+mkdir -p "$work/scoped/rattle/corpus" "$far/rattle/scope_far"/{src,specs,lemmas,proofs} "$work/scoped/rattle/scope_near"/{src,specs,lemmas,proofs}
+touch "$far/snek.toml" "$far/rattle/scope_far/snek.toml"
+for crate in "$far/rattle/scope_far" "$work/scoped/rattle/scope_near"; do
+	echo 'pub fn nothing() {}' >"$crate/src/lib.rt"
+	printf '%s\n' 'from Prim.Native.Nat use ℕ' 'pub mod Lemmas' 'pub mod Inner' 'pub from Inner use passed' 'pub in-specs : ℕ' 'in-specs = 0' >"$crate/specs/Lib.antt"
+	printf '%s\n' 'from Prim.Native.Nat use ℕ' 'mod Hidden' 'pub from Hidden use shown' 'pub passed : ℕ' 'passed = 0' >"$crate/specs/Inner.antt"
+	mkdir "$crate/specs/Inner" "$crate/lemmas/Deep"
+	printf '%s\n' 'from Prim.Native.Nat use ℕ' 'pub shown : ℕ' 'shown = 0' 'pub unshown : ℕ' 'unshown = 0' >"$crate/specs/Inner/Hidden.antt"
+	# `Deep` comes before the file that names it.
+	printf '%s\n' 'from Prim.Native.Nat use ℕ' 'pub mod Deep' 'pub in-lemmas : ℕ' 'in-lemmas = 0' >"$crate/lemmas/Lib.antt"
+	printf '%s\n' 'pub mod Under' >"$crate/lemmas/Deep/Lib.antt"
+	printf '%s\n' 'from Prim.Native.Nat use ℕ' 'pub in-deep : ℕ' 'in-deep = 0' >"$crate/lemmas/Deep/Under.antt"
+	echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"$crate/proofs/Lib.antt"
+done
+git -C "$far" init -q
+git -C "$far" add .
+git -C "$far" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm far
+rev=$(git -C "$far" rev-parse HEAD)
+sed '/^\[external\./,/^$/d' snek.toml >"$work/scoped/snek.toml"
+printf '\n[external.scope_far]\ngit = "https://example.invalid/far"\nrev = "%s"\npath = "rattle/scope_far"\n' "$rev" >>"$work/scoped/snek.toml"
+echo 'deps = ["scope_far"]' >"$work/scoped/rattle/scope_near/snek.toml"
+git -C "$work/scoped" init -q
+scoped() { (cd "$work/scoped" && CARGO_MANIFEST_DIR=$work/scoped "$snek" "$@"); }
+[ ! -e "$work/cache/snek/git" ] || fail "the cache has a commit before this"
+if scoped lookup --crate scope_near Rattle.scope >"$work/log" 2>&1; then fail "a lookup without a commit that it needs"; fi
+# shellcheck disable=SC2016 # They quote a command.
+says 'run `snek fetch --sources`'
+[ ! -e "$work/cache/snek/git" ] || fail "a lookup fetched"
+mkdir "$work/cache/snek/git"
+mv "$far" "$work/cache/snek/git/$rev"
+scoped lookup --crate scope_near Rattle.scope --limit 999999 >"$work/log" || fail "a lookup of a crate"
+grep '^from ' "$work/log" | sort >"$work/found"
+for crate in scope_far scope_near; do
+	printf "from Rattle.$crate.specs%s\n" ' use in-specs' '.Inner use passed' '.Inner use shown' '.Lemmas use in-lemmas' '.Lemmas.Deep.Under use in-deep'
+done | sort | diff - "$work/found" >"$work/log" || fail "the imports of a crate and of what it uses"
+awk '{ print $0 " as n" NR }' "$work/found" >>"$work/scoped/rattle/scope_near/proofs/Lib.antt"
+scoped check rattle/scope_near >"$work/log" 2>&1 || fail "an import of a lookup of a crate"
+# It does take each: one that no module makes public is refused.
+echo 'from Rattle.scope_far.specs.Inner.Hidden use unshown' >>"$work/scoped/rattle/scope_near/proofs/Lib.antt"
+if scoped check rattle/scope_near >"$work/log" 2>&1; then fail "AnTT took a private module"; fi
 "$snek" lookup length append >"$work/log" || fail "a lookup"
 says 'from std.List use length-append'
 "$snek" lookup some >"$work/log" || fail "a lookup of a constructor"

@@ -30,25 +30,36 @@ impl Pinned {
     }
 
     fn lookup(&self, args: &[&str]) -> Found {
-        use clap::Parser;
-        let cli = crate::Cli::try_parse_from(["snek", "lookup"].iter().chain(args)).unwrap();
-        let crate::Task::Lookup(query) = cli.command else {
-            unreachable!()
-        };
+        self.lookup_with(args, &[])
+    }
+
+    fn lookup_with(&self, args: &[&str], scoped: &[Scoped]) -> Found {
+        let query = query(args);
         let at = |it: &str| self.folder.path().join(it);
         let folders = Folders {
             logic: at("logic"),
             library: at("library"),
+            root: at("repo"),
         };
         let logic = ["lib".to_owned()];
         let pattern = goal::Conclusion::query(&query, std::io::empty()).unwrap();
-        find(folders, &at("crates"), &logic, &query, pattern.as_ref()).unwrap()
+        let crates = at("crates");
+        find(folders, &crates, &logic, &query, pattern.as_ref(), scoped).unwrap()
     }
 
     fn imports(&self, words: &str) -> Vec<String> {
         let found = self.find(words).lemmas.into_iter();
         found.map(|it| it.import).collect()
     }
+}
+
+fn query(args: &[&str]) -> Lookup {
+    use clap::Parser;
+    let cli = crate::Cli::try_parse_from(["snek", "lookup"].iter().chain(args)).unwrap();
+    let crate::Task::Lookup(query) = cli.command else {
+        unreachable!()
+    };
+    query
 }
 
 #[test]
@@ -421,6 +432,278 @@ fn stdin_is_bounded_and_flags_are_exclusive() {
     ] {
         assert!(pattern(args, std::io::empty()).is_err());
     }
+}
+
+/// A crate in the folder `repo/NAME` with these files.
+fn crate_with(pinned: &Pinned, name: &str, files: &[(&str, &str)]) -> Scoped {
+    let files = files.iter();
+    Scoped {
+        name: name.to_owned(),
+        folder: pinned.folder.path().join("repo").join(name),
+        files: files
+            .map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec()))
+            .collect(),
+    }
+}
+
+#[test]
+fn a_crate_has_its_specs_and_lemmas_as_in_a_proof() {
+    let it = Pinned::new(&[]);
+    let own = crate_with(
+        &it,
+        "app",
+        &[
+            (
+                "specs/Lib.antt",
+                "pub mod Lemmas\npub mod ForTests\npub find-spec : ℕ\n",
+            ),
+            ("specs/ForTests.antt", "pub find-tested : ℕ\n"),
+            // The one that it names comes before it in the order of their paths.
+            (
+                "lemmas/Lib.antt",
+                "pub mod Deep\nmod Shut\npub find-lemma : ℕ\n",
+            ),
+            ("lemmas/Deep/Lib.antt", "pub mod Under\n"),
+            ("lemmas/Deep/Under.antt", "pub find-under : ℕ\n"),
+            ("lemmas/Shut.antt", "pub find-shut : ℕ\n"),
+            ("lemmas/Unnamed.antt", "pub find-unnamed : ℕ\n"),
+            ("proofs/Lib.antt", "pub find-proof : ℕ\n"),
+        ],
+    );
+    let found = it.lookup_with(&["find"], &[own]);
+    let mut shown: Vec<_> = (found.lemmas.iter())
+        .map(|it| (&*it.import, &*it.file, it.crate_name.as_deref()))
+        .collect();
+    shown.sort_unstable();
+    let app = Some("app");
+    assert_eq!(
+        shown,
+        [
+            (
+                "from Rattle.app.specs use find-spec",
+                "app/specs/Lib.antt",
+                app
+            ),
+            (
+                "from Rattle.app.specs.Lemmas use find-lemma",
+                "app/lemmas/Lib.antt",
+                app
+            ),
+            (
+                "from Rattle.app.specs.Lemmas.Deep.Under use find-under",
+                "app/lemmas/Deep/Under.antt",
+                app
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_module_without_just_one_file_is_an_error() {
+    let refused = |files: &[(&str, &str)]| {
+        let it = crate_with(&Pinned::new(&[]), "app", files);
+        let mut index = antt::Index::default();
+        let error = index.add_crate(&it.name, &it.folder, &it.files);
+        format!("{:#}", error.unwrap_err())
+    };
+    for files in [
+        &[("specs/Lib.antt", "pub mod Gone\n")][..],
+        &[
+            ("specs/Lib.antt", "pub mod Lemmas\n"),
+            ("specs/Lemmas.antt", "mod Gone\n"),
+        ],
+    ] {
+        let error = refused(files);
+        assert!(error.contains("Gone, which a `mod` names"), "{error}");
+    }
+    let error = refused(&[
+        ("specs/Lib.antt", "pub mod Lemmas\n"),
+        ("specs/Lemmas.antt", ""),
+        ("lemmas/Lib.antt", ""),
+    ]);
+    assert!(error.contains("are one module"), "{error}");
+}
+
+/// Both others have shorter paths than the pinned library's own.
+#[test]
+fn a_crate_never_takes_the_import_of_a_pinned_library() {
+    let it = Pinned::new(&[
+        ("library/core/specs/Lib.antt", "mod Defs\npub mod Deep\n"),
+        (
+            "library/core/specs/Defs.antt",
+            "pub find-canonical : ℕ\npub find-only : ℕ\n",
+        ),
+        ("library/core/specs/Deep.antt", "pub mod Deeper\n"),
+        (
+            "library/core/specs/Deep/Deeper.antt",
+            "pub from Rattle.core.specs.Defs use find-canonical\n",
+        ),
+    ]);
+    let own = crate_with(
+        &it,
+        "app",
+        &[(
+            "specs/Lib.antt",
+            "pub from Rattle.core.specs.Defs use *\n\
+             pub mod In where\n  pub from Rattle.core.specs.Defs use find-canonical\n",
+        )],
+    );
+    let found = it.lookup_with(&["find"], &[own]);
+    let mut imports: Vec<_> = found.lemmas.into_iter().map(|it| it.import).collect();
+    imports.sort();
+    assert_eq!(
+        imports,
+        [
+            "from Rattle.app.specs use find-only",
+            "from Rattle.core.specs.Deep.Deeper use find-canonical",
+        ]
+    );
+}
+
+#[test]
+fn the_contracts_of_a_crate_say_whose_they_are() {
+    let it = Pinned::new(&[]);
+    let text = "pub fn find_it() -> u8\n    ensures { result ≡ 0 }\n{\n    0\n}\n";
+    let files = ["src/lib.rt", "src/deep/more.rt", "src/tests/no.rt"].map(|it| (it, text));
+    let own = crate_with(&it, "app", &files);
+    let found = it.lookup_with(&["find"], &[own]);
+    let shown: Vec<_> = (found.contracts.iter())
+        .map(|it| (&*it.module, &*it.file, it.crate_name.as_deref()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("app", "app/src/lib.rt", Some("app")),
+            ("app::deep::more", "app/src/deep/more.rt", Some("app")),
+        ]
+    );
+}
+
+/// A repository with these crates, whose `snek.toml` are these.
+fn repository(crates: &[(&str, &str)]) -> (TempDir, Repo) {
+    let folder = TempDir::new().unwrap();
+    let root = folder.path();
+    let text = format!(
+        "repository = \"a/b\"\ncrates = [\"rattle/*\", \"more/*\"]\n\
+         [rattle]\ncommit = \"{0}\"\nhosts = {{}}\n\
+         [external.far]\ngit = \"https://example.com/far\"\nrev = \"{0}\"\npath = \"rattle/far\"\n",
+        "0".repeat(40)
+    );
+    fs::write(root.join("snek.toml"), text).unwrap();
+    fs::create_dir(root.join("more")).unwrap();
+    for (folder, text) in crates {
+        fs::create_dir_all(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("snek.toml"), text).unwrap();
+    }
+    let repo = Repo::at(fs::canonicalize(root).unwrap()).unwrap();
+    (folder, repo)
+}
+
+fn selected(repo: &Repo, args: &[&str]) -> Result<Vec<String>> {
+    let found = scoped(repo, &repo.root.join("cache"), &query(args))?;
+    Ok(found.into_iter().map(|it| it.name).collect())
+}
+
+#[test]
+fn a_scope_has_the_crates_that_it_uses_and_no_other() {
+    let (_folder, repo) = repository(&[
+        ("rattle/base", ""),
+        ("more/mid-dle", "deps = [\"base\"]"),
+        ("rattle/top", "deps = [\"mid-dle\"]"),
+        ("rattle/sibling", "deps = [\"base\"]"),
+    ]);
+    let of = |args: &[&str]| {
+        let mut names = selected(&repo, args).unwrap();
+        names.sort();
+        names
+    };
+    assert_eq!(of(&["it"]), [""; 0]);
+    assert_eq!(of(&["it", "--crate", "base"]), ["base"]);
+    assert_eq!(of(&["it", "--crate", "mid_dle"]), ["base", "mid_dle"]);
+    assert_eq!(of(&["it", "--crate", "top"]), ["base", "mid_dle", "top"]);
+    assert_eq!(
+        of(&["it", "--workspace"]),
+        ["base", "mid_dle", "sibling", "top"]
+    );
+    let error = selected(&repo, &["it", "--crate", "nobody"]).unwrap_err();
+    assert!(format!("{error:#}").contains("nobody"), "{error:#}");
+}
+
+#[test]
+fn a_scope_needs_only_the_commits_that_it_uses() {
+    let (_folder, repo) = repository(&[
+        ("rattle/near", ""),
+        ("rattle/user", "deps = [\"far\"]"),
+        ("rattle/above", "deps = [\"user\"]"),
+        // Nobody can say whether `far` uses that one without its commit.
+        (
+            "rattle/stands",
+            "deps = [\"far\"]\n[rs]\nexports = [\"stands::f\"]\nstand-ins = { deeper = \"stands\" }",
+        ),
+        ("rattle/prints", "program-deps = [\"far\"]"),
+        ("rattle/below", "deps = [\"prints\"]"),
+    ]);
+    let program = repo.root.join("rattle/prints/src");
+    fs::create_dir(&program).unwrap();
+    fs::write(program.join("main.rt"), "").unwrap();
+    assert_eq!(
+        selected(&repo, &["it", "--crate", "near"]).unwrap(),
+        ["near"]
+    );
+    // What only the program of a crate uses is nothing to those above it.
+    let below = selected(&repo, &["it", "--crate", "below"]).unwrap();
+    assert_eq!(below, ["below", "prints"]);
+    for args in [
+        &["it", "--crate", "above"][..],
+        &["it", "--crate", "prints"],
+        &["it", "--workspace"],
+    ] {
+        let error = format!("{:#}", selected(&repo, args).unwrap_err());
+        assert!(error.contains("run `snek fetch --sources`"), "{error}");
+    }
+    assert!(!repo.root.join("cache").exists());
+}
+
+#[test]
+fn a_folder_that_is_no_crate_hides_none_of_snek() {
+    let (_folder, repo) = repository(&[("rattle/user", "deps = [\"record\"]")]);
+    let left = repo.root.join("rattle/record/src");
+    fs::create_dir_all(&left).unwrap();
+    fs::write(left.join("lib.rt"), "left").unwrap();
+    let found = scoped(
+        &repo,
+        &repo.root.join("cache"),
+        &query(&["it", "--crate", "user"]),
+    );
+    let found = found.unwrap();
+    let record = found.iter().find(|it| it.name == "record").unwrap();
+    assert_eq!(record.folder, Path::new("bundled-with-snek/record"));
+    assert_ne!(record.files["src/lib.rt"], b"left");
+}
+
+/// What an older run wrote of a generated crate is never read.
+#[test]
+fn a_generated_crate_that_cannot_be_written_is_left_out_or_refused() {
+    let (_folder, repo) = repository(&[
+        ("rattle/hand", ""),
+        (
+            "rattle/made",
+            "generated = { from = \"hand\", lang = \"c\" }",
+        ),
+    ]);
+    let old = repo.glue("rattle/made").join("src");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("lib.rt"), "old").unwrap();
+    assert_eq!(selected(&repo, &["it", "--workspace"]).unwrap(), ["hand"]);
+    let error = selected(&repo, &["it", "--crate", "made"]).unwrap_err();
+    assert!(format!("{error:#}").contains("made"), "{error:#}");
+}
+
+#[test]
+fn a_lookup_has_one_scope() {
+    use clap::Parser;
+    let args = ["snek", "lookup", "it", "--crate", "app", "--workspace"];
+    assert!(crate::Cli::try_parse_from(args).is_err());
 }
 
 #[test]

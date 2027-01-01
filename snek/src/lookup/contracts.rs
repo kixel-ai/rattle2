@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -31,6 +32,9 @@ pub struct Contract {
     pub text: String,
     pub file: String,
     pub line: usize,
+    /// The crate that has it, if that isn't one of Rattle's own library.
+    #[serde(rename = "crate", skip_serializing_if = "Option::is_none")]
+    pub crate_name: Option<String>,
 }
 
 /// Those of all functions in this folder that have a `requires` or an `ensures`.
@@ -56,6 +60,38 @@ pub fn read(module: &str, folder: &Path) -> Result<Vec<Contract>> {
             };
             found.append(&mut of_file(&module, &path.display().to_string(), &text));
         }
+    }
+    Ok(found)
+}
+
+/// The same for a crate with these files, by their paths in this folder.
+pub fn of_crate(
+    name: &str,
+    folder: &Path,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<Vec<Contract>> {
+    let mut found = Vec::new();
+    for (path, bytes) in files {
+        let inside = path
+            .strip_prefix("src/")
+            .and_then(|it| it.strip_suffix(".rt"));
+        let Some(inside) = inside else {
+            continue;
+        };
+        let mut module: Vec<_> = [name].into_iter().chain(inside.split('/')).collect();
+        if module.last() == Some(&"lib") {
+            module.pop();
+        }
+        if inside.starts_with("tests/") || inside.contains("/tests/") {
+            continue;
+        }
+        let whole = folder.join(path).display().to_string();
+        let text = str::from_utf8(bytes).with_context(|| format!("{whole} isn't UTF-8"))?;
+        let of_file = of_file(&module.join("::"), &whole, text).into_iter();
+        found.extend(of_file.map(|it| Contract {
+            crate_name: Some(name.to_owned()),
+            ..it
+        }));
     }
     Ok(found)
 }
@@ -149,6 +185,7 @@ fn of_file(module: &str, file: &str, text: &str) -> Vec<Contract> {
                 text: text.collect::<Vec<_>>().join("\n"),
                 file: file.to_owned(),
                 line: at.saturating_add(1),
+                crate_name: None,
             });
         }
     }

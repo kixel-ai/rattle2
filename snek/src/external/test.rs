@@ -535,6 +535,37 @@ fn a_blob_has_the_name_that_git_gives_it() {
     assert_eq!(blob_of(b""), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
 }
 
+#[test]
+fn what_never_fetches_still_checks_the_cache() {
+    let world = World::new();
+    let rev = world.commit(
+        "codecs",
+        &[
+            ("snek.toml", ""),
+            ("rattle/rbsp/snek.toml", ""),
+            ("rattle/rbsp/src/lib.rt", "// rbsp"),
+        ],
+    );
+    let repo = world.ours(&external("rbsp", CODECS, &rev));
+    let cache = world.path("cache");
+    let cached = || {
+        let roots = ["rattle/p".to_owned()];
+        resolve_cached(repo.manifest().unwrap(), &cache, &roots).map(|it| it.1)
+    };
+    let refused = || cached().err().map(|it| format!("{it:#}")).unwrap();
+    assert!(refused().contains("run `snek fetch --sources`"));
+    assert!(!cache.exists());
+
+    world.resolve(&repo).unwrap();
+    let files = cached().unwrap().files("external/rbsp").unwrap();
+    assert!(files.contains_key("src/lib.rt"));
+
+    let folder = cache.join("git").join(&rev);
+    set_modes(&folder, true).unwrap();
+    fs::write(folder.join("rattle/rbsp/src/lib.rt"), "changed").unwrap();
+    assert!(refused().contains("isn't what that commit has"));
+}
+
 /// Nobody can rename the key in a commit from before it had this name.
 #[test]
 fn a_commit_can_have_the_old_name_of_the_crates_folder() {

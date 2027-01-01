@@ -658,13 +658,14 @@ impl Manifest {
                 manifest.sources(harness)?;
             }
         }
-        manifest.check_uses()?;
+        manifest.check_uses(None)?;
         Ok(manifest)
     }
 
-    /// Checks what each crate uses.
-    fn check_uses(&self) -> Result<(), Error> {
-        for (folder, entry) in &self.crates {
+    /// Checks what each crate uses, or each of these.
+    fn check_uses(&self, only: Option<&[String]>) -> Result<(), Error> {
+        let is_asked = |folder: &String| only.is_none_or(|it| it.contains(folder));
+        for (folder, entry) in self.crates.iter().filter(|it| is_asked(it.0)) {
             let chain = self.walk(folder, true, &entry.program_deps)?;
             // It may be one that a crate uses of which nothing is known yet.
             if !self.is_resolved && chain.iter().any(|it| self.outside.contains_key(it)) {
@@ -728,11 +729,13 @@ impl Manifest {
     }
 
     /// Takes what the commits have of the crates of other repositories, by name: those of the root's `[external]`, and all that
-    /// they use. `brought` has those that `snek` brings for them, by their folders.
+    /// they use. `brought` has those that `snek` brings for them, by their folders. With `roots`, `outside` has only what those
+    /// crates use, so it keeps them and all that they use, and no other crate.
     pub fn resolve(
         mut self,
         outside: BTreeMap<String, Outside>,
         brought: Vec<(String, Entry)>,
+        roots: Option<&[String]>,
     ) -> Result<Self, Error> {
         for (folder, entry) in brought {
             let normalized = normalize_name(&folder).map_err(|_| Error::BadName(folder.clone()))?;
@@ -764,9 +767,30 @@ impl Manifest {
             }
         }
         self.add(outside)?;
+        if let Some(roots) = roots {
+            self.keep(roots)?;
+        }
         self.is_resolved = true;
-        self.check_uses()?;
+        self.check_uses(roots)?;
         Ok(self)
+    }
+
+    /// Forgets all crates but these and what they use, which are only libraries then.
+    fn keep(&mut self, roots: &[String]) -> Result<(), Error> {
+        let mut kept = BTreeSet::new();
+        for root in roots {
+            let program = self.crates.get(root).map(|it| it.program_deps.as_slice());
+            kept.extend(self.walk(root, true, program.unwrap_or_default())?);
+        }
+        self.crates.retain(|folder, _| kept.contains(folder));
+        let others = self.crates.iter_mut().filter(|it| !roots.contains(it.0));
+        for (_, entry) in others {
+            entry.program_deps.clear();
+        }
+        self.outside.retain(|folder, _| kept.contains(folder));
+        self.module_names.retain(|folder, _| kept.contains(folder));
+        self.by_name.retain(|_, folder| kept.contains(folder));
+        Ok(())
     }
 
     /// Whether it has all of the crates of other repositories, if there are any.

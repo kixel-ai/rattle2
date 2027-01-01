@@ -19,7 +19,7 @@ use snek::manifest::{
     self, CratePattern, External, Manifest, Outside, module_name, outside_folder,
 };
 use snek::plan::Crate;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -68,6 +68,21 @@ impl Tree {
             fetch(&folder, from, config)
                 .with_context(|| format!("can't get {} of {}", from.rev, from.git))?;
         }
+        Tree::at(folder, from)
+    }
+
+    /// The same for what never fetches, such as a lookup.
+    fn cached(cache: &Path, from: &External) -> Result<Self> {
+        let folder = cache.join("git").join(&from.rev);
+        ensure!(
+            folder.exists(),
+            "{} isn't on this host; run `snek fetch --sources`",
+            from.place()
+        );
+        Tree::at(folder, from)
+    }
+
+    fn at(folder: PathBuf, from: &External) -> Result<Self> {
         let blobs = output(git(&folder).args(["ls-tree", "-r", "-z", &from.rev]));
         let blobs = blobs.with_context(|| damaged(&folder))?;
         Ok(Tree {
@@ -230,16 +245,21 @@ impl Externals {
     /// Reads the crate that this stands for, as `Repo::read` does one of ours. Its bytes are checked against its commit for
     /// a look too.
     pub fn read(&self, folder: &str, reader: Reader<'_>) -> Result<Crate> {
-        let (_, from) = self.crates.get(folder).context("it was resolved")?;
-        let tree = self.trees.get(&from.rev).context("it was fetched")?;
         let (mut files, mut sources) = (BTreeMap::new(), BTreeMap::new());
-        for (path, bytes) in tree.files(&from.path)? {
+        for (path, bytes) in self.files(folder)? {
             files.insert(path.clone(), reader.add(&bytes)?);
             if path.starts_with("src/") {
                 sources.insert(path, bytes);
             }
         }
         Ok(crate_of(folder, files, &sources))
+    }
+
+    /// What Rattle sees of the crate that this stands for, by the paths in its folder, checked against its commit.
+    pub fn files(&self, folder: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+        let (_, from) = self.crates.get(folder).context("it was resolved")?;
+        let tree = self.trees.get(&from.rev).context("it was fetched")?;
+        tree.files(&from.path)
     }
 }
 
@@ -249,14 +269,46 @@ pub fn resolve(
     cache: &Path,
     config: &[String],
 ) -> Result<(Manifest, Externals)> {
+    resolve_with(manifest, None, |from| Tree::open(cache, from, config))
+}
+
+/// The same for what these crates use, whose folders these are, and without fetching: a commit that this host lacks is an
+/// error. The manifest keeps no other crate, as nothing was read of what those use.
+pub fn resolve_cached(
+    manifest: Manifest,
+    cache: &Path,
+    roots: &[String],
+) -> Result<(Manifest, Externals)> {
+    resolve_with(manifest, Some(roots), |from| Tree::cached(cache, from))
+}
+
+fn resolve_with(
+    manifest: Manifest,
+    roots: Option<&[String]>,
+    open: impl Fn(&External) -> Result<Tree>,
+) -> Result<(Manifest, Externals)> {
     let (mut all, mut found) = (Externals::default(), BTreeMap::<String, Outside>::new());
     if manifest.is_resolved() {
         return Ok((manifest, all));
     }
     // The runner bootstrap shares the root manifest but needs only the pins its crates use.
     let mut wanted = Vec::new();
-    for (_, entry) in manifest.entries() {
-        for dep in entry.deps.iter().chain(&entry.program_deps) {
+    let users = match roots {
+        None => manifest.crates().map(str::to_owned).collect(),
+        Some(roots) => {
+            let mut users = BTreeSet::new();
+            for root in roots {
+                let chain = manifest.declared(root);
+                users.extend(chain.with_context(|| format!("there is no crate {root}"))?);
+            }
+            users
+        }
+    };
+    for (folder, entry) in manifest.entries().filter(|it| users.contains(it.0)) {
+        // Only a root's own program uses these.
+        let is_root = roots.is_none_or(|it| it.contains(folder));
+        let of_program = entry.program_deps.iter().filter(|_| is_root);
+        for dep in entry.deps.iter().chain(of_program) {
             if let Some(pin) = manifest.outside(dep) {
                 wanted.push((module_name(dep), pin.from.clone()));
             }
@@ -275,8 +327,7 @@ pub fn resolve(
             continue;
         }
         if !all.trees.contains_key(&from.rev) {
-            let tree = Tree::open(cache, &from, config)?;
-            all.trees.insert(from.rev.clone(), tree);
+            all.trees.insert(from.rev.clone(), open(&from)?);
         }
         let tree = all.trees.get(&from.rev).context("it was just opened")?;
         let failed = || format!("can't read [external.{name}] of {}", from.git);
@@ -293,7 +344,7 @@ pub fn resolve(
         found.insert(name, it);
     }
     let brought = brought(&manifest, &found)?;
-    Ok((manifest.resolve(found, brought)?, all))
+    Ok((manifest.resolve(found, brought, roots)?, all))
 }
 
 /// The crates that some of these use, and that neither their repositories nor ours have, but `snek`.

@@ -2,7 +2,8 @@
 //!
 //! AnTT's `docs/primer-language.md` has the rules: §4.7 for sections, and §4.8 for modules.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use rattle_ir::modules::is_for_tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,8 @@ pub struct Item {
     pub sections: Vec<String>,
     pub file: PathBuf,
     pub line: usize,
+    /// The crate that has it, if that isn't in a library that all proofs get.
+    pub crate_name: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -56,6 +59,8 @@ struct Module {
 #[derive(Debug, Default)]
 pub struct Index {
     modules: BTreeMap<String, Module>,
+    /// The crates that aren't in a library that all proofs get.
+    crates: BTreeSet<String>,
 }
 
 /// A `mod … where` whose declarations are further in.
@@ -92,6 +97,76 @@ impl Index {
         Ok(())
     }
 
+    /// Adds what others see of a crate with these files, by their paths in this folder. As in a proof, `lemmas/` is at `Lemmas` in
+    /// its `specs/`, and a module is only one if its parent names it.
+    pub fn add_crate(
+        &mut self,
+        name: &str,
+        folder: &Path,
+        files: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<()> {
+        self.crates.insert(name.to_owned());
+        // By the paths of the modules below `specs`. AnTT refuses two files of one.
+        let mut mounted = BTreeMap::new();
+        for path in files.keys() {
+            let inside = match path.split_once('/') {
+                Some(("specs", it)) => it.to_owned(),
+                Some(("lemmas", it)) => format!("Lemmas/{it}"),
+                _ => continue,
+            };
+            let Some(module) = inside.strip_suffix(".antt").filter(|it| !is_for_tests(it)) else {
+                continue;
+            };
+            let module = match module.strip_suffix("Lib") {
+                Some("") => "",
+                Some(it) => it.strip_suffix('/').unwrap_or(module),
+                None => module,
+            };
+            if let Some(other) = mounted.insert(module.to_owned(), path) {
+                bail!("{path} and {other} of {name} are one module");
+            }
+        }
+        let library = format!("Rattle.{name}.specs");
+        let mut left = Vec::new();
+        // A crate may have no specs at all.
+        if mounted.contains_key("") {
+            left.push((String::new(), true));
+        }
+        while let Some((at, is_public)) = left.pop() {
+            let module = match at.as_str() {
+                "" => library.clone(),
+                _ => format!("{library}.{}", at.replace('/', ".")),
+            };
+            let path = mounted.get(&at);
+            let path = path.with_context(|| {
+                format!(
+                    "{} has no file for {module}, which a `mod` names",
+                    folder.display()
+                )
+            })?;
+            let file = folder.join(path);
+            let bytes = files.get(*path).context("it was listed")?;
+            let text = str::from_utf8(bytes);
+            let text = text.with_context(|| format!("{} isn't UTF-8", file.display()))?;
+            for (child, is_open) in self.read(&module, &file, text, is_public) {
+                let child = match at.as_str() {
+                    "" => child,
+                    _ => format!("{at}/{child}"),
+                };
+                if !is_for_tests(&child) {
+                    left.push((child, is_public && is_open));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The crate that has this module, if that isn't in a library that all proofs get.
+    fn crate_of(&self, module: &str) -> Option<&String> {
+        let name = module.strip_prefix("Rattle.")?.split('.').next()?;
+        self.crates.get(name)
+    }
+
     fn module(&mut self, path: &str, is_public: bool) -> &mut Module {
         let module = self.modules.entry(path.to_owned()).or_default();
         module.is_public = is_public;
@@ -107,6 +182,7 @@ impl Index {
         is_public: bool,
     ) -> Vec<(String, bool)> {
         self.module(module, is_public);
+        let crate_name = self.crate_of(module).cloned();
         let (code, whole) = (without_comments(text), text.lines().collect::<Vec<_>>());
         let mut lines = code.iter().map(String::as_str).enumerate().peekable();
         let (mut children, mut blocks) = (Vec::new(), Vec::<Block>::new());
@@ -207,6 +283,7 @@ impl Index {
                 sections: sections.clone(),
                 file: file.to_owned(),
                 line: at.saturating_add(1),
+                crate_name: crate_name.clone(),
             }));
             if first == "data" {
                 for (below, names, text) in constructors(&item) {
@@ -218,6 +295,7 @@ impl Index {
                         sections: sections.clone(),
                         file: file.to_owned(),
                         line,
+                        crate_name: crate_name.clone(),
                     }));
                 }
             }
@@ -277,7 +355,8 @@ impl Index {
         tables
     }
 
-    /// Everything that a crate's proof can import, once, with the best module for it: its own, or else the shortest path.
+    /// Everything that a crate's proof can import, once, with the best module for it: its own, or else the shortest path. What a
+    /// pinned library has is never imported from a crate that passes it on, unless only that one makes it public.
     pub fn importable(&self) -> Vec<(&str, &Item)> {
         let mut best: BTreeMap<Home, &str> = BTreeMap::new();
         for (path, names) in self.tables() {
@@ -290,7 +369,15 @@ impl Index {
                 if item.is_none_or(|it| it.name != name) {
                     continue;
                 }
-                let rank = |path: &str| (path != home.0, path.split('.').count(), path.len());
+                let rank = |path: &str| {
+                    let parts = path.split('.').count();
+                    (
+                        self.crate_of(path).is_some(),
+                        path != home.0,
+                        parts,
+                        path.len(),
+                    )
+                };
                 let known = best.get(&home).copied();
                 if known.is_none_or(|known| rank(path) < rank(known)) {
                     best.insert(home, path);

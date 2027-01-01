@@ -70,7 +70,7 @@ files = [
   "nix/rattle-root.nix",
 ]
 
-[snek-ffi-fuzz]
+[snek-ffi-fuzz-live]
 # `stage.sh` stages some of these, and hashes the others for an ARM64 bundle. `src/run.rs` enters the two shells.
 files = [
   "nix/rattle-root.nix",
@@ -216,13 +216,13 @@ files = ["mir2llvm/bench/**"]
 names = ["mir2llvm/tests/web.rs"]
 
 [mir2llvm-tv]
+# Coverage also reads the manifests of any newly bound crates.
+files = ["rattle/**/snek.toml"]
 names = ["mir2llvm-tv/coverage.toml"]
 # Those of `mir2llvm-tv-heavy`.
 except = ["kuic_connection", "moq_model", "moq_route"]
 
 [mir2llvm-tv-heavy]
-# `--check-coverage` looks for each crate with a binding, also one that `coverage.toml` lacks.
-files = ["rattle/**/snek.toml"]
 names = ["mir2llvm-tv/coverage.toml"]
 
 [snek-tv]
@@ -284,6 +284,10 @@ glue = ["node"]
 
 [ffi-release-reproduce]
 files = ["ffi/release/**", "nix/pythons.nix", "stand-ins/**"]
+glue = ["c", "kt", "node", "py"]
+
+[snek-ffi-drivers]
+files = ["snek-ffi/drivers/**", "stand-ins/**"]
 glue = ["c", "kt", "node", "py"]
 
 [ffi-release-consume]

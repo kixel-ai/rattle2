@@ -19,9 +19,23 @@
 | armv7, with debug checks | Refused, as above | All, natively on `pi` (`public-aarch32`) | All, natively on `pi` (`public-aarch32`) | |
 | aarch64 Linux, by hand, in debug | | All | | |
 
-`just ci` runs diff-scoped gate checks. Use `just ci --all` for the full sweep. The merge queue runs on ARM64, while the scheduled [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs x86-64-only proving, mir2rs code-generation tests, the permanent mir2rs instruction-count gate, and the AVX2, no-AVX2 and no-FMA targets on `public-async`. The separate `just miri` uses pinned nightly Rust, and also runs `mir2rs-rt` for `aarch64-unknown-linux-gnu` so its NEON paths stay covered. Native NEON runs on an ARM64 host (`just on azure-arm test --target neon`), and native armv7 runs on `pi` through `.github/workflows/armv7.yml`. [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux, ARM64 Linux and ARM64 macOS it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](../rattle/boundary/mir/rpkg.sha256), and [each crate's build](../generated/build.rs) translates the MIR with that hash, which other hosts [fetch](proving.md#mir-for-hosts-without-rattle).
+`just ci` runs diff-scoped gate checks. Use `just ci --all` for every gate check. The merge queue runs on ARM64, while the scheduled [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs x86-64-only proving, mir2rs code-generation tests, the permanent mir2rs instruction-count gate, and the AVX2, no-AVX2 and no-FMA targets on `public-async`. The separate `just miri` uses pinned nightly Rust, and also runs `mir2rs-rt` for `aarch64-unknown-linux-gnu` so its NEON paths stay covered. Native NEON runs on an ARM64 host (`just on azure-arm test --target neon`), and native armv7 runs on `pi` through `.github/workflows/armv7.yml`. [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux, ARM64 Linux and ARM64 macOS it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](../rattle/boundary/mir/rpkg.sha256), and [each crate's build](../generated/build.rs) translates the MIR with that hash, which other hosts [fetch](proving.md#mir-for-hosts-without-rattle).
 
 `*` On ARM64 macOS, `fanout/wakes` and `lock_free/swaps` are loom model subprocesses that AddressSanitizer cannot observe reliably because loom switches stacks. `snek test` names these skips, and all surrounding crate tests still run.
+
+## Validation tiers
+
+| Where | What runs |
+|---|---|
+| ARM64 queue and `just ci` | Affected gate checks, including 64-bit MIR proofs, the full Linux proof stress suite, deterministic MIR fuzzing, validator tests and negative controls, coverage completeness and fast native and wasm32 SMT validation. FFI unit tests, language and driver checks, live fuzzing and seven-language host package replay also block merges. |
+| [x86-64 nightly](../.github/workflows/x86-nightly.yml) | Alongside the x86-64 checks above, all-target pre-optimization SMT validation (including `moq_model`, `moq_route` and `kuic_connection`), byte comparisons of all eight languages' packages from two fresh checkouts, host package replay, drivers and live FFI fuzzing. |
+| [ARM64 nightly](../.github/workflows/arm64-nightly.yml) | Dispatch only for runner verification. The queue retains all three host suites until the runner group admits the workflow and it passes. |
+| `just ci-release` | Every gate and nightly test for this host via `quest test --tier release-gate --all`. The architecture-specific workflow steps, such as instruction counts, run separately. |
+| [Release](../.github/workflows/release.yml) on main | Build and package tests, the Homebrew formula check and a green x86-64 nightly for the exact release SHA before publishing. |
+
+For a quick Linux check after `just toolchain`, run `quest gate rattle/test.sh --smoke`. It exercises true and false contracts, cross-checkout reuse, MIR hashes, uploads and fetches, corrupt packages and `--affected`. The default `--stress` also exercises concurrent sandboxes, unreliable interpreter I/O, cache pruning, external lookups and multi-crate FFI proofs.
+
+## Test targets
 
 `snek test` runs these targets. **It doesn't try again what passed before on the same host with the same Rust, tests, tools and flags.** So an edit of one crate tests that crate and those that use it, and one of `mir2rs` those whose Rust it changes. An edit of [the code that decides what passes](../snek/src/tester/passes.rs) tests all again.
 

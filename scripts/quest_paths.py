@@ -843,6 +843,13 @@ def generate(checkout, text, extra, whole=None):
                 found |= reads[it] or set()
         return found
 
+    # The drivers build generated glue and its raw dependencies in a fresh checkout.
+    drivers = "snek-ffi-drivers"
+    for crate in ("courier_raw", "courier_node"):
+        path = f"rattle/{crate}/**"
+        if not any(covers(pattern, path) for pattern in (reads.get(drivers) or set())):
+            raise Refused(f"[tests.{drivers}] misses {path}")
+
     if whole:
         if whole not in both:
             raise Refused(f"there is no task {whole}")

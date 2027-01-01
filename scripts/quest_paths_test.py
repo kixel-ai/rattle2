@@ -169,6 +169,12 @@ class Lists(unittest.TestCase):
             for file in ("snek-ffi/src/lib.rs", "snek-ffi/include/snek/std.h", "snek-ffi/include/snek/std.hpp"):
                 self.assertTrue(reads(name, file), (name, file))
 
+    def test_driver_inputs(self):
+        for suffix in ("", "_raw", "_c", "_kt", "_node", "_node_raw", "_py", "_pyraw"):
+            self.assertIn(f"rattle/courier{suffix}/**", self.now[1]["snek-ffi-drivers"])
+        self.refuses({"snek-ffi/drivers/test.sh": "rattle/snek.sh fetch slab\n"},
+                     "[tests.snek-ffi-drivers] misses rattle/courier_raw/**")
+
     def test_clippy_workspace(self):
         text, _ = self.now
         lint = tomllib.loads(text)["tests"]["clippy"]

@@ -29,6 +29,11 @@ jobs:
         run: exec nix develop --command quest test --tier gate --all --only prove --only prove-end-to-end --only tools
       - name: Run x86-64 SIMD targets
         run: exec nix develop --command rattle/snek.sh test --strict-targets --target avx2 --target no-avx2 --target no-fma
+      - name: Validate all LLVM targets and test FFI packages, drivers and live bindings
+        run: >-
+          exec nix develop --command quest test --tier nightly --all
+          --only mir2llvm-tv-heavy --only ffi-release-reproduce
+          --only ffi-release-consume --only snek-ffi-drivers --only snek-ffi-fuzz-live
       - name: Resolve the last green x86-64 nightly on main
         env:
           GH_TOKEN: ${{ github.token }}

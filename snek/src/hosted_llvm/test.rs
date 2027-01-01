@@ -395,6 +395,33 @@ fn hosted_driver_tree_edits_change_the_input_digest() {
 }
 
 #[test]
+fn hosted_c_and_axiom_edits_change_the_input_digest() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("foreign.c");
+    fs::write(&source, b"int value(void) { return 1; }\n").unwrap();
+    let mut hosted = HostedInputs {
+        root: root.path().to_owned(),
+        imports: BTreeMap::new(),
+        signatures: BTreeMap::new(),
+        axioms: b"axiom".to_vec(),
+        c_sources: vec![source],
+        drivers: BTreeSet::new(),
+        libraries: Vec::new(),
+        flags: Vec::new(),
+    };
+    let before = hosted.digest().unwrap();
+    hosted.axioms = b"changed".to_vec();
+    assert_ne!(before, hosted.digest().unwrap());
+    hosted.axioms = b"axiom".to_vec();
+    fs::write(
+        hosted.c_sources[0].clone(),
+        b"int value(void) { return 2; }\n",
+    )
+    .unwrap();
+    assert_ne!(before, hosted.digest().unwrap());
+}
+
+#[test]
 fn snek_runner_imports_refuse_a_changed_mir_signature() {
     let mut program = runner_fixture();
     let mut interface = test_interface(&program);

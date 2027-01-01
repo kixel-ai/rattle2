@@ -323,7 +323,7 @@ stack = 4096
     let calls = host.chain("calls")?;
     assert!(!host.hosted_chain(&calls));
     host.hosted_requested = true;
-    let (linked, _) = host.proving(&calls, None, Reader::Run(&host.store))?;
+    let (linked, _) = host.proving(&calls, None, Reader::Run(&host.store), &Group::Native)?;
     assert!(matches!(linked, Mode::Linked(_)));
     let request = Mode::Prove {
         executable: Some(Level::Default),

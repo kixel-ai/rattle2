@@ -3,7 +3,9 @@
 //!
 //! Where ways join, and at the top of each loop, both go on from one state that says no more than each way there. A local that differs
 //! is a new unknown then, and so are the bytes of LLVM's `alloca` for it, after a check that both had one value on each way. That is the
-//! whole of the loop's invariant, and an induction over the times that a program gets there.
+//! byte comparison. Pointer slots also carry an origin and the condition under which that origin is valid. Both must hold on every way back.
+
+mod provenance;
 
 use crate::llvm::{
     Instruction, Line, Operand as Llvm, Order as Ordering, Target, Ty as Type_, Update,
@@ -41,21 +43,7 @@ pub struct Scope {
 struct Top {
     pairs: Vec<(usize, Vec<usize>)>,
     live: Vec<Live>,
-    /// Object, offset and length of every paired pointer that the loop
-    /// already treats as lacking provenance.
-    missing: HashSet<(usize, u64, u64)>,
-}
-
-fn missing_origins<'a>(
-    state: &'a State,
-    pairs: &'a [(usize, Vec<usize>)],
-) -> impl Iterator<Item = (usize, u64, u64)> + 'a {
-    pairs.iter().flat_map(|(_, pair)| pair).flat_map(|&index| {
-        state.objects[index]
-            .bytes
-            .missing_origins()
-            .map(move |(at, len)| (index, at, len))
-    })
+    header: provenance::Header,
 }
 
 /// Checks a function of LLVM's against one of MIR's.
@@ -88,6 +76,7 @@ pub fn check<'p>(
     let mut is_learning = true;
     loop {
         let (known, named) = (notes.pairs.len(), m.names.len());
+        let slots = notes.pointer_count();
         let mut walk = Walk::new(
             m,
             code,
@@ -117,7 +106,9 @@ pub fn check<'p>(
             notes.pairs.clear();
         } else if guesses.is_empty() || notes.pairs.len() == known {
             notes.pairs.extend(guesses);
-            is_learning = false;
+            // A newly discovered header slot can propagate through copies
+            // to other slots. Each extra pass must add a slot or a guard.
+            is_learning = notes.pointer_count() > slots;
         }
         notes.forgets();
     }
@@ -650,6 +641,19 @@ impl<'m, 'p> Walk<'m, 'p> {
             rest.iter()
                 .all(|way| way.exposed_origins.get(address) == Some(origin))
         });
+        if self.is_learning {
+            // A header value can reach a read after exiting its loop.
+            // Intersect writes only over paths that visited that header.
+            for way in rest {
+                for (label, writes) in &way.overwritten {
+                    state
+                        .overwritten
+                        .entry(label.clone())
+                        .and_modify(|own| own.retain(|i| writes.contains(i)))
+                        .or_insert_with(|| writes.clone());
+                }
+            }
+        }
         state.idle.clear();
         // An object that a way bound to memory that is gone is unbound again.
         for index in 0..state.objects.len() {
@@ -664,13 +668,15 @@ impl<'m, 'p> Walk<'m, 'p> {
                 !Rc::ptr_eq(&it.objects[*index].bytes, own) && it.objects[*index].bytes != *own
             })
         };
-        let objects: HashSet<usize> = (0..state.objects.len()).filter(varies).collect();
+        let mut objects: HashSet<usize> = (0..state.objects.len()).filter(varies).collect();
         let varies = |index: &usize| {
             rest.iter()
                 .any(|it| it.locals[*index] != ways[0].locals[*index])
         };
         let locals: BTreeSet<usize> = (0..state.locals.len()).filter(varies).collect();
-        self.renews(&mut state, ways, &locals, &objects)?;
+        let pairs = self.renews(&mut state, ways, &locals, &objects)?;
+        objects.extend(pairs.iter().flat_map(|(_, pair)| pair));
+        self.join_pointers(&mut state, ways, &objects, &locals)?;
         Ok(state)
     }
 
@@ -716,9 +722,6 @@ impl<'m, 'p> Walk<'m, 'p> {
                     let own = &mut state.objects[index];
                     let mut whole = Rope::hole(own.size);
                     whole.write(&mut self.m.terms, 0, &bytes)?;
-                    for way in ways {
-                        whole.keep_missing_origins(&mut self.m.terms, &way.objects[index].bytes)?;
-                    }
                     own.bytes = whole.into();
                     left.remove(&index);
                 }
@@ -731,13 +734,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             let start = self.m.terms.zero();
             let own = &mut state.objects[index];
             own.bytes = match own.narrow {
-                None => {
-                    let mut whole = Rope::slice(space, start, 0, own.size);
-                    for way in ways {
-                        whole.keep_missing_origins(&mut self.m.terms, &way.objects[index].bytes)?;
-                    }
-                    whole
-                }
+                None => Rope::slice(space, start, 0, own.size),
                 Some(bits) => {
                     let any = self.m.terms.variable(bits);
                     // A way may not have written it.
@@ -785,13 +782,15 @@ impl<'m, 'p> Walk<'m, 'p> {
         let mut changed = BTreeSet::new();
         assigned(body, &mut changed);
         changed.retain(|it| *it < state.locals.len());
-        let written = match self.is_learning {
-            true => BTreeSet::new(),
-            false => self.notes.loops.get(&label).cloned().unwrap_or_default(),
-        };
-        self.loops.push((label.clone(), written.clone()));
-        let objects = written
-            .into_iter()
+        let written = self.notes.loops.entry(label.clone()).or_default().clone();
+        if self.is_learning {
+            state.overwritten.insert(label.clone(), BTreeSet::new());
+        }
+        self.loops.push(label.clone());
+        let mut objects = written
+            .objects
+            .iter()
+            .copied()
             .filter(|it| *it < state.objects.len())
             .collect();
         // Each time round has other memory, and MIR touches it anew.
@@ -803,7 +802,9 @@ impl<'m, 'p> Walk<'m, 'p> {
                 it.bound = None;
             }
         }
-        let pairs = self.renews(&mut state, &[entry], &changed, &objects)?;
+        let pairs = self.renews(&mut state, std::slice::from_ref(&entry), &changed, &objects)?;
+        objects.extend(pairs.iter().flat_map(|(_, pair)| pair));
+        let header = self.loop_pointers(&mut state, &entry, objects, &written, &pairs)?;
         self.goes_to(&mut state, &label)?;
         self.scopes.push(Scope {
             is_loop: true,
@@ -812,7 +813,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             storages: state.live.len(),
             locals: state.locals.len(),
             top: Some(Top {
-                missing: missing_origins(&state, &pairs).collect(),
+                header,
                 pairs,
                 live: state.live.clone(),
             }),
@@ -822,10 +823,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             self.comes_back(&state, self.scopes.len() - 1)?;
         }
         self.scopes.pop();
-        let (_, written) = self.loops.pop().ok_or("a loop ends twice")?;
-        if self.is_learning {
-            self.notes.loops.insert(label, written);
-        }
+        self.loops.pop().ok_or("a loop ends twice")?;
         // Only an `exit` of a block around it goes on.
         Ok(None)
     }
@@ -837,10 +835,33 @@ impl<'m, 'p> Walk<'m, 'p> {
         if state.live != top.live {
             return failed("a loop goes round with other memory");
         }
-        if missing_origins(state, &top.pairs).any(|it| !top.missing.contains(&it)) {
-            return failed("a loop loses pointer provenance on the way back");
+        if self.is_learning {
+            // Only writes reaching this header affect its invariant. An
+            // assignment on a return path cannot weaken another iteration.
+            let label = self.scopes[scope]
+                .label
+                .as_ref()
+                .ok_or("a loop has no block")?;
+            let written = self
+                .notes
+                .loops
+                .get_mut(label)
+                .ok_or("a loop has no record")?;
+            for &index in &written.objects {
+                let Some(object) = state.objects.get(index) else {
+                    continue;
+                };
+                for (at, len, _, p) in object.bytes.pointers() {
+                    written.pointers.insert((index, at, len));
+                    if p.is_none_or(|p| !self.m.terms.is_true(p.valid)) {
+                        written.nullable.insert((index, at, len));
+                    }
+                }
+            }
         }
-        for (local, pair) in top.pairs.clone() {
+        let pairs = top.pairs.clone();
+        self.check_pointers(state, &top.header.clone(), "on the way back")?;
+        for (local, pair) in pairs {
             self.is_paired(state, local, &pair)?;
         }
         Ok(())
@@ -1391,7 +1412,11 @@ impl<'m, 'p> Walk<'m, 'p> {
             return self.differs(line, "a bulk operation");
         }
         for (own, it) in [first, second, size].into_iter().zip(arguments) {
-            let it = self.number(state, &it.value.0, &it.value.1)?;
+            let it = if it.value.0 == Type_::Pointer {
+                self.run_pointer(state, it, size, Some(own))?
+            } else {
+                self.number(state, &it.value.0, &it.value.1)?
+            };
             self.same(state, own, it, &|| format!("an operand of `{}`", line.text))?;
         }
         state.at.1 += 1;
@@ -1778,9 +1803,13 @@ impl<'m, 'p> Walk<'m, 'p> {
                 if !orders || align != Some(scalar.bytes) || given.len() != own.len() {
                     return self.differs(line, "an atomic of another order or alignment");
                 }
-                let to = self.number(state, &Type_::Pointer, to)?;
+                let Reg::Pointer(to, provenance) = self.operand(state, &Type_::Pointer, to)? else {
+                    return failed("LLVM performs an atomic at no address");
+                };
+                let origin = self.dereference(state, provenance, "performs an atomic")?;
+                self.is_set(state, to)?;
                 self.same(state, at, to, &|| "an atomic at another address".into())?;
-                self.reaches(state, to, scalar.bytes, scalar.bytes, true, None)?;
+                self.reaches(state, to, scalar.bytes, scalar.bytes, true, origin)?;
                 for (own, it) in own.into_iter().zip(given) {
                     let it = self.number(state, &register, it)?;
                     self.same(state, own, it, &|| "an operand of an atomic".into())?;

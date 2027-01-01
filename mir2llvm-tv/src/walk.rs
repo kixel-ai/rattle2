@@ -5,7 +5,7 @@
 use crate::form::{Kind, Leaf};
 use crate::llvm;
 use crate::module::{Module, Symbol};
-use crate::rope::{Piece, Rope};
+use crate::rope::{Piece, Provenance, Rope};
 use crate::smt::{self, Question};
 use crate::term::{Node, Space, T, mask};
 use rattle_ir::syntax::Statement;
@@ -66,7 +66,7 @@ pub enum Private {
 pub enum Reg {
     Term(T),
     /// An address and its provenance, if any.
-    Pointer(T, Option<T>),
+    Pointer(T, Option<Provenance>),
     /// This, or poison unless the second holds. It belongs to the register, as the same term may be fine in another.
     Lane(T, T),
     Private(Private),
@@ -132,9 +132,11 @@ pub struct State {
     pub regions: Vec<Region>,
     /// An integer can recover an origin only if every path exposed that
     /// exact address with the same origin.
-    pub exposed_origins: HashMap<T, Option<T>>,
+    pub exposed_origins: HashMap<T, Option<Provenance>>,
     pub locals: Vec<Option<Value>>,
     pub objects: Vec<Object>,
+    /// During learning, objects fully overwritten on this path since each loop header.
+    pub overwritten: HashMap<String, BTreeSet<usize>>,
     pub live: Vec<Live>,
     /// Writes of bytes that MIR says nothing of. LLVM may leave them out.
     pub idle: Vec<(T, u64)>,
@@ -235,6 +237,17 @@ pub struct Obligation {
 /// A local of MIR's: in which copy of a `with_witness`'s body it is, or 0, and its number.
 pub type Key = (usize, usize);
 
+/// Object, byte offset and length of a spilled pointer.
+pub type Slot = (usize, u64, u64);
+
+#[derive(Default, Clone)]
+pub struct LoopWrites {
+    pub objects: BTreeSet<usize>,
+    pub pointers: BTreeSet<Slot>,
+    pub nullable: BTreeSet<Slot>,
+    pub carried: BTreeSet<usize>,
+}
+
 /// What the passes that learn find. The last checks all that it takes from here.
 #[derive(Default)]
 pub struct Notes {
@@ -250,7 +263,7 @@ pub struct Notes {
     /// The objects in the order of their first writes.
     pub order: Vec<usize>,
     /// By a loop's label, the objects that LLVM writes in it.
-    pub loops: HashMap<String, BTreeSet<usize>>,
+    pub loops: HashMap<String, LoopWrites>,
     /// Why a pass left out a case, whose table nothing named yet.
     pub missing: Option<String>,
     /// The object for each register of a local, or the one for all of it.
@@ -258,6 +271,13 @@ pub struct Notes {
 }
 
 impl Notes {
+    pub fn pointer_count(&self) -> usize {
+        self.loops
+            .values()
+            .map(|it| it.pointers.len() + it.nullable.len())
+            .sum()
+    }
+
     /// Leaves only what the next pass takes from here.
     pub fn forgets(&mut self) {
         *self = Notes {
@@ -297,7 +317,7 @@ pub struct Walk<'m, 'p> {
     pub interval: usize,
     pub notes: Notes,
     /// The loops around this statement, and the objects that LLVM writes in each.
-    pub loops: Vec<(String, BTreeSet<usize>)>,
+    pub loops: Vec<String>,
 
     pub environment: Environment,
     pub result: Id,
@@ -326,6 +346,7 @@ impl<'p> Walk<'_, 'p> {
             exposed_origins: HashMap::new(),
             locals: Vec::new(),
             objects: Vec::new(),
+            overwritten: HashMap::new(),
             live: Vec::new(),
             idle: Vec::new(),
             is_writing: false,
@@ -678,6 +699,16 @@ impl<'p> Walk<'_, 'p> {
                 {
                     return failed(format!("an object isn't aligned to {align}"));
                 }
+                for (label, overwritten) in &state.overwritten {
+                    if !overwritten.contains(index) {
+                        self.notes
+                            .loops
+                            .entry(label.clone())
+                            .or_default()
+                            .carried
+                            .insert(*index);
+                    }
+                }
                 let bytes = object.bytes.clone();
                 if bytes.len() == size {
                     return Ok((*bytes).clone());
@@ -735,6 +766,9 @@ impl<'p> Walk<'_, 'p> {
         }
         let mut bytes = object.bytes.clone();
         if bytes.len() == new.len() {
+            for overwritten in state.overwritten.values_mut() {
+                overwritten.insert(*index);
+            }
             bytes = Rc::new(new);
         } else {
             Rc::make_mut(&mut bytes).write(&mut self.m.terms, *offset as u64, &new)?;
@@ -753,13 +787,21 @@ impl<'p> Walk<'_, 'p> {
                 Some(last) if last.0 == self.interval => last.1 = values,
                 _ => writes.push((self.interval, values)),
             }
-            self.loops.iter_mut().for_each(|it| {
-                it.1.insert(index);
-            });
-        } else if let Some(it) = self.loops.iter().find(|it| !it.1.contains(&index)) {
+            for label in &self.loops {
+                let written = self.notes.loops.entry(label.clone()).or_default();
+                written.objects.insert(index);
+                for (at, len, ..) in bytes.pointers() {
+                    written.pointers.insert((index, at, len));
+                }
+            }
+        } else if let Some(label) = self.loops.iter().find(|label| {
+            self.notes
+                .loops
+                .get(*label)
+                .is_none_or(|written| !written.objects.contains(&index))
+        }) {
             return failed(format!(
-                "the loop {} writes to an object that it only wrote to now",
-                it.0
+                "the loop {label} writes to an object that it only wrote to now"
             ));
         }
         state.objects[index].bytes = bytes;
@@ -817,8 +859,11 @@ impl<'p> Walk<'_, 'p> {
         // The last are the likeliest.
         for it in all.iter().rev() {
             let (own, start) = self.m.terms.split_address(it.address);
-            if origin.is_some_and(|origin| !self.m.terms.has_additive_term(it.address, origin)) {
-                continue;
+            if let Some(origin) = origin {
+                let matches = self.m.terms.origin_matches(it.address, origin, true);
+                if !self.m.terms.is_true(matches) {
+                    continue;
+                }
             }
             let Some(room) = self.m.terms.known(it.size) else {
                 continue;
@@ -839,18 +884,20 @@ impl<'p> Walk<'_, 'p> {
         let mut goal = self.m.terms.bit(false);
         let needed = self.m.terms.number(size)?;
         for it in all.iter().filter(|it| it.space.is_none()) {
-            if origin.is_some_and(|origin| !self.m.terms.has_additive_term(it.address, origin)) {
-                continue;
-            }
             let inside = self.m.terms.sub(address, it.address);
             let fits = self.m.terms.at_most(false, needed, it.size);
             let room = self.m.terms.sub(it.size, needed);
             let is_inside = self.m.terms.at_most(false, inside, room);
             let both = self.m.terms.and(fits, is_inside);
-            goal = self.m.terms.or(goal, both);
+            let matches = match origin {
+                Some(origin) => self.m.terms.origin_matches(it.address, origin, true),
+                None => self.m.terms.bit(true),
+            };
+            let allowed = self.m.terms.and(matches, both);
+            goal = self.m.terms.or(goal, allowed);
         }
         self.must(state, goal, &|| {
-            format!("LLVM touches {size} bytes where MIR touches nothing")
+            format!("LLVM touches {size} bytes where MIR touches nothing with that provenance")
         });
         Ok(None)
     }
@@ -897,10 +944,7 @@ impl<'p> Walk<'_, 'p> {
             Reg::Term(it) if self.m.terms.width(*it).is_multiple_of(8) => {
                 rope.push_term(&self.m.terms, *it)
             }
-            Reg::Pointer(it, origin) if *origin != Some(*it) => {
-                rope.push(size, Piece::Pointer(*it, *origin))
-            }
-            Reg::Pointer(it, _) => rope.push_term(&self.m.terms, *it),
+            Reg::Pointer(it, provenance) => rope.push_pointer(&self.m.terms, *it, *provenance),
             Reg::Term(it) => rope.push(size, Piece::Narrow(*it)),
             Reg::Undef => rope.push(size, Piece::Hole),
             Reg::Poison => return Err("storing poison".into()),
@@ -935,6 +979,11 @@ impl<'p> Walk<'_, 'p> {
     /// The register that has these bytes, which a load of this type or a call gives.
     pub fn register_of(&mut self, ty: &llvm::Ty, bytes: &Rope) -> Step<Reg> {
         if bytes.is_hole() {
+            // On the first trip through a loop an enum may still have
+            // its entry tag, with no bytes for a later variant's pointer.
+            if self.is_learning && *ty == llvm::Ty::Pointer {
+                return Ok(Reg::Pointer(self.m.terms.any_word(), None));
+            }
             return Ok(Reg::Undef);
         }
         if let [(_, Piece::Narrow(it))] = bytes.pieces() {
@@ -966,11 +1015,7 @@ impl<'p> Walk<'_, 'p> {
         }
         match (ty, self.term_of(bytes)?) {
             (llvm::Ty::Pointer, Reg::Term(it)) => {
-                let origin = match bytes.pieces() {
-                    [(_, Piece::Pointer(_, origin))] => *origin,
-                    parts if parts.iter().any(|p| matches!(p.1, Piece::Pointer(..))) => None,
-                    _ => Some(it),
-                };
+                let origin = bytes.provenance(&mut self.m.terms, it);
                 Ok(Reg::Pointer(it, origin))
             }
             (_, it) => Ok(it),

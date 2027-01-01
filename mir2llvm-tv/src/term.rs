@@ -113,6 +113,7 @@ pub struct Terms {
     word: u32,
     nodes: Vec<(Node, u32)>,
     ids: HashMap<(Node, u32), T>,
+    origin_matches: HashMap<(T, T, bool), T>,
     variables: u32,
     spaces: u32,
 }
@@ -123,6 +124,7 @@ impl Terms {
             word,
             nodes: Vec::new(),
             ids: HashMap::new(),
+            origin_matches: HashMap::new(),
             variables: 0,
             spaces: 0,
         }
@@ -281,19 +283,42 @@ impl Terms {
         (self.sum(parts, 0, width), signed(constant, width) as i64)
     }
 
-    /// Whether pointer arithmetic retains this exact provenance term.
-    pub fn has_additive_term(&self, address: T, provenance: T) -> bool {
-        if address == provenance {
-            return true;
+    /// Match origins by term identity, never by equality of address bits.
+    /// If either side is a selection, only the selected arm needs to match.
+    pub fn origin_matches(&mut self, address: T, origin: T, additive: bool) -> T {
+        if address == origin {
+            return self.bit(true);
         }
-        match self.node(address) {
-            Node::Sum(parts, _) => parts
-                .iter()
-                .any(|&(part, _)| self.has_additive_term(part, provenance)),
-            Node::If(_, yes, no) => {
-                self.has_additive_term(*yes, provenance) && self.has_additive_term(*no, provenance)
+        let key = (address, origin, additive);
+        if let Some(&matches) = self.origin_matches.get(&key) {
+            return matches;
+        }
+        let matches = self.match_origin(address, origin, additive);
+        self.origin_matches.insert(key, matches);
+        matches
+    }
+
+    fn match_origin(&mut self, address: T, origin: T, additive: bool) -> T {
+        if let Node::If(condition, a, b) = *self.node(origin) {
+            let yes = self.origin_matches(address, a, additive);
+            let no = self.origin_matches(address, b, additive);
+            return self.pick(condition, yes, no);
+        }
+        match self.node(address).clone() {
+            Node::If(condition, a, b) => {
+                let yes = self.origin_matches(a, origin, additive);
+                let no = self.origin_matches(b, origin, additive);
+                self.pick(condition, yes, no)
             }
-            _ => false,
+            Node::Sum(parts, _) if additive => {
+                let mut any = self.bit(false);
+                for (part, _) in parts {
+                    let has = self.origin_matches(part, origin, true);
+                    any = self.or(any, has);
+                }
+                any
+            }
+            _ => self.bit(false),
         }
     }
 

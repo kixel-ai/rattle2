@@ -9,7 +9,7 @@ use crate::form::Form;
 use crate::layout::{Layouts, Shape};
 use crate::llvm::{self, Function, Initial, Instruction, Operand as Llvm, Target, Ty as Type_};
 use crate::lockstep;
-use crate::rope::Rope;
+use crate::rope::{Provenance, Rope};
 use crate::source::Address;
 use crate::term::{Node, Space, T, Terms, mask, signed};
 use crate::walk::{
@@ -703,7 +703,10 @@ impl<'p> Module<'p> {
                 .first()
                 .filter(|it| it.ty == Type_::Pointer && !it.noalias);
             let first = first.ok_or_else(|| Stop::Failed("no parameter for a table".into()))?;
-            walk.registers[first.register] = Some(Reg::Pointer(table, Some(table)));
+            walk.registers[first.register] = Some(Reg::Pointer(
+                table,
+                Some(Provenance::new(&mut walk.m.terms, table)),
+            ));
             let mut values = Vec::new();
             for &ty in &types {
                 values.push((walk.any_value(&mut state, ty, "an argument".into())?, ty));
@@ -1009,7 +1012,7 @@ impl<'p> Module<'p> {
                         return Err("a number of C's that isn't one".into());
                     };
                     walk.registers[next(&own, extension)?] = Some(if own == Type_::Pointer {
-                        Reg::Pointer(it, Some(it))
+                        Reg::Pointer(it, Some(Provenance::new(&mut walk.m.terms, it)))
                     } else {
                         Reg::Term(it)
                     });
@@ -1018,8 +1021,10 @@ impl<'p> Module<'p> {
                 }
                 // C passes the address of any other value.
                 let pointer = walk.m.terms.any_word();
-                walk.registers[next(&Type_::Pointer, None)?] =
-                    Some(Reg::Pointer(pointer, Some(pointer)));
+                walk.registers[next(&Type_::Pointer, None)?] = Some(Reg::Pointer(
+                    pointer,
+                    Some(Provenance::new(&mut walk.m.terms, pointer)),
+                ));
                 let place = Address {
                     pointer,
                     ty,
@@ -1287,7 +1292,10 @@ impl Walk<'_, '_> {
                     let mut result = None;
                     if let Some(index) = line.result {
                         let it = self.m.terms.any_word();
-                        self.registers[index] = Some(Reg::Pointer(it, Some(it)));
+                        self.registers[index] = Some(Reg::Pointer(
+                            it,
+                            Some(Provenance::new(&mut self.m.terms, it)),
+                        ));
                         result = Some(it);
                     }
                     call = Some((name.clone(), given, result));

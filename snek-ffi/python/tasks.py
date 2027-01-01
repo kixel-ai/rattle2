@@ -174,7 +174,24 @@ def test_races():
 
 
 def test_cancel_storm():
-    """The same through a loop, whose tasks are cancelled as their results come."""
+    """The same through a loop, whose tasks are cancelled as their results come. What is cancelled while held ends so, and the rest completes."""
+
+    async def mixed():
+        held = Held()
+        asyncio.get_running_loop().set_default_executor(held)
+        calls = [waits.spun_async(n) if n % 2 else waits.chosen_async(numbers(n), numbers(2), True) for n in range(16)]
+        tasks = [asyncio.ensure_future(it) for it in calls]
+        try:
+            await asyncio.sleep(0)
+            for it in tasks[:8]:
+                it.cancel()
+            cancelled = await asyncio.gather(*tasks[:8], return_exceptions=True)
+        finally:
+            # The end of the loop waits for the thread, whatever failed.
+            held.go.set()
+        assert all(isinstance(it, asyncio.CancelledError) for it in cancelled), cancelled
+        completed = await asyncio.gather(*tasks[8:])
+        assert [it if n % 2 else listed(it) for n, it in enumerate(completed, 8)] == [n if n % 2 else [n] for n in range(8, 16)]
 
     async def run():
         order, ended = random.Random(2), [0, 0]
@@ -188,8 +205,10 @@ def test_cancel_storm():
             for it in await asyncio.gather(*tasks, return_exceptions=True):
                 assert isinstance(it, (int, waits.Vec_usize, asyncio.CancelledError)), repr(it)
                 ended[isinstance(it, asyncio.CancelledError)] += 1
-        assert sum(ended) == 960 and all(ended), ended
+        # How many of each is up to the scheduler, so `mixed` is what has both.
+        assert sum(ended) == 960, ended
 
+    asyncio.run(mixed())
     asyncio.run(run())
 
 

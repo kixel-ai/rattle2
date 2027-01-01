@@ -285,6 +285,32 @@ impl Consumer {
         let mut cargo = Command::new("cargo");
         self.run(cargo.args(["package", "--allow-dirty"]), true);
         assert!(self.package().join("target/package").exists());
+        if self.name == "kodecs_h264" {
+            let target = "wasm32-unknown-unknown";
+            let ok = mir2rs::wasm_simd128_lshr_ok(Command::new("rustc"), target).unwrap();
+            for (flags, builds) in [("-simd128", true), ("+simd128", ok)] {
+                let said = self.run(
+                    Command::new("cargo")
+                        .args([
+                            "build",
+                            "--offline",
+                            "--target",
+                            target,
+                            "--manifest-path",
+                            "target/package/kodecs_h264-0.1.0/Cargo.toml",
+                        ])
+                        .env_remove("CARGO_ENCODED_RUSTFLAGS")
+                        .env("RUSTFLAGS", format!("-Ctarget-feature={flags}")),
+                    builds,
+                );
+                if !builds {
+                    assert!(
+                        said.contains("https://github.com/kixel-ai/snek/issues/887"),
+                        "{said}"
+                    );
+                }
+            }
+        }
         self.snek(&["rs", "materialize"], true);
     }
 
@@ -795,4 +821,11 @@ fn the_cache_has_what_the_same_inputs_made() {
     let build = build.arg("check").env("XDG_CACHE_HOME", &cache);
     let said = it.run(build, false);
     assert!(said.contains("run `snek fetch kodecs_h264`"), "{said}");
+}
+
+#[test]
+fn standalone_build_script_carries_the_shared_wasm_probe() {
+    assert!(
+        include_str!("consumer/build.rs").ends_with(include_str!("../../mir2rs-rt/src/wasm.rs"))
+    );
 }

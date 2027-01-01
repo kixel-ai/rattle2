@@ -276,7 +276,9 @@ The same crate always gives the same bytes. The hash is of the JSON and not of t
 
 ## A proven crate on crates.io
 
-A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` beside its `snek.toml`. Copy [`snek/tests/consumer`](../snek/tests/consumer), whose [`build.rs`](../snek/tests/consumer/build.rs) uses only `std` and needs no `[build-dependencies]`, and set the name. Have Git ignore `target/` and the Rust, with `**/src/generated/`, as `src/generated/` in the root's `.gitignore` would match only there. Its build script must declare `cargo::rustc-check-cfg=cfg(mir2rs_scalar)` and `cargo::rustc-check-cfg=cfg(mir2rs_test_sets)` before compiling generated Rust.
+A crate of Rattle can be a package of Rust in the same folder: a `Cargo.toml` beside its `snek.toml`. Copy [`snek/tests/consumer`](../snek/tests/consumer), whose [`build.rs`](../snek/tests/consumer/build.rs) uses only `std` and needs no `[build-dependencies]`, and set the name. Have Git ignore `target/` and the Rust, with `**/src/generated/`, as `src/generated/` in the root's `.gitignore` would match only there. Its build script must declare `cargo::rustc-check-cfg=cfg(mir2rs_scalar)`, `cargo::rustc-check-cfg=cfg(mir2rs_test_sets)` and `cargo::rustc-check-cfg=cfg(mir2rs_wasm_simd128_lshr_ok)` before compiling generated Rust.
+
+Keep the template’s `check_wasm()` call and [std-only probe](../mir2rs-rt/src/wasm.rs) in both checkout and packaged builds. Only wasm32 with `simd128` needs the probe. It asks Cargo’s rustc to compile a small offline library with the target’s `core` and inspects the assembly before enabling the cfg. If the probe fails or is missing, generated Rust refuses that target because LLVM 23 can [miscompile vectorized right shifts](https://github.com/kixel-ai/snek/issues/887). Drop `+simd128` or use a rustc that passes the probe. To protect published crates, sync `build.rs`, materialize again with the updated `snek` and publish a new version.
 
 | Where | What `build.rs` does | What it needs |
 |---|---|---|

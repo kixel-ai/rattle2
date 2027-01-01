@@ -2415,7 +2415,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Pins { name } => cmd::host::pins(name),
         #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {
-            words.check()?;
+            let (host, rustc) = words.check()?;
             let interpreted = if words.is_interpreted() {
                 interpret(&words, limits)?
             } else {
@@ -2424,7 +2424,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if words.is_only_interpreted() {
                 return Ok(interpreted);
             }
-            let tested = tester::run(&words, &caches()?, limits)?;
+            let tested = tester::run(&words, &caches()?, limits, host, rustc)?;
             Ok(if interpreted == ExitCode::SUCCESS {
                 tested
             } else {

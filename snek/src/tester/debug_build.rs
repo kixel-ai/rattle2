@@ -2,6 +2,7 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() -> std::io::Result<()> {
+    check_wasm();
     println!("cargo::rustc-check-cfg=cfg(mir2rs_scalar)");
     println!("cargo::rustc-check-cfg=cfg(mir2rs_test_sets)");
     let goal = match env::var("OPT_LEVEL").unwrap().as_str() {

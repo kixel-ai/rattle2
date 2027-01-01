@@ -531,6 +531,30 @@ fn comparisons_of_floats_are_an_instruction_for_each_register() {
     });
 }
 
+/// Standalone rustc gets no build script. It must refuse by default even on a fixed compiler.
+fn wasm_assembly(rustc: &mut std::process::Command) -> Option<std::process::Output> {
+    let refused = rustc.output().unwrap();
+    let errors = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && errors.contains("https://github.com/kixel-ai/snek/issues/887"),
+        "{errors}"
+    );
+    if !mir2rs::wasm_simd128_lshr_ok(
+        std::process::Command::new("rustc"),
+        "wasm32-unknown-unknown",
+    )
+    .unwrap()
+    {
+        return None;
+    }
+    Some(
+        rustc
+            .args(["--cfg", "mir2rs_wasm_simd128_lshr_ok"])
+            .output()
+            .unwrap(),
+    )
+}
+
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn check_float_assembly(
     folder: &std::path::Path,
@@ -556,7 +580,8 @@ fn check_float_assembly(
         builds.push(("neon", &[], &["fcmp", "fccmp"], 2));
     }
     for (set, flags, scalar, registers) in builds {
-        let output = std::process::Command::new("rustc")
+        let mut rustc = std::process::Command::new("rustc");
+        rustc
             .args([
                 "--edition=2024",
                 "-O",
@@ -565,9 +590,15 @@ fn check_float_assembly(
             ])
             .args(flags)
             .arg("lib.rs")
-            .current_dir(folder)
-            .output()
-            .expect("rustc starts");
+            .current_dir(folder);
+        let output = if set == "wasm" {
+            let Some(output) = wasm_assembly(&mut rustc) else {
+                continue;
+            };
+            output
+        } else {
+            rustc.output().expect("rustc starts")
+        };
         let errors = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{set}: {errors}");
         let text = std::fs::read_to_string(folder.join("lib.s")).expect("assembly");
@@ -822,23 +853,25 @@ fn uniform_shifts_are_register_operations_for_speed_and_size() {
     for (name, text) in &files {
         std::fs::write(folder.path().join(name), text).expect("a file");
     }
-    let output = std::process::Command::new("rustc")
-        .args([
-            "--edition",
-            "2024",
-            "-O",
-            "--target",
-            "wasm32-unknown-unknown",
-            "-Ctarget-feature=+simd128",
-            "--crate-type",
-            "lib",
-            "--emit",
-            "asm=lib.s",
-            "lib.rs",
-        ])
-        .current_dir(folder.path())
-        .output()
-        .expect("rustc starts");
+    let Some(output) = wasm_assembly(
+        std::process::Command::new("rustc")
+            .args([
+                "--edition",
+                "2024",
+                "-O",
+                "--target",
+                "wasm32-unknown-unknown",
+                "-Ctarget-feature=+simd128",
+                "--crate-type",
+                "lib",
+                "--emit",
+                "asm=lib.s",
+                "lib.rs",
+            ])
+            .current_dir(folder.path()),
+    ) else {
+        return;
+    };
     assert!(
         output.status.success(),
         "wasm32: {}",

@@ -66,6 +66,7 @@ struct Metadata {
 /// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
 /// includes. This build script owns the regular files in that directory, including any left from older translations.
 pub fn build() -> ExitCode {
+    crate::wasm::check_wasm();
     println!("cargo::rustc-check-cfg=cfg(mir2rs_scalar)");
     println!("cargo::rustc-check-cfg=cfg(mir2rs_test_sets)");
     let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));

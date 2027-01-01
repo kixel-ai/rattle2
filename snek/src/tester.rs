@@ -24,6 +24,7 @@ use environment::inherited;
 use passes::Passes;
 use process::Processes;
 use scratch::Scratch;
+use snek::testing::targets::Host;
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -76,18 +77,23 @@ use process::Environment;
 #[cfg(test)]
 use snek::Digest;
 #[cfg(test)]
-use snek::testing::targets::{Host, Target, named};
+use snek::testing::targets::{Target, named};
 #[cfg(test)]
 use std::ffi::OsStr;
 
 /// Runs the tests that these words ask for. `caches` is the folder with all caches of this user.
-pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
+pub fn run(
+    words: &Words,
+    caches: &Path,
+    limits: Limits,
+    host: Host,
+    rustc: String,
+) -> Result<ExitCode> {
     if !words.cargo.is_empty() {
-        return cli::run_cargo(words);
+        return cli::run_cargo(words, &host);
     }
     let mut environment = inherited();
-    let (host, rustc) = cli::host(&environment, words.wants_armv7())?;
-    let chosen = words.choose(&host, &environment)?;
+    let mut chosen = words.choose(&host, &environment)?;
     let repo = Repo::find()?;
     let cpus = crate::jobs::workers(thread::available_parallelism()?.get())?;
     let scratch = Scratch::new(&repo.root, cpus, target_lanes(cpus, chosen.targets.len()))?;
@@ -98,6 +104,7 @@ pub fn run(words: &Words, caches: &Path, limits: Limits) -> Result<ExitCode> {
         .allow_stale_mir
         .then(|| scratch.folder.join("workspace"));
     let checkout = Checkout::open(&repo, &processes, debug)?;
+    words.select_simd128(&mut chosen, checkout.workspace.has_translator())?;
     let packages = deciding::packages(&checkout, &words.crates)?;
     let programs = checkout.programs(&packages)?;
     if !words.allow_stale_mir {

@@ -47,3 +47,28 @@ long mir2llvm_sys_prctl_set_no_new_privs(unsigned, size_t, size_t, size_t, size_
 int mir2llvm_main(void);
 void mir2llvm_run(void *, void *);
 void mir2llvm_destroy_locals(void);
+
+// What the program's code needs of the processor besides its target's baseline, as bits of the list for its architecture.
+extern const unsigned mir2llvm_features;
+
+// For each feature: its bit, a name for C and LLVM's name.
+#define MIR2LLVM_X64_FEATURES(X) \
+  X(0, sse3, "sse3") \
+  X(1, ssse3, "ssse3") \
+  X(2, sse4_1, "sse4.1") \
+  X(3, sse4_2, "sse4.2") \
+  X(4, popcnt, "popcnt") \
+  X(5, lzcnt, "lzcnt") \
+  X(6, movbe, "movbe") \
+  X(7, bmi, "bmi") \
+  X(8, bmi2, "bmi2") \
+  X(9, pclmul, "pclmul") \
+  X(10, aes, "aes") \
+  X(11, sha, "sha") \
+  X(12, avx, "avx") \
+  X(13, f16c, "f16c") \
+  X(14, fma, "fma") \
+  X(15, avx2, "avx2")
+#define MIR2LLVM_ARM64_FEATURES(X) \
+  X(0, aes, "aes") \
+  X(1, sha2, "sha2")

@@ -1704,10 +1704,12 @@ fn pointers(folder: &Path, level: u32, runtimes: &Runtimes) -> Result<()> {
 }
 
 /// Compares what our lists say that a processor has with what `clang` says for the same one: each by itself, the least one with each
-/// feature, and the newest without each.
+/// feature, and the newest without each. A feature may bring nothing that is on no list, as a hosted program's start only tests for those.
 fn processors(_: &Path) -> Result<String> {
     let (x64, arm64) = (NativeTarget::LinuxX64, NativeTarget::LinuxArm64);
-    let mut all: Vec<(NativeTarget, &str, String)> = Vec::new();
+    // The least of each goes first.
+    let mut all = vec![(x64, "", String::new()), (arm64, "", String::new())];
+    let mut least: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let names = X64Cpu::ALL.iter().map(|it| it.name());
     all.extend(names.map(|it| (x64, it, String::new())));
     let names = Arm64Cpu::ALL.iter().map(|it| it.name());
@@ -1757,6 +1759,19 @@ fn processors(_: &Path) -> Result<String> {
                 own.iter().map(|it| it.name()).collect(),
             ),
         };
+        let base = least
+            .entry(target.name())
+            .or_insert_with(|| seen.iter().map(|it| it.to_string()).collect());
+        if cpu.is_empty() {
+            // `crc32` is a part of SSE4.2, with the same bit of CPUID. `clang` alone adds `xsave` to `avx`, and LLVM only writes
+            // an instruction of either that a program names.
+            let unknown = seen.iter().find(|it| {
+                !base.contains(**it) && !known.contains(it) && !["crc32", "xsave"].contains(it)
+            });
+            if let Some(it) = unknown {
+                return Err(format!("`{features}` brings `{it}`, which is on no list"));
+            }
+        }
         for it in known {
             // `clang` alone takes `sse4.2` to bring `popcnt`, and LLVM's backend doesn't.
             if it == "popcnt" && own.contains(&"sse4.2") && !own.contains(&it) {

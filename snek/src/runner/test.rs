@@ -481,7 +481,11 @@ fn a_pass_with_another_bundle_of_the_same_library_counts_for_nothing() {
         before
     );
     world.host.toolchain = pinned;
-    for name in ["MIR2LLVM_HOSTED_ALLOCATOR", "MIR2LLVM_HOSTED_CGUS"] {
+    for name in [
+        "MIR2LLVM_HOSTED_ALLOCATOR",
+        "MIR2LLVM_HOSTED_CGUS",
+        "MIR2LLVM_HOSTED_FEATURES",
+    ] {
         let with = crate::checked::Tree::with(&world.host, |it| (it == name).then(|| "2".into()));
         assert_ne!(with.expect("other hosted code"), before, "{name}");
     }

@@ -1,12 +1,12 @@
 //! The parts of the hosted ABI that the standard library fixture cannot observe directly.
 
 use crate::kit::{self, tools};
-use mir2llvm::{Facts, NativeOptions, hosted};
+use mir2llvm::{Facts, Machine, NativeOptions, hosted};
 use std::collections::BTreeSet;
 use std::env;
 use std::num::NonZeroUsize;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 pub fn check(folder: &Path) -> Result<String, String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
@@ -16,6 +16,7 @@ pub fn check(folder: &Path) -> Result<String, String> {
     }
     allocator(folder)?;
     drifted(folder)?;
+    features(folder)?;
     Ok(String::new())
 }
 
@@ -55,6 +56,149 @@ fn drifted(folder: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Four rounds and four words of the schedule of SHA-256, whose results it writes. With `sha` or `sha2` those are instructions.
+const SHA256: &str = "
+fn features::main() -> u8 {
+    term t0 = [u32; 4] term t1 = simd [u32; 4]
+    term t2 = [u32; 8] term t3 = simd [u32; 8]
+    term t4 = [u32; 16] term t5 = simd [u32; 16]
+    let _0: t4 let _1: t5 let _2: t1 let _3: t2 let _4: t3 let _5: isize let _6: non_null let _7: non_null
+    _0 = construct t4.0(1:u32, 3:u32, 5:u32, 7:u32, 11:u32, 13:u32, 17:u32, 19:u32, 23:u32, 29:u32, 31:u32, 37:u32, 41:u32, 43:u32, 47:u32, 53:u32)
+    _1 = vector from_array _0
+    _2 = vector sha256_schedule _1
+    _3 = construct t2.0(1779033703:u32, 3144134277:u32, 1013904242:u32, 2773480762:u32, 1359893119:u32, 2600822924:u32, 528734635:u32, 1541459225:u32)
+    _4 = vector from_array _3
+    _4 = vector sha256_rounds _4, _2
+    with_storage _6: t1 { with_storage _7: t3 {
+        store *(_6: t1) = _2
+        _5 = intrinsic system_call.write(1:u32, _6, 16:usize)
+        store *(_7: t3) = _4
+        _5 = intrinsic system_call.write(1:u32, _7, 32:usize)
+        return 0:u8
+    } }
+}
+";
+
+/// What a program says that stops at its start.
+const LACKS: &str = "this program is compiled for processor features that this host lacks: ";
+
+/// A program for more than the baseline gives the same answers on a processor that has it, and ends with what is missing on any other.
+fn features(folder: &Path) -> Result<(), String> {
+    let (host, program) = (tools::host(), rattle_ir::parse::parse(SHA256)?);
+    let (feature, instructions) = match host.is_arm() {
+        true => ("sha2", ["sha256h", "sha256su1"]),
+        false => ("sha", ["sha256rnds2", "sha256msg2"]),
+    };
+    let folder = tempfile::tempdir_in(folder).map_err(|it| it.to_string())?;
+    let output = |command: &mut Command| -> Result<Output, String> {
+        command.output().map_err(|it| format!("{command:?}: {it}"))
+    };
+    let refuses = |it: &Output, missing: &str| {
+        let said = String::from_utf8_lossy(&it.stderr);
+        match it.status.code() == Some(1)
+            && it.stdout.is_empty()
+            && said == format!("{LACKS}{missing}\n")
+        {
+            true => Ok(()),
+            false => Err(format!(
+                "it doesn't say that `{missing}` is missing: {it:?}"
+            )),
+        }
+    };
+    let mut answers = BTreeSet::new();
+    for (name, list, count) in [
+        ("plain", String::new(), 1),
+        ("whole", format!("+{feature}"), 1),
+        ("units", format!("+{feature}"), 2),
+    ] {
+        let options = NativeOptions::new(Machine::parse(host, "", &list)?);
+        let count = NonZeroUsize::new(count).ok_or("no units")?;
+        let mut units =
+            hosted::translate_units(kit::proven(&program), "features::main", &options, count)?;
+        let build = |units: &[mir2llvm::Module], name: &str| {
+            link(units, &options, count, &folder.path().join(name))
+        };
+        let own = build(&units, name)?;
+        let found = output(&mut Command::new(&own))?;
+        let is_plain = list.is_empty();
+        let code = tools::run(Command::new("llvm-objdump").arg("-d").arg(&own))?;
+        for it in instructions {
+            if code.contains(it) == is_plain {
+                return Err(format!("{name}: {it} should only be there with {feature}"));
+            }
+        }
+        if is_plain || has_sha256() {
+            if !found.status.success() || found.stdout.len() != 48 {
+                return Err(format!("{name}: {found:?}"));
+            }
+            answers.insert(found.stdout);
+        } else {
+            refuses(&found, feature)?;
+        }
+        // The same as on a real processor, but with one that lacks it.
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            let old = output(
+                Command::new("qemu-x86_64")
+                    .args(["-cpu", "qemu64"])
+                    .arg(&own),
+            )?;
+            match is_plain {
+                true if old.status.success() => drop(answers.insert(old.stdout)),
+                true => return Err(format!("{name} with QEMU: {old:?}")),
+                false => refuses(&old, feature)?,
+            }
+        }
+        // No processor has a feature that we have no name for, so this stops on each host.
+        let mut changed = 0;
+        for it in &mut units {
+            let before = "@mir2llvm_features = constant i32 ";
+            if let Some((start, rest)) = it.text.split_once(before) {
+                let end = rest.split_once('\n').ok_or("a constant has no end")?.1;
+                it.text = format!("{start}{before}-2147483648\n{end}");
+                changed += 1;
+            }
+        }
+        if changed != 1 {
+            return Err(format!("{changed} units say what the program needs"));
+        }
+        let other = build(&units, &format!("{name}-unknown"))?;
+        refuses(&output(&mut Command::new(other))?, "unknown")?;
+    }
+    match answers.len() {
+        1 => Ok(()),
+        _ => Err(format!(
+            "SHA-256 has other answers with {feature}: {answers:?}"
+        )),
+    }
+}
+
+fn has_sha256() -> bool {
+    #[cfg(target_arch = "aarch64")]
+    return std::arch::is_aarch64_feature_detected!("sha2");
+    #[cfg(target_arch = "x86_64")]
+    return std::is_x86_feature_detected!("sha");
+}
+
+/// Links a hosted program in this folder.
+fn link(
+    units: &[mir2llvm::Module],
+    options: &NativeOptions,
+    jobs: NonZeroUsize,
+    folder: &Path,
+) -> Result<PathBuf, String> {
+    let objects = hosted::objects(units, folder, 2, options, jobs, tools::LIMIT)?;
+    let program = folder.join("program");
+    let mut clang = tools::clang(options.target())?;
+    clang
+        .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
+        .arg(hosted::save_runtime(folder)?)
+        .args(objects)
+        .args(["-lm", "-o"])
+        .arg(&program);
+    tools::run(&mut clang)?;
+    Ok(program)
 }
 
 /// Runs the complete runtime allocation matrix against an explicitly supplied

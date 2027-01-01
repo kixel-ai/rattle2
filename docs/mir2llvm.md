@@ -63,6 +63,25 @@ continue to use the host `malloc` ABI. A custom allocator cannot be combined
 with `--asan`. The allocator choice and ThinLTO mode are part of `snek`'s
 hosted executable cache key.
 
+Hosted executables are for the target's baseline processor unless a caller names
+[features](../mir2llvm/tests/hosted/README.md#processor-features), with `--features`
+or `MIR2LLVM_HOSTED_FEATURES`. Such a program checks the processor at its start, and
+ends with the name of what is missing. This is **tested** only.
+
+On 2027-01-01, the [hosted fixture](../mir2llvm/tests/hosted/src/main.rt) hashed 8,388,608 blocks
+(512 MiB) with the library's `sha256::rounds` and `sha256::schedule`, as one unit at `-O2` without
+facts. Each number is the median of seven alternating trials of CPU time, pinned to one CPU on Linux,
+less that of a run that hashes nothing. All gave one digest.
+
+| Processor | Feature | Baseline | With it | Change | Instructions in the code |
+|---|---|---:|---:|---:|---|
+| x86-64 Linux, Ryzen 9 9950X | `+sha` | 408 MB/s | 1,464 MB/s | 3.58× | `sha256rnds2`, `sha256msg1`, `sha256msg2` |
+| ARM64 Linux, Neoverse-V3 | `+sha2` | 235 MB/s | 685 MB/s | 2.91× | `sha256h`, `sha256h2`, `sha256su0`, `sha256su1` |
+| ARM64 macOS, Apple M5 Pro | `+sha2` | 279 MB/s | 866 MB/s | 3.10× | `sha256h`, `sha256h2`, `sha256su0`, `sha256su1` |
+
+These are the library's steps, which are vectors also in the baseline. The scalar loops of
+[`rattle/sha256`](../rattle/sha256/README.md) have neither, and no feature changes them much.
+
 The **proven** claim remains Rattle's unchanged 64-bit MIR. If a
 `library/heap` crate is compiled, Rattle proves that crate's MIR as well.
 `mir2llvm-tv` **validates** the pre-`opt` translation where its coverage says

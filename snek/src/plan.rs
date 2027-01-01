@@ -14,6 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use core::num::NonZeroUsize;
 use rattle_ir::modules::is_for_tests;
 use rattle_ir::stdlib::{IMPLICIT, LIBRARY, names as library};
 
@@ -471,8 +472,32 @@ pub struct Printing {
     pub cases: Option<BTreeMap<String, Digest>>,
 }
 
+/// The choices for a standalone hosted program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostedCodegen {
+    /// `system`, or the kind of another allocator and the path of its object.
+    pub allocator: String,
+    /// The hash of that object, or nothing for the system's.
+    pub allocator_digest: String,
+    /// How many modules the program is compiled as.
+    pub cgus: NonZeroUsize,
+    /// What the code may use besides the target's baseline, as `mir2llvm` writes it: `+sha,+avx2`. The program tests for it at its start.
+    pub features: String,
+}
+
+impl Default for HostedCodegen {
+    fn default() -> Self {
+        Self {
+            allocator: "system".into(),
+            allocator_digest: String::new(),
+            cgus: NonZeroUsize::MIN,
+            features: String::new(),
+        }
+    }
+}
+
 /// The steps, each after those that it needs, and what they show.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Plan {
     steps: Vec<Step>,
     index: BTreeMap<Step, StepId>,
@@ -485,9 +510,7 @@ pub struct Plan {
     hosted: bool,
     /// Explicit standalone hosted code-generation choices. Internal helper
     /// builds intentionally use the system allocator and independent objects.
-    hosted_allocator: String,
-    hosted_allocator_digest: String,
-    hosted_cgus: usize,
+    hosted_codegen: HostedCodegen,
     /// Extra diagnostics for native x86-64 O3 commands.
     o3_notes: bool,
     /// Refuse the native O3 fallback path.
@@ -676,25 +699,6 @@ impl Draft {
     }
 }
 
-impl Default for Plan {
-    fn default() -> Self {
-        Self {
-            steps: Vec::new(),
-            index: BTreeMap::new(),
-            aims: Vec::new(),
-            newest: 0,
-            exports: Vec::new(),
-            libraries: BTreeMap::new(),
-            hosted: false,
-            hosted_allocator: "system".into(),
-            hosted_allocator_digest: String::new(),
-            hosted_cgus: 1,
-            o3_notes: false,
-            o3_no_fallback: false,
-        }
-    }
-}
-
 impl Plan {
     /// A plan with no steps.
     pub fn new() -> Self {
@@ -707,17 +711,10 @@ impl Plan {
         self
     }
 
-    /// Sets the standalone hosted allocator and code-generation choices. The
-    /// allocator digest is part of every executable step's cache key.
-    pub fn hosted_codegen(
-        mut self,
-        allocator: impl Into<String>,
-        allocator_digest: impl Into<String>,
-        cgus: usize,
-    ) -> Self {
-        self.hosted_allocator = allocator.into();
-        self.hosted_allocator_digest = allocator_digest.into();
-        self.hosted_cgus = cgus.max(1);
+    /// Sets the choices for standalone hosted programs, which are all part of
+    /// every executable step's cache key.
+    pub fn hosted_codegen(mut self, codegen: HostedCodegen) -> Self {
+        self.hosted_codegen = codegen;
         self
     }
 
@@ -759,26 +756,26 @@ impl Plan {
         if !proven {
             command.push("--unproved".to_owned());
         }
-        let (lto, allocator, digest, cgus) = if standalone {
-            let optimized = level.is_none_or(|it| matches!(it, Level::O3 | Level::Default));
-            let lto = if optimized && self.hosted_cgus > 1 {
-                "thin"
-            } else {
-                "none"
-            };
-            (
-                lto,
-                self.hosted_allocator.as_str(),
-                self.hosted_allocator_digest.as_str(),
-                self.hosted_cgus,
-            )
+        // A helper runs on this host alone, and takes none of the choices.
+        let internal = HostedCodegen::default();
+        let own = if standalone {
+            &self.hosted_codegen
         } else {
-            ("none", "system", "", 1)
+            &internal
         };
-        command.extend(words(["--lto", lto, "--allocator", allocator, "--cgus"]));
-        command.push(cgus.to_string());
-        if !digest.is_empty() {
-            command.extend(words(["--allocator-digest", digest]));
+        let optimized = level.is_none_or(|it| matches!(it, Level::O3 | Level::Default));
+        let lto = if optimized && own.cgus.get() > 1 {
+            "thin"
+        } else {
+            "none"
+        };
+        command.extend(words(["--lto", lto, "--allocator", &own.allocator]));
+        command.extend(["--cgus".to_owned(), own.cgus.to_string()]);
+        if !own.allocator_digest.is_empty() {
+            command.extend(words(["--allocator-digest", &own.allocator_digest]));
+        }
+        if !own.features.is_empty() {
+            command.extend(words(["--features", &own.features]));
         }
         command
     }

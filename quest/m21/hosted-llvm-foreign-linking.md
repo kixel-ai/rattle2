@@ -4,7 +4,7 @@
 
 Let hosted `mir2llvm` executables declare and link foreign C sources or Rust `staticlib` drivers with explicit symbol mappings, verified `imports.axioms`, and fail-closed conditional verdict/axiom reporting — lifting the `--hosted` / `hosted = true` conflict with `[foreign]`, retiring the hardcoded `snek_runner` special case in [`snek/src/hosted_llvm.rs`](/snek/src/hosted_llvm.rs), and unblocking hosted `mir2llvm` builds for foreign-linked services such as `moq-dev/metrics`' `metrics_server` ([`moq-dev/metrics#101`](https://github.com/moq-dev/metrics/pull/101)).
 
-Non-goals: implementing upstream `rattle verdict --mir` without `--image` inside `kixel-ai/rattle` (landed in [`kixel-ai/rattle#124`](https://github.com/kixel-ai/rattle/pull/124) and consumed in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md)), selecting hosted CPU features (tracked in [`/quest/m21/hosted-llvm-cpu-features.md`](/quest/m21/hosted-llvm-cpu-features.md)), or claiming whole-program Rattle proofs over foreign C/Rust code or `mir2llvm` lowering.
+Non-goals: implementing upstream `rattle verdict --mir` without `--image` inside `kixel-ai/rattle` (landed in [`kixel-ai/rattle#124`](https://github.com/kixel-ai/rattle/pull/124) and consumed in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md)), selecting hosted CPU features (landed, see [Processor features](/mir2llvm/tests/hosted/README.md#processor-features)), or claiming whole-program Rattle proofs over foreign C/Rust code or `mir2llvm` lowering.
 
 ## Plan
 
@@ -45,7 +45,6 @@ Implementation steps:
      - Negative controls verifying fail-closed refusal on: missing `imports.axioms`, extra/missing foreign symbol mappings, mismatched ABI signatures, missing foreign libraries/symbols at link time, and `hosted = true` on a `[foreign]` crate lacking hosted sources/drivers.
      - Cache-key invalidation test confirming edits to foreign C/Rust sources or `imports.axioms` rebuild the hosted executable.
      - Full `just ci` on `x86_64` and `aarch64`.
-     - If this quest lands before [`/quest/m21/hosted-llvm-cpu-features.md`](/quest/m21/hosted-llvm-cpu-features.md), move `## Closes` for `#869` onto `hosted-llvm-cpu-features.md` in the implementation PR rather than closing `#869` while CPU features remain open.
 
 ## Closes
 
@@ -53,7 +52,6 @@ Implementation steps:
 
 ## Related
 
-- [Add explicit typed CPU/feature selection and fail-closed startup guards to hosted mir2llvm builds](/quest/m21/hosted-llvm-cpu-features.md) - sibling quest covering hosted CPU/feature selection (`+sha` / `+sha2`) for `#869`
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - enables whole-program conditional `verdict --mir` without x86-64 `--image` once `authenticated-proved-mir-handoff.md` adopts `kixel-ai/rattle#124`
 
 ## Hosts

@@ -75,17 +75,17 @@ mod upstream;
 mod wide;
 
 #[cfg(feature = "llvm")]
-pub(crate) fn hosted_codegen_config(hosted: bool) -> Result<(String, String, usize)> {
+pub(crate) fn hosted_codegen_config(hosted: bool) -> Result<HostedCodegen> {
     if hosted {
         hosted_llvm::hosted_plan_config()
     } else {
-        Ok(("system".to_owned(), String::new(), 1))
+        Ok(HostedCodegen::default())
     }
 }
 
 #[cfg(not(feature = "llvm"))]
-pub(crate) fn hosted_codegen_config(_hosted: bool) -> Result<(String, String, usize)> {
-    Ok(("system".to_owned(), String::new(), 1))
+pub(crate) fn hosted_codegen_config(_hosted: bool) -> Result<HostedCodegen> {
+    Ok(HostedCodegen::default())
 }
 
 use anyhow::{Context, Result, bail, ensure};
@@ -108,7 +108,9 @@ use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, module_name};
-use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
+use snek::plan::{
+    Aim, Claim, Crate, HostedCodegen, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools,
+};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1292,10 +1294,10 @@ impl Host {
             Group::Hosted(proved) => proved.as_ref(),
             _ => None,
         };
-        let (allocator, allocator_digest, cgus) = hosted_codegen_config(is_hosted)?;
+        let codegen = hosted_codegen_config(is_hosted)?;
         let mut plan = Plan::new()
             .for_hosted(is_hosted)
-            .hosted_codegen(allocator, allocator_digest, cgus)
+            .hosted_codegen(codegen)
             .o3_options(o3.notes, o3.no_fallback);
         let (mut known, mut folders) = (BTreeMap::new(), BTreeMap::new());
         // Only a run that checks or publishes translated MIR needs Git's full file listing.

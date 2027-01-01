@@ -18,7 +18,6 @@ Verified baseline on `main`:
 - [`snek/src/tester/miri.rs:78-88`](/snek/src/tester/miri.rs#L78-L88) (`miri::interpret`) and [`snek/src/tester/cli.rs:129-179`](/snek/src/tester/cli.rs#L129-L179) (`cli::run_cargo`, invoked by `just miri <args>`): neither passes `--test-threads`, so each concurrent `cargo miri nextest run` defaults to `num-cpus` test threads — yielding up to `5 × nproc` simultaneous 350–550 MiB Miri interpreters under [`just/test.just:18`](/just/test.just#L18)'s default `quest gate` (`4 CPU / 4 GiB`).
 - [`snek/src/tester/miri.rs:54-60`](/snek/src/tester/miri.rs#L54-L60) (`miri::version`) hashes [`.config/nextest.toml`](/.config/nextest.toml) into `Passes.miri`, and [`snek/src/tester/passes.rs:280-318`](/snek/src/tester/passes.rs#L280-L318) hashes all `NEXTEST*` environment variables because `ignored` ([`L303-L308`](/snek/src/tester/passes.rs#L303-L308)) omits `NEXTEST_TEST_THREADS`.
 - [`snek/src/heavy.rs:139-158`](/snek/src/heavy.rs#L139-L158) reads `/proc/meminfo` `MemTotal` (and macOS `hw.memsize`) without checking Linux cgroup v2 `memory.max`.
-- Coordinate on claim if still open: [PR #860](https://github.com/kixel-ai/snek/pull/860) overlaps `snek/src/tester/{miri,passes,process,scratch}.rs` and `snek/src/heavy.rs`; [PR #858](https://github.com/kixel-ai/snek/pull/858) overlaps `just/test.just`.
 
 Implementation steps:
 
@@ -52,10 +51,8 @@ Implementation steps:
 
 ## Related
 
-- [PR #893](https://github.com/kixel-ai/snek/pull/893) - sibling `#882` quest for `quest.toml` and `scripts/quest_paths.py`
+- [PR #893](https://github.com/kixel-ai/snek/pull/893) - sibling `#882` quest for `quest.toml` and `scripts/quest_paths.py` (merged)
 - [Scale prover --threads from host and quest budget without fragmenting cache keys](/quest/m9/scale-prover-threads-from-host-budget.md) - related host/cgroup budget and cache-key-invariance work in `snek/src/jobs.rs` and `snek/src/heavy.rs`
-- [PR #860](https://github.com/kixel-ai/snek/pull/860) - overlapping edits in `snek/src/tester/{miri,passes,process,scratch}.rs` and `snek/src/heavy.rs`
-- [PR #858](https://github.com/kixel-ai/snek/pull/858) - overlapping edits in `just/test.just`
 
 ## Hosts
 

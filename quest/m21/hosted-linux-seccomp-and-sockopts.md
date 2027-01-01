@@ -4,7 +4,7 @@
 
 Add `seccomp` (and any new `seccomp_get_action_avail` or `setsockopt_*`/`getsockopt_*` MIR syscalls landed by [`kixel-ai/rattle#53`](https://github.com/kixel-ai/rattle/pull/53)) to [`mir2llvm/src/hosted.rs`](/mir2llvm/src/hosted.rs) and [`mir2llvm/src/hosted.c`](/mir2llvm/src/hosted.c), with `Target::MacArm64` translation-time refusal and explicit `Target::LinuxArm64` handling for architecture-specific `seccomp` BPF filters, verified on real `x86_64-linux` (and `aarch64-linux` if target-neutral lowering is provided) including a filtered hosted program exercising documented hosted-runtime syscalls.
 
-Non-goals: basic Linux sockets, `sendmsg`/`recvmsg` `SCM_RIGHTS`, and `prctl_set_no_new_privs` (already split out and unblocked in `/quest/m21/hosted-linux-sockets-and-cmsg.md`), Linux `io_uring` ([`/quest/m21/hosted-linux-io-uring.md`](/quest/m21/hosted-linux-io-uring.md)), Darwin/macOS emulation, or claiming MIR proofs cover `hosted.c` shims or kernel behavior.
+Non-goals: basic Linux sockets, `sendmsg`/`recvmsg` `SCM_RIGHTS`, and `prctl_set_no_new_privs` (already landed), Linux `io_uring` ([`/quest/m21/hosted-linux-io-uring.md`](/quest/m21/hosted-linux-io-uring.md)), Darwin/macOS emulation, or claiming MIR proofs cover `hosted.c` shims or kernel behavior.
 
 ## Plan
 

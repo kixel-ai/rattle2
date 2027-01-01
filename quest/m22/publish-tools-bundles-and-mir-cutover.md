@@ -21,6 +21,10 @@ Non-goals: modifying or retiring `https://mir.moq.dev` (which stays live for `mo
     - Verify downstream `mir-url` isolation: inside a throwaway repo setting `mir-url = "https://mir.moq.dev"` with no `[tools]` (and no `[rattle]`), confirm inherited `tools-*.tar.zst` and `stdlib-*.tar.zst` fetch from `https://snek.kixel.me/mir` while crate `.rpkg.zst` packages still fetch from `https://mir.moq.dev`.
   - Run full `just ci` confirming no regressions in `snek` or `mir/sources.sha256` (`mir-url` is not part of `sources.sha256`).
 
+## Waiting
+
+- Maintainer: confirm Cloudflare R2 `snek-mir` bucket and GitHub `mir-write` environment credentials are provisioned so `.github/workflows/tools-bundle.yml` (`upload=true`) and `snek upload` can seed `https://snek.kixel.me/mir`.
+
 ## Related
 
 - [Release `snek-v0.4.0` across all channels](/quest/m22/release-snek-v0-4-0.md) - ships the cutover and pinned `[tools.hosts]` hashes to users

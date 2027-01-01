@@ -19,7 +19,7 @@ Verified baseline on `main`:
 Implementation steps once `Waiting` clears:
 
 1. **Add standalone `snek audit` command and separate stdout/stderr runner:**
-   - Add a `snek audit` subcommand alongside [`snek audit callers`](/docs/proving.md#auditing-caller-proofs) operating on specified crates or the workspace without altering `snek prove`, `rattle/snek_ledger`, or `rattle/snek_runner`.
+   - Add a `snek audit` subcommand operating on specified crates or the workspace without altering `snek prove`, `rattle/snek_ledger`, or `rattle/snek_runner`.
    - Capture child `stdout` and `stderr` separately when invoking `rattle theorem --weak-contracts --diagnostic-format json` and `rattle contract-list` (never through `sandbox::finish`'s merged stream at [`snek/src/sandbox.rs#L727-L731`](/snek/src/sandbox.rs#L727-L731)), parsing JSON strictly and failing closed on malformed or unexpected output.
    - Emit structured `--json` output (with explicit schema version and per-item status) alongside concise human output.
    - Default to advisory exit code `0` for findings while failing non-zero on validation/tool errors; enforce policy failures only when explicitly requested via `--fail-on-weak` or `--freeze-specs`. Under `--fail-on-weak`, `no-witness` passes while both `proved-weak` and `unknown` fail closed (never silently downgrading timeouts, errors, or incomplete/skipped checks to passing).
@@ -57,7 +57,6 @@ Implementation steps once `Waiting` clears:
 - [`kixel-ai/rattle#207`](https://github.com/kixel-ai/rattle/issues/207) - compiler-owned `contract-list` v2 spec-closure, refinement (`--prove`), uniqueness (`--tight`/`--keep`), and explicit `--weak-contracts` `Unknown` reporting
 - [`kixel-ai/snek#839`](https://github.com/kixel-ai/snek/issues/839) - shares compiler-owned contract closure and refinement prerequisites
 - [Lock permanent snek runtime and kernel guarantees with Allows.antt and Guarantee.antt](/quest/m12/allows-and-guarantee-permanent-crates.md) - sibling `Allows.antt`/`Guarantee.antt` locking
-- [Add contract-aware semver classification to snek-semver and snek-release](/quest/m20/contract-aware-snek-semver.md) - downstream semver consumer of compiler contract closure
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - coordinates the next `[rattle].commit` pin bump
 - [Wire antt/lib/solver into snek stdlib bundle](/quest/m19/wire-antt-solver-in-stdlib.md) - coordinates 3-platform `stdlib` bundle rebuild
 

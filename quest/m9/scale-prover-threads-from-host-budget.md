@@ -74,10 +74,6 @@ Implementation steps:
 
 - [Scale rattle theorem --threads from QUEST_WORKERS / host budget instead of hardcoded 12](https://github.com/kixel-ai/snek/issues/791)
 
-## Related
-
-- [Diagnose no-child snek prove --check hang, make Cores crash-safe, and add stall diagnostics](/quest/m9/diagnose-snek-prove-no-child-hang.md) - [#798](https://github.com/kixel-ai/snek/pull/798) (merged) also edited `snek/src/runner.rs` and `snek/src/drive.rs`
-
 ## Hosts
 
 - linux - runs empirical `--threads 1/4/12` byte-identity check, budget/cache-key tests, `parity` suites, and `just ci`

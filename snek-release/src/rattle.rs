@@ -452,41 +452,44 @@ pub fn dependencies(root: &Path, package: &Path) -> Result<BTreeSet<PathBuf>> {
     if pending.is_empty() {
         return Ok(found);
     }
-    let crates = local_crates(root, &root_table)?;
+    let patterns =
+        snek_manifest::CratePattern::parse_all(&root_table.crates).map_err(anyhow::Error::msg)?;
+    let paths = snek_manifest::discover(root, &patterns, &root_table.skipped)
+        .map_err(anyhow::Error::msg)?;
+    let crates = snek_manifest::index_crates(paths).map_err(anyhow::Error::msg)?;
     while let Some(dep) = pending.pop() {
-        let dep_name = snek_manifest::normalize_name(&dep).unwrap_or(dep.clone());
-        let folder = crates
-            .get(&dep_name)
-            .cloned()
-            .or_else(|| {
-                root_table.crates.iter().find_map(|text| {
-                    let pattern = snek_manifest::CratePattern::parse(text).ok()?;
-                    let parent = match pattern {
-                        snek_manifest::CratePattern::Glob { parent, .. } => parent,
-                        snek_manifest::CratePattern::Exact(path) => path,
-                    };
-                    Some(root.join(parent).join(&dep_name))
-                })
-            })
-            .unwrap_or_else(|| root.join(&dep_name));
-        // One that is gone changed too, and Git has the files of a linked one where they are.
-        let real = match crate::workspace::canonicalize(&folder) {
-            Ok(real) => real,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => folder.clone(),
-            Err(error) => {
-                return Err(error).with_context(|| format!("reading {}", folder.display()));
-            }
+        let dep_name = snek_manifest::normalize_name(&dep).map_err(anyhow::Error::msg)?;
+        let folders = match crates.get(&dep_name) {
+            Some(path) => vec![path.clone()],
+            // A deleted or linked dependency can have lived under any matching root.
+            None => patterns
+                .iter()
+                .flat_map(|pattern| pattern.candidates(&dep_name))
+                // It may be another repository's, whose `snek.toml` is no crate's.
+                .filter(|path| !snek_manifest::is_skipped(path, &root_table.skipped))
+                .collect(),
         };
-        if !found.insert(folder.clone()) {
-            continue;
-        }
-        found.insert(real);
-        let manifest = folder.join("snek.toml");
-        if manifest.is_file() {
-            let text = fs::read_to_string(&manifest)?;
-            let entry: snek_manifest::Entry =
-                toml::from_str(&text).with_context(|| manifest.display().to_string())?;
-            pending.extend(entry.deps);
+        for path in folders {
+            let folder = root.join(path);
+            // One that is gone changed too, and Git has the files of a linked one where they are.
+            let real = match crate::workspace::canonicalize(&folder) {
+                Ok(real) => real,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => folder.clone(),
+                Err(error) => {
+                    return Err(error).with_context(|| format!("reading {}", folder.display()));
+                }
+            };
+            if !found.insert(folder.clone()) {
+                continue;
+            }
+            found.insert(real);
+            let manifest = folder.join("snek.toml");
+            if manifest.is_file() {
+                let text = fs::read_to_string(&manifest)?;
+                let entry: snek_manifest::Entry =
+                    toml::from_str(&text).with_context(|| manifest.display().to_string())?;
+                pending.extend(entry.deps);
+            }
         }
     }
     Ok(found)
@@ -515,100 +518,6 @@ pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String
     programs.sort();
     programs.dedup();
     Ok(programs)
-}
-
-fn local_crates(root: &Path, manifest: &snek_manifest::Root) -> Result<BTreeMap<String, PathBuf>> {
-    let mut roots = BTreeSet::new();
-    for pattern in &manifest.crates {
-        let pattern =
-            snek_manifest::CratePattern::parse(pattern).map_err(|error| anyhow::anyhow!(error))?;
-        match pattern {
-            snek_manifest::CratePattern::Exact(path) => {
-                let path = root.join(path);
-                ensure!(
-                    path.is_dir(),
-                    "crate root {} is not a directory",
-                    path.display()
-                );
-                roots.insert(path);
-            }
-            snek_manifest::CratePattern::Glob {
-                parent,
-                prefix,
-                suffix,
-            } => {
-                let base = root.join(parent);
-                let entries = fs::read_dir(&base)
-                    .with_context(|| format!("crate root {} is not a directory", base.display()))?;
-                for entry in entries {
-                    let entry = entry?;
-                    let name = entry.file_name();
-                    if entry.file_type()?.is_dir()
-                        && !entry.file_type()?.is_symlink()
-                        && name
-                            .to_str()
-                            .is_some_and(|it| !it.starts_with('.') && it != "target")
-                        && name
-                            .to_str()
-                            .is_some_and(|it| it.starts_with(&prefix) && it.ends_with(&suffix))
-                    {
-                        roots.insert(entry.path());
-                    }
-                }
-            }
-        }
-    }
-    let mut found = BTreeMap::new();
-    fn walk(
-        root: &Path,
-        folder: &Path,
-        skipped: &BTreeSet<String>,
-        visited: &mut BTreeSet<PathBuf>,
-        found: &mut BTreeMap<String, PathBuf>,
-    ) -> Result<()> {
-        if !visited.insert(folder.to_owned()) {
-            return Ok(());
-        }
-        let relative = folder
-            .strip_prefix(root)?
-            .to_string_lossy()
-            .replace('\\', "/");
-        if skipped
-            .iter()
-            .any(|it| relative == *it || relative.starts_with(&format!("{it}/")))
-        {
-            return Ok(());
-        }
-        if folder.join("snek.toml").is_file() {
-            let name =
-                snek_manifest::normalize_name(&relative).map_err(|error| anyhow::anyhow!(error))?;
-            ensure!(
-                found.insert(name.clone(), folder.to_owned()).is_none(),
-                "two crates are named `{name}`"
-            );
-        }
-        for entry in fs::read_dir(folder)? {
-            let entry = entry?;
-            let file = entry.file_name();
-            if entry.file_type()?.is_dir()
-                && !entry.file_type()?.is_symlink()
-                && file.to_str().is_some_and(|it| {
-                    !it.starts_with('.')
-                        && it != "target"
-                        && (!matches!(it, "src" | "specs" | "lemmas" | "proofs" | "mir")
-                            || folder.join(it).join("snek.toml").is_file())
-                })
-            {
-                walk(root, &entry.path(), skipped, visited, found)?;
-            }
-        }
-        Ok(())
-    }
-    let mut visited = BTreeSet::new();
-    for folder in roots {
-        walk(root, &folder, &manifest.skipped, &mut visited, &mut found)?;
-    }
-    Ok(found)
 }
 
 fn to_finding(finding: InterfaceFinding) -> Finding {

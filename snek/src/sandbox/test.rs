@@ -50,11 +50,13 @@ fn macos_ld_version_probe_uses_architecture() -> Result<()> {
 #[test]
 #[cfg(target_os = "macos")]
 fn macos_ld_version_probe_succeeds() -> Result<()> {
-    macos_ld_version()?;
+    let missing = "/missing/snek-test-cc";
+    assert_eq!(macos_ld_version(missing)?, tool_version(missing, &[])?);
+    assert_ne!(macos_ld_version("cc")?, missing_tool("cc"));
     Ok(())
 }
 
-#[cfg_attr(not(unix), test)]
+#[cfg(unix)]
 fn failing_ld_version_probe_is_rejected() -> Result<()> {
     let folder = tempfile::tempdir()?;
     let program = folder.path().join("ld");

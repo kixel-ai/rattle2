@@ -133,8 +133,7 @@ const VERSION: &str = match option_env!("SNEK_VERSION") {
 
 /// Checks and proves crates of Rattle.
 ///
-/// A repository has a snek.toml at its root, which names its `repository` on GitHub, and its crates in rattle/ or in the folder
-/// that is the `crates-dir` there.
+/// A repository has a snek.toml at its root, which names its `repository` on GitHub and its `crates` patterns (default `rattle/*`).
 ///
 /// A CRATE is the name of one with a snek.toml in that folder, which brings the crates that it uses. Or it is a path with a `/`
 /// in it. Folders that all have a snek.toml each bring their own crates too. If one has none, or if the command is only about the
@@ -2087,12 +2086,10 @@ pub(crate) fn ensure_fresh<'a>(
         }
     }
     let stale = stale.join(" ");
-    let endings = match cfg!(windows) {
-        true => format!(
-            ". If nobody edited them, Git may have changed their line endings, which `{}/** -text` in .gitattributes prevents",
-            repo.crates_dir
-        ),
-        false => String::new(),
+    let endings = if cfg!(windows) {
+        ". If nobody edited them, Git may have changed their line endings. Set -text for the configured crate paths in .gitattributes"
+    } else {
+        ""
     };
     ensure!(
         stale.is_empty(),

@@ -1633,6 +1633,7 @@ dependencies = [
 name = "snek-manifest"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
  "sha2",
  "toml",

@@ -551,8 +551,8 @@ impl<'a> Comparator<'a> {
             // remain opaque. Foreign callers still use Rattle's `Debug` surface below.
             if tr == "Debug"
                 && self.callers == Callers::Rust
-                && is_mir2rs_opaque(old)
-                && is_mir2rs_opaque(new)
+                && !old.is_rust_value()
+                && !new.is_rust_value()
             {
                 continue;
             }
@@ -600,7 +600,7 @@ impl<'a> Comparator<'a> {
             && !matches!(self.baseline_schema, Some(1 | 2))
         {
             let gained = !old.is_non_exhaustive && new.is_non_exhaustive;
-            if gained && !is_opaque(old) {
+            if gained && old.is_rust_value() {
                 self.gate(
                     path,
                     true,
@@ -774,25 +774,21 @@ impl<'a> Comparator<'a> {
             && new.reprs.iter().any(|repr| repr == "transparent")
             && self.baseline_schema != Some(1)
         {
-            let old_fields: Vec<_> = old
-                .fields
-                .iter()
-                .filter(|field| !is_zst(&field.ty))
-                .collect();
-            let new_fields: Vec<_> = new
-                .fields
-                .iter()
-                .filter(|field| !is_zst(&field.ty))
-                .collect();
-            for (old_field, new_field) in old_fields.iter().zip(new_fields.iter()) {
-                if old_field.ty != new_field.ty {
-                    self.gate(
-                        path,
-                        true,
-                        Finding::new(&p, "repr(transparent) non-ZST field type changed"),
-                        true,
-                    );
-                }
+            fn payload(shape: &Shape) -> impl Iterator<Item = &Type> {
+                shape
+                    .fields
+                    .iter()
+                    .map(|field| &field.ty)
+                    .filter(|ty| !is_zst(ty))
+            }
+            // Iterator equality checks length too, including a transition to or from all ZSTs.
+            if payload(old).ne(payload(new)) {
+                self.gate(
+                    path,
+                    true,
+                    Finding::new(&p, "repr(transparent) non-ZST field type changed"),
+                    true,
+                );
             }
         }
         if old.reprs.iter().any(|x| x == "C") && new.reprs.iter().any(|x| x == "C") {
@@ -1146,50 +1142,6 @@ impl<'a> Comparator<'a> {
     }
 }
 
-/// Whether `mir2rs` has to use an opaque wrapper for a shape, from the metadata available to
-/// release comparison. This deliberately mirrors the fail-closed reasons that do not require
-/// inspecting MIR layouts. Unknown layout failures continue through the normal Debug comparison.
-fn is_mir2rs_opaque(shape: &Shape) -> bool {
-    if shape.has_owns || !shape.exposed.is_empty() {
-        return true;
-    }
-    if shape.variants.is_none()
-        && (shape.fields.is_empty() || shape.has_private() || !shape.ghosts.is_empty())
-    {
-        return true;
-    }
-    if !shape.generics.is_empty() || (shape.drop.is_some() && !shape.is_derived_drop) {
-        return true;
-    }
-    fn unsupported(ty: &Type) -> bool {
-        match ty {
-            Type::Reference { .. } | Type::Pointer { .. } | Type::Dyn(_) | Type::Parameter(_) => {
-                true
-            }
-            Type::Array(element, _) | Type::MaybeUninit(element) => unsupported(element),
-            Type::Tuple(parts) => parts.iter().any(unsupported),
-            Type::Named { arguments, .. } => arguments.iter().any(unsupported),
-            Type::Unit | Type::Never | Type::Float(_) | Type::MaybeNan(_) | Type::Number(_) => {
-                false
-            }
-            Type::Scalar(name) => name == "char",
-            Type::Other(_) => true,
-        }
-    }
-    shape.fields.iter().any(|field| unsupported(&field.ty))
-        || shape
-            .variants
-            .iter()
-            .flatten()
-            .any(|variant| !variant.ghosts.is_empty())
-        || shape
-            .variants
-            .iter()
-            .flatten()
-            .flat_map(|variant| &variant.fields)
-            .any(|field| unsupported(&field.ty))
-}
-
 fn is_zst(ty: &Type) -> bool {
     match ty {
         Type::Unit => true,
@@ -1289,25 +1241,6 @@ pub fn diff_releases_baseline(
         report.additions.push(constructors(path, "added"));
     }
     report.finish()
-}
-
-/// Whether the safe boundary hides this type behind an opaque wrapper for Rust callers.
-/// This mirrors the shape-level part of `rattle-lower`'s `Kind` selection. Unsupported field
-/// surfaces are already refused before a release can be published, so the remaining metadata
-/// decides whether changing an attribute can affect Rust pattern matching.
-fn is_opaque(shape: &Shape) -> bool {
-    if shape.variants.is_none() && (shape.fields.is_empty() || shape.has_private()) {
-        return true;
-    }
-    if shape.has_owns || !shape.exposed.is_empty() || !shape.ghosts.is_empty() {
-        return true;
-    }
-    let copy = shape.derives.iter().any(|it| it == "Copy");
-    // `rattle-lower::safe::Builder::value` rejects this as linear, so Rust gets an opaque wrapper.
-    if shape.drop.is_none() && !copy {
-        return true;
-    }
-    shape.drop.is_some() && !shape.is_derived_drop && !copy
 }
 
 fn safe_added_field(field: &rattle_ir::interface::Field, old: &Shape) -> bool {

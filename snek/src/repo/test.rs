@@ -615,16 +615,9 @@ fn a_crate_can_be_named_as_a_part() {
     ] {
         write(&repo.folder(file), text.as_bytes()).unwrap();
     }
-    let mut found = Vec::new();
-    find(
-        &repo,
-        &BTreeSet::new(),
-        "rattle",
-        &mut BTreeSet::new(),
-        &mut found,
-    )
-    .unwrap();
-    let names: Vec<_> = found.iter().map(|it| it.0.as_str()).collect();
+    write(&repo.root.join("snek.toml"), ROOT.as_bytes()).unwrap();
+    let manifest = repo.manifest().unwrap();
+    let names: Vec<_> = manifest.crates().collect();
     assert_eq!(names, ["rattle/group/lemmas"]);
 }
 
@@ -1477,4 +1470,42 @@ fn the_files_are_those_of_this_repository_whatever_git_is_told() {
         "{}",
         String::from_utf8_lossy(&child.stdout)
     );
+}
+
+#[test]
+fn checkout_and_git_tree_discover_the_same_crates() {
+    let files = [
+        ("other/a-b/snek.toml", ""),
+        ("other/a-b/src/hidden/snek.toml", ""),
+        ("other/a-b/target/built/snek.toml", ""),
+        ("other/a-b/.tmp/copied/snek.toml", ""),
+        ("other/a-b/child/snek.toml", ""),
+        ("other/a-b/skipped/also/snek.toml", ""),
+        ("group/foo/snek.toml", ""),
+        ("group/foofoo/snek.toml", ""),
+        ("group/fooxfoo/snek.toml", ""),
+    ];
+    let (_dir, repo) = another(
+        r#"repository = "o/r"
+crates = ["other/a-b", "group/foo*foo", "other/a-b/child"]
+skipped = ["other/a-b/skipped"]"#,
+        &files,
+    );
+    let manifest = repo.manifest().unwrap();
+    let paths = files.map(|(path, _)| path.to_owned());
+    let tree =
+        snek_manifest::discover_tree(paths.iter(), &repo.crates, &manifest.root().skipped).unwrap();
+    assert_eq!(tree.len(), 4);
+    assert_eq!(manifest.crates().count(), tree.len());
+    for (name, path) in [
+        ("a_b", "other/a-b"),
+        ("child", "other/a-b/child"),
+        ("foofoo", "group/foofoo"),
+        ("fooxfoo", "group/fooxfoo"),
+    ] {
+        assert_eq!(tree[name], path);
+        assert_eq!(manifest.folder(name).unwrap(), path);
+        assert_eq!(repo.folder(path), repo.root.join(path));
+        assert_eq!(repo.path(&format!("{path}/new")), format!("{path}/new"));
+    }
 }

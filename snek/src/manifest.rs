@@ -811,19 +811,11 @@ impl Manifest {
 
     /// Resolves a folder that is already relative to the repository's crate roots.
     fn path_of(&self, folder: &str) -> String {
-        let rooted = self.root.crates.iter().any(|pattern| {
-            let Ok(pattern) = CratePattern::parse(pattern) else {
-                return false;
-            };
-            let mut candidate = Some(folder);
-            while let Some(path) = candidate {
-                if pattern.matches(path) {
-                    return true;
-                }
-                candidate = path.rsplit_once('/').map(|(parent, _)| parent);
-            }
-            false
-        });
+        let rooted = self
+            .root
+            .crates
+            .iter()
+            .any(|pattern| CratePattern::parse(pattern).is_ok_and(|it| it.contains(folder)));
         if rooted || folder.starts_with("rattle/") || folder.starts_with("external/") {
             folder.to_owned()
         } else {

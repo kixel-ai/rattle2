@@ -672,7 +672,7 @@ pub mod config {
     /// The canonical strict `[rs]` schema shared with the other manifest readers.
     pub type Config = snek_manifest::Rs;
 
-    use snek_manifest::{CratePattern, Root, normalize_name};
+    use snek_manifest::{Root, normalize_name};
 
     /// The root of the repository that has this folder, which may be a proven crate's.
     pub fn root(here: &Path) -> Result<&Path> {
@@ -721,121 +721,6 @@ pub mod config {
         Ok(parse_config(&folder.join("snek.toml"))?.aliases)
     }
 
-    fn all_crates(root: &Path, own: &Root) -> Result<Vec<PathBuf>> {
-        let mut roots = std::collections::BTreeSet::new();
-        for pattern in &own.crates {
-            let pattern = CratePattern::parse(pattern).map_err(|error| error.to_string())?;
-            match pattern {
-                CratePattern::Exact(path) => {
-                    let folder = root.join(path);
-                    if !folder.is_dir() {
-                        return Err(format!(
-                            "crate root {} is not a directory",
-                            folder.display()
-                        ));
-                    }
-                    roots.insert(folder);
-                }
-                CratePattern::Glob {
-                    parent,
-                    prefix,
-                    suffix,
-                } => {
-                    let base = root.join(parent);
-                    if !base.is_dir() {
-                        return Err(format!("crate root {} is not a directory", base.display()));
-                    }
-                    for entry in std::fs::read_dir(&base)
-                        .map_err(|error| format!("can't read {}: {error}", base.display()))?
-                    {
-                        let entry = entry.map_err(|error| error.to_string())?;
-                        let ty = entry.file_type().map_err(|error| error.to_string())?;
-                        let name = entry.file_name();
-                        let Some(name) = name.to_str() else { continue };
-                        if ty.is_dir()
-                            && !ty.is_symlink()
-                            && !name.starts_with('.')
-                            && name != "target"
-                            && name.starts_with(&prefix)
-                            && name.ends_with(&suffix)
-                        {
-                            roots.insert(entry.path());
-                        }
-                    }
-                }
-            }
-        }
-        let mut found = Vec::new();
-        let mut visited = std::collections::BTreeSet::new();
-        for folder in roots {
-            collect(&folder, root, own, &mut visited, &mut found)?;
-        }
-        let mut names = std::collections::BTreeMap::new();
-        for folder in &found {
-            let relative = folder
-                .strip_prefix(root)
-                .map_err(|_| format!("{} isn't below {}", folder.display(), root.display()))?
-                .to_str()
-                .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))?;
-            let name = normalize_name(relative).map_err(|error| format!("{relative}: {error}"))?;
-            if let Some(before) = names.insert(name.clone(), relative.to_owned()) {
-                return Err(format!(
-                    "two crates are named `{name}`: {before} and {relative}"
-                ));
-            }
-        }
-        Ok(found)
-    }
-
-    fn collect(
-        folder: &Path,
-        root: &Path,
-        own: &Root,
-        visited: &mut std::collections::BTreeSet<PathBuf>,
-        found: &mut Vec<PathBuf>,
-    ) -> Result<()> {
-        if !visited.insert(folder.to_owned()) {
-            return Ok(());
-        }
-        let relative = folder
-            .strip_prefix(root)
-            .map_err(|_| format!("{} isn't below {}", folder.display(), root.display()))?
-            .to_str()
-            .ok_or_else(|| format!("{} isn't UTF-8", folder.display()))?
-            .replace('\\', "/");
-        if own
-            .skipped
-            .iter()
-            .any(|skip| relative == *skip || relative.starts_with(&format!("{skip}/")))
-        {
-            return Ok(());
-        }
-        if folder.join("snek.toml").is_file() {
-            found.push(folder.to_owned());
-        }
-        let mut entries = std::fs::read_dir(folder)
-            .map_err(|error| format!("can't read {}: {error}", folder.display()))?
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?;
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let ty = entry.file_type().map_err(|error| error.to_string())?;
-            let name = entry.file_name();
-            if ty.is_dir()
-                && !ty.is_symlink()
-                && name.to_str().is_some_and(|it| {
-                    !it.starts_with('.')
-                        && (it != "target"
-                            && (!matches!(it, "src" | "specs" | "lemmas" | "proofs" | "mir")
-                                || folder.join(it).join("snek.toml").is_file()))
-                })
-            {
-                collect(&entry.path(), root, own, visited, found)?;
-            }
-        }
-        Ok(())
-    }
-
     /// The crates of the repository around a proven crate's folder whose `snek.toml` says that they are `model-only`. `snek prove`
     /// knows those of other repositories too, and keeps no MIR that reaches one.
     pub fn model_only(folder: &Path) -> Result<Vec<String>> {
@@ -862,16 +747,11 @@ pub mod config {
         let own: Root = toml::from_str(&read(&config)?)
             .map_err(|error| format!("{}: {error}", config.display()))?;
         let mut found = Vec::new();
-        for folder in all_crates(root, &own)? {
+        for (name, folder) in own.crate_paths(root)? {
             if parse_config(&folder.join("snek.toml"))?.model_only {
-                let name = folder
-                    .file_name()
-                    .and_then(|it| it.to_str())
-                    .ok_or("a crate's folder isn't UTF-8")?;
-                found.push(normalize_name(name).map_err(|error| error.to_string())?);
+                found.push(name);
             }
         }
-        found.sort();
         Ok(found)
     }
 
@@ -880,18 +760,10 @@ pub mod config {
         let repository = root(rattle)?;
         let config = repository.join("snek.toml");
         let own: Root = toml::from_str(&read(&config)?).map_err(|error| error.to_string())?;
-        let wanted = normalize_name(name).map_err(|error| error.to_string())?;
-        let mut found = all_crates(repository, &own)?;
-        found.retain(|it| {
-            it.file_name()
-                .and_then(|it| it.to_str())
-                .and_then(|it| normalize_name(it).ok())
-                .is_some_and(|it| it == wanted)
-        });
-        match <[PathBuf; 1]>::try_from(found) {
-            Ok([it]) => Ok(it),
-            Err(found) => Err(format!("{} crates are called `{name}`", found.len())),
-        }
+        let wanted = normalize_name(name)?;
+        own.crate_paths(repository)?
+            .remove(&wanted)
+            .ok_or_else(|| format!("0 crates are called `{name}`"))
     }
 
     fn parse_config(config: &Path) -> Result<snek_manifest::Entry> {

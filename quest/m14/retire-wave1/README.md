@@ -2,7 +2,7 @@
 
 ## Goal
 
-Retire the four remaining Wave 1 `moq` shadow ports (`moq_msf`, `moq_json`, `moq_mux_core`/`moq_jitter`, and `qmux`) from `snek` once each graduates canonically into `moq-dev/moq` for Rust (with JS cutover decoupled behind [the web backend cutover](/docs/mir2llvm.md#for-the-web)), repointing remaining ungraduated `snek` crates onto `moq-dev/moq` via pinned `[external.*]` Git dependencies. (`moq_mux_fmp4`, `mux_*`, and `av1_sequence` stay in `snek` until `kodecs_h264` graduates to `moq-dev/kodecs` in Wave 2.)
+Retire the four remaining Wave 1 `moq` shadow ports (`moq_msf`, `moq_json`, `moq_mux_core`/`moq_jitter`, and `qmux`) from `snek` once each graduates canonically into `moq-dev/moq` for Rust (with JS cutover decoupled behind [the web backend cutover](/docs/mir2llvm.md#for-the-web)), repointing remaining ungraduated `snek` crates onto `moq-dev/moq` via pinned `[external.*]` Git dependencies. (`moq_mux_fmp4`, `mux_*`, and `av1_sequence` stay in `snek`.)
 
 ## Plan
 

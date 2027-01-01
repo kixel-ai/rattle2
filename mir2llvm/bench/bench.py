@@ -45,7 +45,6 @@ CRATES = {
     "spike": ["200"],
     "varint": ["1000"],
     "wire_simd": ["20000", "20000"],
-    "h264_transform": ["100000"],
     "moq_wire": ["1"],
     "moq_track": ["30"],
 }

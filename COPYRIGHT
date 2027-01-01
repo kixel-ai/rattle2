@@ -8,7 +8,7 @@ at your option.
 These are under another license instead:
 
 - a directory with a LICENSE, COPYING or NOTICE file of its own, and the code that file names. Most are
-  ports of other projects, such as rattle/zlib/third_party, rattle/h264_transform, migrate and .agents/skills/rattle;
+  ports of other projects, such as rattle/zlib/third_party, migrate and .agents/skills/rattle;
 - a file whose header names another license, and code that says it is adapted from Rattle, such as the
   proofs of rattle/flate/flate_blocks. Those stay under Rattle's Apache-2.0 license (Copyright 2026
   Anthropic PBC);

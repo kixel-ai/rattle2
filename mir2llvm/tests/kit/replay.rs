@@ -42,9 +42,9 @@ pub const SUBJECTS: [Subject; 10] = [
         refused: &[],
     },
     Subject {
-        name: "h264_transform",
+        name: "fir",
         is_optimized: true,
-        tests: &["calls", "interpreter", "original", "safe"],
+        tests: &["calls", "safe"],
         refused: &[],
     },
     Subject {

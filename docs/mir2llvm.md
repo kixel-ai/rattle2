@@ -27,7 +27,6 @@
 
 | | How we know |
 |---|---|
-| The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire`, `moq_track` and `mir2rs_portability` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
 | They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](../mir2llvm/src/runtime.c), 309 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](../rattle/c_abi/README.md#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
 | They work on an iPhone | **Tested** on iOS 27.2.1 on a physical iPhone 12, with the runtime, random C ABI, `c_abi`, `wide`, `moq_wire`, `moq_track` and backtrace suites |
@@ -76,7 +75,6 @@ cross-target builds are **tested only**.
 | `moq_wire`, its program | 1 | 1.06 | 1.06 | 3.79 |
 | `moq_track`, its program | 1 | 1.05 | 1.11 | 4.58 |
 | `varint`, its program | 1 | 1.20 | 1.19 | 2.02 |
-| `h264_transform`, its program | 1 | 1.00 | 1.00 | 10.15 |
 | `wire_simd`, its program | 1 | 1.12 | 1.01 | 12.68 |
 
 The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the processor's time of [each program](../mir2llvm/bench) relative to one module, as the least of 7 runs, on a busy ARM64 Linux host. In 64 modules the text of `moq_wire` is 40 MB in place of 10. No process took more than 242 MiB for it, and `objects` starts no more at once than its `jobs`.
@@ -103,20 +101,20 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 **JNI assumptions.** A `jlong` used as an address and accepted by the entry guards designates valid host storage of the required size and access, with separate output buffers. Kotlin keeps direct buffers and lenders alive through the call. The JVM supplies a valid `JNIEnv` whose `JNINativeInterface` slot 230 is [`GetDirectBufferAddress`](https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html#getdirectbufferaddress). It returns the direct buffer address or null without unwinding. Rattle's 64-bit MIR proofs remain conditional on the foreign contracts in [courier_kt](../rattle/courier_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms) and [slab_kt](../rattle/slab_kt/imports.axioms).
 
-**54 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 33 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**52 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 31 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C and JNI bindings, and the same on each other native target | 132,509 | 500 | 29 |
-| `wasm32` including web wrappers | 79,775 | 192 | 80 |
+| `linux-x64` including C and JNI bindings, and the same on each other native target | 132,509 | 494 | 29 |
+| `wasm32` including web wrappers | 79,775 | 186 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
-**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 87 crates:
+**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 85 crates:
 
 | | Crates | What the check requires |
 |---|---:|---|
-| Covered | 54 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
+| Covered | 52 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
 | `excluded` | 0 | An exclusion requires the checker to stop for the recorded reason on every target |
 | `shadow-exempt` | 33 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 
@@ -128,9 +126,7 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 `just tv --fast` checks the four files and all covered crates but `moq_model`, `moq_route` and `kuic_connection`, on Linux x64 and wasm32, with the C bindings also on Linux ARM64 and Windows x64. It adds the configurations below that name a crate. `just tv --check-coverage --all-targets` is the other CI task, which also runs the validator's own tests: 596 configurations with 309,169 goals, of which 781 are different and go to the solvers.
 
-- **Native targets.** The reader checks each exact triple and data layout, then uses that target's scalar extensions and C ABI. The quick set has `spike`, `boundary`, `wire_simd`, `h264_transform` and `moq_wire` on Linux ARM64, and `spike` on the other eight native triples. The full one has every covered crate on all ten.
 - **C bindings.** Each wrapper runs symbolically, and passes on every byte that its MIR signature says, to and from C. That includes a **callback**, where the glue calls the C function at an address that it got: the call's types, extensions and arguments are held to the MIR declaration, and a tag that C writes through a reference is only read after the call and has to be one that there is. A register of C's may have undefined bytes only where a struct has padding, and a load with a `!range` has to be shown to be in it. It takes C's `_Bool` for 0 or 1. For `boundary_py`, `cpython_cases`, `cpython_models`, `slab_py`, `waits_py`, `kept_node` and `slab_node` this covers the exported functions and imports of `[c]`. The [module and method tables](../mir2llvm/src/python.rs) of CPython and the [entries](../mir2llvm/src/node.rs) of Node-API that `snek c --python` and `--node` add are **tested** alone.
-- **SIMD.** `wire_simd` and `h264_transform` run on Linux x64 with `--cpu x86-64-v3` and on wasm32 with `--features +simd128`. [Symbolic swizzles](../mir2llvm-tv/tests/targets.rs) exercise the instructions even when a crate uses only fixed shuffles. AArch64 `tbl1` (8 or 16 output lanes) and `llvm.wasm.swizzle` return zero for indices outside the 16-byte table. SSSE3 `pshuf.b.128` (also tested with explicit `+ssse3`) uses the low four bits and zeroes lanes with the top bit set.
 - **Four units.** `boundary` and `moq_wire` run through [the splitter](../mir2llvm/src/units.rs) on Linux x64 and ARM64. [The checker](../mir2llvm-tv/src/llvm/units.rs) requires one strong definition per symbol, `hidden` for shared items and `internal` for private ones, except for declared exports. It checks cross-unit declarations and compares `available_externally hidden` copies of functions and vtables byte for byte with their definitions after linkage. The first unit with a vtable owns it. The merged definitions then go through the same MIR walk, table and reachability checks as a single module. [Negative controls](../mir2llvm-tv/tests/units.rs) corrupt the split output.
 
 Pass a path such as `just tv --all-targets rattle/boundary` to restrict it to one subject. The report's target column includes any CPU, features or unit count.
@@ -164,7 +160,6 @@ Billions of instructions, and the processor's time over 3 runs, from MIR to an o
 | `spike` | 0.19, 34–36 ms | 0.10, 16–18 ms |
 | `varint` | 0.42, 49–50 ms | 0.13, 16–18 ms |
 | `wire_simd` | 0.51, 62–63 ms | 0.19, 23–25 ms |
-| `h264_transform` | 0.95, 79–81 ms | 0.21, 22–23 ms |
 | `moq_wire` | 63.75, 8,283–9,783 ms | 11.89, 1,164–1,232 ms |
 | `moq_track` | 12.91, 1,473–1,654 ms | 3.00, 307–319 ms |
 
@@ -175,7 +170,6 @@ Billions of instructions, and the processor's time over 3 runs, from MIR to an o
 | `spike` | 0.64, 103–126 ms | 0.75, 114–118 ms | 0.31, 46–47 ms |
 | `varint` | 1.10, 143–145 ms | 1.39, 180–205 ms | 0.90, 112–127 ms |
 | `wire_simd` | 1.25, 178–180 ms | 1.76, 235–236 ms | 0.46, 62–64 ms |
-| `h264_transform` | 2.52, 254–257 ms | 3.00, 334–352 ms | 0.54, 70–73 ms |
 | `moq_wire` | 83.73, 16,237–17,052 ms | 84.21, 17,742–20,432 ms | 14.81, 6,981–7,968 ms |
 | `moq_track` | 17.77, 2,564–2,866 ms | 22.09, 3,456–4,000 ms | 3.80, 524–536 ms |
 
@@ -186,7 +180,6 @@ Rattle's own compiler, from the source of the benchmark and all crates below it,
 | `spike` | 1.51, 182–185 ms |
 | `varint` | 1.75, 209–211 ms |
 | `wire_simd` | 1.42, 172–173 ms |
-| `h264_transform` | 1.43, 167–170 ms |
 | `moq_wire` | 28.20, 2,879–2,920 ms |
 | `moq_track` | 6.01, 723–740 ms |
 
@@ -206,7 +199,6 @@ One [program](../mir2llvm/bench) for each crate, the same for all compilers. Eac
 | `spike` | 491 | 199,761, 11.9–12.4 µs | 199,761, 11.8–13.2 µs | 952 | 181,699, 9,216–9,406 ns | 181,386, 10.0–13.7 µs |
 | `varint` | 1,998 | 108,752, 4,205–4,381 ns | 108,746, 4,242–4,388 ns | 2,016 | 89,639, 6,150–6,300 ns | 90,058, 5,018–5,411 ns |
 | `wire_simd` | 1,486 | 14,063, 343–352 ns | 12,888, 347–357 ns | 1,168 | 10,385, 614–623 ns | 10,387, 418–508 ns |
-| `h264_transform` | 3,308 | 6,968, 244–245 ns | 5,624, 361–362 ns | 2,360 | 4,920, 349–358 ns | 5,000, 148–153 ns |
 | `moq_wire` | 602,519 | 1,240.2 M, 98.8–99.3 ms | 1,204.7 M, 94.4–94.7 ms | 505,972 | 1,036.1 M, 110.8–110.9 ms | 1,353.6 M, 85.7–96.9 ms |
 | `moq_track` | 114,312 | 82.9 M, 6.0–6.0 ms | 81.7 M, 6.0–6.0 ms | 95,932 | 76.7 M, 6.9–6.9 ms | 85.5 M, 4.9–5.0 ms |
 
@@ -217,7 +209,6 @@ One [program](../mir2llvm/bench) for each crate, the same for all compilers. Eac
 | `spike` | 599 | 197,934, 12.3–13.0 µs | 197,934, 12.2–13.0 µs | 964 | 179,669, 9,896–10,159 ns | 179,518, 7,025–8,900 ns |
 | `varint` | 2,323 | 109,103, 4,230–4,319 ns | 109,097, 4,280–4,502 ns | 2,280 | 91,802, 6,554–6,713 ns | 94,183, 5,256–5,656 ns |
 | `wire_simd` | 2,363 | 13,198, 340–354 ns | 12,448, 333–360 ns | 1,768 | 10,817, 621–629 ns | 10,837, 420–448 ns |
-| `h264_transform` | 4,487 | 7,352, 282–283 ns | 6,232, 388–389 ns | 3,848 | 5,576, 550–550 ns | 5,640, 263–272 ns |
 | `moq_wire` | 621,305 | 1,202.5 M, 95.8–96.1 ms | 1,197.5 M, 96.0–96.5 ms | 527,584 | 1,052.4 M, 111.7–111.9 ms | 1,357.3 M, 84.8–86.7 ms |
 | `moq_track` | 120,745 | 83.2 M, 6.0–6.1 ms | 82.9 M, 6.0–6.0 ms | 103,248 | 78.8 M, 7.0–7.0 ms | 86.5 M, 4.9–5.1 ms |
 
@@ -228,7 +219,6 @@ One [program](../mir2llvm/bench) for each crate, the same for all compilers. Eac
 | `spike` | 193,468, 11.6–14.1 µs | 193,265, 12.0–12.9 µs | 175,206, 10.2–11.1 µs | 174,544, 6,205–9,475 ns |
 | `varint` | 91,833, 3,256–3,377 ns | 91,827, 3,274–3,440 ns | 69,222, 4,532–4,602 ns | 72,672, 4,103–4,442 ns |
 | `wire_simd` | 13,155, 333–371 ns | 12,406, 330–351 ns | 10,772, 530–541 ns | 10,790, 373–428 ns |
-| `h264_transform` | 5,912, 250–260 ns | 4,808, 319–320 ns | 3,959, 401–406 ns | 3,991, 133–137 ns |
 | `moq_wire` | 1,202.2 M, 96.0–96.8 ms | 1,197.1 M, 96.0–96.3 ms | 1,051.2 M, 111.8–112.0 ms | 1,358.6 M, 83.7–91.8 ms |
 | `moq_track` | 82.4 M, 6.0–6.1 ms | 82.1 M, 6.0–6.0 ms | 78.3 M, 6.9–6.9 ms | 86.0 M, 4.9–5.1 ms |
 
@@ -239,12 +229,10 @@ Rattle's own compiler at `-O3`, which exists only for x86-64 and always uses AVX
 | `spike` | 224,452, 7,338–8,174 ns |
 | `varint` | 83,172, 3,452–3,543 ns |
 | `wire_simd` | 20,598, 501–526 ns |
-| `h264_transform` | 6,134, 237–239 ns |
 | `moq_wire` | 857.2 M, 86.8–87.8 ms |
 | `moq_track` | 67.7 M, 5.4–5.5 ms |
 
 - **On the two large crates it is a tie with `mir2rs`**, within about 3% on each host. Both are LLVM on the same MIR.
-- `h264_transform` takes 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types need far less lowering code ([`vector.rs`](../mir2llvm/src/vector.rs)) than `mir2rs`'s per-ISA intrinsics ([`simd.rs`](../mir2rs-rt/src/simd.rs)). From Rust, `mir2rs` wins that back in two of four columns, by inlining.
 - **A call through C costs small functions more than any fact gains**: with `mir2rs` on both sides, `varint` takes 28% to 45% longer through C than from Rust, by the least times above.
 - **Rattle's own compiler makes faster code than `mir2llvm` for the same processors on five of six**, by 8% to 39% of the cycles, and slower on `wire_simd`. On `moq_wire` it runs 29% fewer instructions. Its allocator is a part of that: `mimalloc` in place of glibc's took 7% off the instructions of `mir2rs`.
 
@@ -259,7 +247,6 @@ Instructions of a round at `d5014b75e`, a later commit than that of the tables a
 | `spike` | 32,743 | 32,267 | 32,743 | 32,267 | 37,024 | 29,799 | 29,270 |
 | `varint` | 24,673 | 16,975 | 24,671 | 16,973 | 19,038 | 20,471 | 11,915 |
 | `wire_simd` | 8,189 | 7,847 | 7,009 | 6,864 | 7,091 | 6,995 | 6,660 |
-| `h264_transform` | 7,064 | 3,302 | 5,384 | 2,118 | 5,974 | 4,872 | 1,686 |
 | `moq_wire` | 533.5 M | 523.5 M | 517.4 M | 504.5 M | 367.9 M | 444.1 M | 422.8 M |
 | `moq_track` | 184.9 M | 180.0 M | 181.5 M | 177.0 M | 158.5 M | 164.3 M | 162.1 M |
 
@@ -281,7 +268,6 @@ What each step changed in the whole program:
 - **An executable's own relocation model gains nothing here**, as no program of these has a thread-local or a global on its hot path. It is right all the same: LLVM reaches a thread's data without a call.
 - Building took as long as before, within the noise of the hosts. The web packages of the four crates that have one are the same, byte for byte, as is the wasm32 IR of the other two.
 
-### Why AVX2 slows `h264_transform`
 
 **It is a store that the next load has to wait for, in LLVM's code, and not how we write the IR.** `forward` ends in one 32-byte store. LLVM's x86 backend splits it in two, as its value is two halves put together. `quant` then loads all 32 bytes at once, which the processor can't take from two stores that are still under way. On a Core Ultra 7 270K Plus, 4.8 million calls of both take 384 M cycles with `x86-64-v3` and 265 M without, and `ld_blocks.store_forward` counts one for each. With `quant` on another block it is 134.6 M against 205 M, and with the store kept whole 167 M. A Ryzen 9 9950X shows the same, with 437 M against 396 M.
 
@@ -291,7 +277,6 @@ What each step changed in the whole program:
 
 What each kind of fact changes, in instructions and cycles, against no facts. On x86-64:
 
-| | `moq_wire` | `moq_track` | `h264_transform` | `wire_simd` |
 |---|---:|---:|---:|---:|
 | `nuw`, `nsw` | -0.2%, +0.0% | -0.1%, -0.3% | +0.0%, +0.0% | +3.7%, +16.1% |
 | the same on casts, and `nneg` | +0.0%, +0.1% | +0.0%, -0.0% | -0.2%, +0.2% | +0.0%, +0.4% |
@@ -301,7 +286,6 @@ What each kind of fact changes, in instructions and cycles, against no facts. On
 
 On ARM64 Linux:
 
-| | `moq_wire` | `moq_track` | `h264_transform` | `wire_simd` |
 |---|---:|---:|---:|---:|
 | `nuw`, `nsw` | -0.1%, -0.4% | -0.1%, +0.4% | +0.0%, +0.1% | -2.6%, -6.7% |
 | the same on casts, and `nneg` | +0.0%, +0.1% | +0.0%, +0.1% | +0.0%, +0.1% | +0.0%, +0.5% |
@@ -452,7 +436,6 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 
 - **The runtime:** threads that sleep and are woken, one or all, a timeout, an aligned block that grows and shrinks, a function with a large stack, and output. Every block is counted.
 - **The random functions** that go to C and back, one import and one export for each of 400 signatures, and the recorded calls of `c_abi` through the shared and the static library.
-- **What the interpreter recorded** for `spike`, `varint`, `boundary`, `moq_wire` and `moq_track`, by those of their functions that take bytes and give a number. The replays of [the other three hosts](#straight-to-llvm) call every export, and `h264_transform` and `wire_simd` run only there.
 - **Numbers of 128 bits.** The 64-bit Rattle MIR of [rattle/mir2llvm_wide](../rattle/mir2llvm_wide) proves panic freedom, totality and, for nonzero divisors, Euclidean division of unsigned integers and signed division truncated toward zero with the remainder signed like the dividend. The signed quotient wraps for the minimum value divided by −1. The contracts also cover the low 128 product bits, the signed overflow flag and all three shifts for counts below 128. Translation validation covers the reachable IR before optimization. ABI wrappers, integer-to-float results and rounding are tested. The platform programs check the division identities on 20 million random pairs and compare floating-point bits with reference values. Native targets refuse a product of two `i128` that has to say whether it fits, for which LLVM may call `__muloti4`, and every target refuses a cast from a float to 128 bits, for which it calls `__fixdfti` and the like. Nothing we ship proves those, so they would come from the host's own library. `just llvm gate` compiles all other operators on 128 bits for each target, and looks that the objects call nothing but our helpers.
 - **Lines:** each system's own backtrace through a library, and a session of GDB, [as below](#lines-for-a-debugger).
 
@@ -721,7 +704,7 @@ Three kinds of claim, which never add up to one:
 | **Validated** by [`mir2llvm-tv`](#each-function-against-its-mir), with Z3 and Bitwuzla | From that MIR to LLVM's text for wasm32 before `opt`, with addresses, layouts and `usize` of 32 bits. Covered web wrappers and `Description` layouts are checked independently, including tags, offsets and strides. Where each `strict` operator has a result, both sides do the same. Where one has none, LLVM gets to `llvm.trap`, with nothing undefined before it |
 | **Tested** alone | [`libcall.rs`](../mir2llvm/src/libcall.rs), [`wasm32.c`](../mir2llvm/src/wasm32.c), `clang`, `llvm-link`, `opt`, `llc`, `wasm-ld`, `wasm-opt`, [`web.mjs`](../mir2llvm/web.mjs), what a package has for JavaScript and TypeScript, and the runs in Node, Bun and Chromium |
 
-**`just ci` validates 33 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The checker also validates unsigned `repr.valid` intervals at construction, transmute, store, and static-initializer sites. Remaining 32-bit assumptions about `NonNull`, `bool`, memory and indices stay conditional. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
+**`just ci` validates 31 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The checker also validates unsigned `repr.valid` intervals at construction, transmute, store, and static-initializer sites. Remaining 32-bit assumptions about `NonNull`, `bool`, memory and indices stay conditional. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
 
 **How it goes past a test.** LLVM has a branch to the function's one `llvm.trap` for each operator that may have no result: a sum, a shift, a division, a cast or a negation, and one for all lanes of a vector. At each, the checker has two goals. Where MIR has a result, the condition holds, so a trap never replaces an answer. And where the condition holds, MIR has a result, so nothing goes on with a wrong one. What LLVM does before the branch may not count on the operator, so a `udiv` or a `load` that comes too early is refuted. MIR's own `abort` is another call, and neither stands for the other.
 

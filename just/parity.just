@@ -84,10 +84,3 @@ webrtc-lockstep *args:
     rattle/snek.sh upstream parity/webrtc
     parity/webrtc/patch.sh lockstep
     cd .tmp/webrtc/moq && nix shell --inputs-from ../../.. nixpkgs#ffmpeg-headless --command quest gate cargo test -p moq-webrtc -- --skip model::routing --skip model::guards_matter {{ args }}
-
-# Compare rattle/kodecs_h264 with kodecs-h264 on the conformance streams of ITU-T H.264.1, which it downloads.
-[group('parity')]
-kodecs-syntax-streams:
-    rattle/snek.sh upstream parity/kodecs_syntax
-    parity/kodecs_syntax/streams.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- streams

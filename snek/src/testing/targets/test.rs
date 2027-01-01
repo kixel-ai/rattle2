@@ -142,8 +142,8 @@ fn a_crate_that_only_a_file_knows_is_an_error() {
     let mut all = all(&host("x86_64", "linux")).into_iter();
     let scalar = all.find(|it| it.name == "miri-scalar").unwrap();
     let error = scalar.crates(&manifest(), &members(&[])).unwrap_err();
-    assert!(error.to_string().contains("`h264_transform`"), "{error}");
-    let own = members(&["h264_transform", "wire_simd"]);
+    assert!(error.to_string().contains("`fir`"), "{error}");
+    let own = members(&["fir", "wire_simd"]);
     assert_eq!(scalar.crates(&manifest(), &own).unwrap().len(), 2);
 }
 
@@ -151,7 +151,6 @@ fn a_crate_that_only_a_file_knows_is_an_error() {
 fn few_crates_run_on_32_bits_and_the_others_have_to_build() {
     let run_names = [
         "boundary",
-        "h264_transform",
         "kuic_base",
         "moq_auth",
         "moq_mux_core",

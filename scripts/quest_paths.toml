@@ -143,7 +143,6 @@ files = [
   "rattle/courier/imports.axioms",
   "rattle/courier/mir/**",
   "rattle/courier/src/**",
-  "rattle/kodecs_h264/**",
   "rattle/kuic_connection/mir/**",
   "rattle/lock_free/mir/**",
   "rattle/loudness/mir/**",
@@ -187,7 +186,6 @@ files = [
 # Its replays are packages of their own, which run these tests on what LLVM made.
 files = [
   "generated/boundary/tests/**",
-  "generated/h264_transform/tests/**",
   "generated/mir2llvm_wasm_rt/tests/**",
   "generated/mir2llvm_wide/tests/**",
   "generated/moq_track/tests/**",
@@ -324,11 +322,8 @@ crates = "Test translated crates from committed MIR."
 
 # Shrink each list when its port, oracle, pin or Rust dialect marker goes away.
 [frozen]
-upstream = ["kodecs", "moq"]
+upstream = ["moq"]
 pins = [
-  "kodecs.h264",
-  "kodecs.h264-kernels",
-  "kodecs.syntax",
   "moq.archive",
   "moq.auth",
   "moq.doorbell",
@@ -363,7 +358,6 @@ oracle = [
   "rattle/kixel_node",
   "rattle/kixel_relay",
   "rattle/kixel_route",
-  "rattle/kodecs_h264",
   "rattle/kuic_base",
   "rattle/kuic_buffer",
   "rattle/kuic_cids",
@@ -477,7 +471,6 @@ parity = [
   "parity/handoff",
   "parity/js",
   "parity/json",
-  "parity/kodecs_syntax",
   "parity/kuic",
   "parity/kuic_connection",
   "parity/kuic_endpoint",
@@ -506,7 +499,6 @@ parity = [
 ports = [
   "rattle/av1_sequence",
   "rattle/doorbell",
-  "rattle/h264_transform",
   "rattle/ietf_namespaces",
   "rattle/ietf_publish",
   "rattle/ietf_requests",
@@ -516,7 +508,6 @@ ports = [
   "rattle/jitter_engine",
   "rattle/jitter_steer",
   "rattle/jitter_store",
-  "rattle/kodecs_h264",
   "rattle/kuic_ack",
   "rattle/kuic_base",
   "rattle/kuic_buffer",

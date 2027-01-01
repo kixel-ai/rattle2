@@ -23,7 +23,7 @@ Implementation steps:
    - Prototype the minimal JS ABI bridge (`BigInt`/`i64` vs `u32` handles in `web.mjs`) and note exact changes needed in [`rattle/mir2llvm_wasm_rt`](/rattle/mir2llvm_wasm_rt) / [`mir2llvm/src/wasm32.c`](/mir2llvm/src/wasm32.c).
 
 2. **Measure pinned real cores under identical workloads:**
-   - Benchmark and measure `moq_auth`, `moq_wire` (both default exports and 14 per-message exports against the 40 kB gzipped budget at [`docs/mir2llvm.md#L639`](/docs/mir2llvm.md)), `moq_route`, `moq_track`, `qmux`, `fir`, and a SIMD kernel (`wire_simd` or `h264_transform`), reporting side by side with shipped `wasm32`:
+   - Benchmark and measure `moq_auth`, `moq_wire` (both default exports and 14 per-message exports against the 40 kB gzipped budget at [`docs/mir2llvm.md#L639`](/docs/mir2llvm.md)), `moq_route`, `moq_track`, `qmux`, `fir`, and the SIMD kernel `wire_simd`, reporting side by side with shipped `wasm32`:
      - Gzipped `.wasm` size and total 4-file JS+Wasm package size (`-Oz` and `-O3`).
      - Execution speed on Node, Bun, and Chromium under identical workloads.
      - JS ABI overhead (`i64`/`BigInt` bridging vs `u32` `web.mjs` handles, verifying zero hidden copies).

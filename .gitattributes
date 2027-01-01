@@ -5,7 +5,6 @@ quest/**/*.md merge=quest
 rattle/** -text
 rattle/**/mir/** linguist-generated -diff -merge
 # A copy of kodecs' own.
-generated/h264_transform/tests/kodecs/mod.rs linguist-vendored
 # Written by the recipes that end in `-record`.
 rattle/**/moq.txt linguist-generated -diff
 # Written by `just route-algebra`.

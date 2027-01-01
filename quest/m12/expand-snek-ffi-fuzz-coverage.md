@@ -23,7 +23,7 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 ## Waiting
 
-- moq-dev/moq: [`#13782`](https://github.com/moq-dev/moq/issues/13782) or [`#15067`](https://github.com/moq-dev/moq/issues/15067) must enter active `snek ffi` integration before this Tier-3 seven-language fuzzing quest starts.
+- moq-dev/moq: [`#15067`](https://github.com/moq-dev/moq/issues/15067) (`rs/moq-ffi` cutover from UniFFI to `snek ffi` v2, currently in `quest/parked/snek-ffi-v2.md`) enters active integration before this Tier-3 seven-language fuzzing quest starts. Check `gh issue view 15067 --repo moq-dev/moq --json state` and `moq-dev/moq` active quests/PRs.
 
 ## Related
 

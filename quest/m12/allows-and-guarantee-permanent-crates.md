@@ -33,7 +33,6 @@ Decided 2026-12-28 (maintainer, `/quest-plan`, refined in PR `#660` round-1 revi
 
 - [Make rattle/sha256 zero-alloc with borrowed slice API and no_more Allows.antt](/quest/m12/sha256-zero-alloc-and-allows.md) - owns `rattle/sha256`'s zero-alloc API and crate-wide `no_more` `Allows.antt`
 - [Spike direct mir2llvm FFI trampolines over pre-proved ffi_runtime](/docs/direct-mir2llvm-ffi-spike.md) - benefits from `ffi_runtime`'s proven lock-free `no_more` and zero-OOM-abort locked hot paths under either glue architecture
-- [Build an experimental native x86-64 Rattle QUIC relay](/quest/m16/native-quic-relay.md) - uses `Guarantee.antt` for `may_panic = false` alongside `always io` worker confinement
 
 ## Hosts
 

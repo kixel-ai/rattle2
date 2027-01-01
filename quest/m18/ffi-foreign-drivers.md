@@ -11,6 +11,10 @@ Finish native SDK validation of the [foreign-driver implementation](/docs/snek-f
 - With both NDK API 26 Clang drivers on `PATH` and the Rust targets installed, run `snek-ffi/drivers/test.sh android-x64,android-arm64`.
 - Fix any link or export mismatch on the relevant platform. Record the toolchains and results. These are tests of the SDK links and packaging. Only the 64-bit Rattle MIR is proven, conditional on [the driver contracts](/rattle/courier/imports.axioms).
 
+## Waiting
+
+- moq-dev/moq: [`#15067`](https://github.com/moq-dev/moq/issues/15067) (`rs/moq-ffi` cutover from UniFFI to `snek ffi` v2, currently in `quest/parked/snek-ffi-v2.md`) enters active integration, lifting `m18`'s consumer-pull freeze so manual Apple/Windows/Android SDK validation pays off immediately rather than outranking `m21`/`m22`. Check `gh issue view 15067 --repo moq-dev/moq --json state` and active `moq-dev/moq` PRs.
+
 ## Related
 
 - [The thread and channel fixture](/rattle/courier/README.md)

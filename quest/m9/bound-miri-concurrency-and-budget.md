@@ -23,7 +23,7 @@ Implementation steps:
 
 1. **Measure peak Miri per-interpreter `VmHWM` and extend host/cgroup memory probing:**
    - Measure peak single-interpreter `VmHWM` on a full `just miri` run to ground the exact MiB/interpreter constant (cited in code comments alongside `#882`'s observed 350–550 MiB range and leaving headroom for Cargo/nextest and concurrent host work).
-   - Extend [`snek/src/heavy.rs:139-183`](/snek/src/heavy.rs#L139-L183) with a separate cgroup-aware available-memory helper for the per-process Miri budget that respects finite Linux cgroup v2 `memory.max` limits (walking the process's `/proc/self/cgroup` hierarchy under `/sys/fs/cgroup` and taking the minimum finite limit, capped by `/proc/meminfo` `MemTotal`) alongside macOS `hw.memsize`. Keep host-wide `HeavySlots` (`host_slots` in [`snek/src/heavy.rs:139-151`](/snek/src/heavy.rs#L139-L151)) reading host `MemTotal` / `hw.memsize` directly (never the cgroup limit), matching [`scale-prover-threads-from-host-budget.md`](/quest/m9/scale-prover-threads-from-host-budget.md) so a constrained cgroup cannot shrink `~/.cache/snek/heavy-slots/0..count` and serialize unrelated processes on the host.
+   - Extend [`snek/src/heavy.rs:139-183`](/snek/src/heavy.rs#L139-L183) with a separate cgroup-aware available-memory helper for the per-process Miri budget that respects finite Linux cgroup v2 `memory.max` limits (walking the process's `/proc/self/cgroup` hierarchy under `/sys/fs/cgroup` and taking the minimum finite limit, capped by `/proc/meminfo` `MemTotal`) alongside macOS `hw.memsize`. Keep host-wide `HeavySlots` (`host_slots` in [`snek/src/heavy.rs:139-151`](/snek/src/heavy.rs#L139-L151)) reading host `MemTotal` / `hw.memsize` directly (never the cgroup limit), matching [`scale-prover-threads-from-host-budget.md`](/quest/m23/scale-prover-threads-from-host-budget.md) so a constrained cgroup cannot shrink `~/.cache/snek/heavy-slots/0..count` and serialize unrelated processes on the host.
 
 2. **Compute one CPU- and memory-aware `miri_threads` budget with fail-closed overrides:**
    - Derive one total Miri interpreter budget `miri_budget >= 1` from `crate::jobs::workers(...)` ([`snek/src/jobs.rs:79-90`](/snek/src/jobs.rs#L79-L90)) capped by the host/cgroup available memory divided by the measured MiB/interpreter constant.
@@ -52,7 +52,7 @@ Implementation steps:
 ## Related
 
 - [PR #893](https://github.com/kixel-ai/snek/pull/893) - sibling `#882` quest for `quest.toml` and `scripts/quest_paths.py` (merged)
-- [Scale prover --threads from host and quest budget without fragmenting cache keys](/quest/m9/scale-prover-threads-from-host-budget.md) - related host/cgroup budget and cache-key-invariance work in `snek/src/jobs.rs` and `snek/src/heavy.rs`
+- [Scale prover --threads from host and quest budget without fragmenting cache keys](/quest/m23/scale-prover-threads-from-host-budget.md) - related host/cgroup budget and cache-key-invariance work in `snek/src/jobs.rs` and `snek/src/heavy.rs`
 
 ## Hosts
 

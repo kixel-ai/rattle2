@@ -46,7 +46,7 @@ leaf mode. It cannot explain the earlier whole-export regression.
 
 ## Related
 
-- [Compile time](/quest/m9/mir2rs-shrink-and-profile-compile-time.md) - keep feature inheritance sound when changing debug inline attributes in `fold.rs`
+- [Compile time](/quest/m23/mir2rs-shrink-and-profile-compile-time.md) - keep feature inheritance sound when changing debug inline attributes in `fold.rs`
 - [Decode attribution](https://github.com/kixel-ai/snek/pull/894) - measured example
 - [AVX2 helper safety](https://github.com/kixel-ai/snek/pull/858) - recursion and address-taking rules
 

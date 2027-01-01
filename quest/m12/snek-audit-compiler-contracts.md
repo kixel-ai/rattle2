@@ -16,7 +16,7 @@ Verified baseline on `main`:
 - [`rattle/snek_ledger/src/command.rt`](/rattle/snek_ledger/src/command.rt#L17-L62) and [`snek/src/ledger.rs`](/snek/src/ledger.rs#L451-L497) allowlist only proof flags and intentionally reject unapproved or advisory flags; [`snek/src/store.rs`](/snek/src/store.rs#L77-L90) (`Entry`) does not cache stderr across `State::Reused`, so advisory warnings printed during `snek prove` would vanish on cached runs while serial AnTT sub-projects would slow `snek prove`.
 - [`snek/src/sandbox.rs`](/snek/src/sandbox.rs#L727-L731) (`finish`) concatenates `stdout` and `stderr` into one buffer, which corrupts machine-readable JSON diagnostics unless `snek audit` captures stdout separately from stderr.
 
-Implementation steps once `Waiting` clears:
+Implementation steps once `Required` clears:
 
 1. **Add standalone `snek audit` command and separate stdout/stderr runner:**
    - Add a `snek audit` subcommand operating on specified crates or the workspace without altering `snek prove`, `rattle/snek_ledger`, or `rattle/snek_runner`.
@@ -44,9 +44,9 @@ Implementation steps once `Waiting` clears:
    - **SMT-validated:** unchanged (`mir2llvm-tv` is untouched).
    - **Tested only:** `no-witness` / `unknown` classification, `contract-list` v1 validation and diffs, `--freeze-specs` (`specs/`, `lemmas/`, `proofs/Impls*`, `Allows.antt`, `Guarantee.antt`, `.axioms`) git diffs, JSON parsing, CLI policy flags, and `just ci`.
 
-## Waiting
+## Required
 
-- kixel-ai/snek: `[rattle].commit` in `snek.toml` bumped to `kixel-ai/rattle` commit `>= 97cb6e22355df27ae912ef9bdeeab06002b8bee3` (PR #52) with rebuilt 3-platform `stdlib` bundles (coordinated with [`/quest/m21/authenticated-proved-mir-handoff.md`](/quest/m21/authenticated-proved-mir-handoff.md) and [`/quest/m19/wire-antt-solver-in-stdlib.md`](/quest/m19/wire-antt-solver-in-stdlib.md)). Check with `rg '^commit = ' snek.toml`.
+- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - bumps `[rattle].commit` past `kixel-ai/rattle` PR #52 (`97cb6e22355df27ae912ef9bdeeab06002b8bee3`) with rebuilt 3-platform `stdlib` bundles
 
 ## Closes
 
@@ -57,8 +57,7 @@ Implementation steps once `Waiting` clears:
 - [`kixel-ai/rattle#207`](https://github.com/kixel-ai/rattle/issues/207) - compiler-owned `contract-list` v2 spec-closure, refinement (`--prove`), uniqueness (`--tight`/`--keep`), and explicit `--weak-contracts` `Unknown` reporting
 - [`kixel-ai/snek#839`](https://github.com/kixel-ai/snek/issues/839) - shares compiler-owned contract closure and refinement prerequisites
 - [Lock permanent snek runtime and kernel guarantees with Allows.antt and Guarantee.antt](/quest/m12/allows-and-guarantee-permanent-crates.md) - sibling `Allows.antt`/`Guarantee.antt` locking
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - coordinates the next `[rattle].commit` pin bump
-- [Wire antt/lib/solver into snek stdlib bundle](/quest/m19/wire-antt-solver-in-stdlib.md) - coordinates 3-platform `stdlib` bundle rebuild
+- [Verify antt/lib/solver in snek stdlib bundle and update AnTT skills](/quest/m12/wire-antt-solver-in-stdlib.md) - sibling consumer of the coordinated 3-platform `stdlib` bundle rebuild
 
 ## Hosts
 

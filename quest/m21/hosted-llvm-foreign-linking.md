@@ -4,7 +4,7 @@
 
 Let hosted `mir2llvm` executables declare and link foreign C sources or Rust `staticlib` drivers with explicit symbol mappings, verified `imports.axioms`, and fail-closed conditional verdict/axiom reporting — lifting the `--hosted` / `hosted = true` conflict with `[foreign]`, retiring the hardcoded `snek_runner` special case in [`snek/src/hosted_llvm.rs`](/snek/src/hosted_llvm.rs), and unblocking hosted `mir2llvm` builds for foreign-linked services such as `moq-dev/metrics`' `metrics_server` ([`moq-dev/metrics#101`](https://github.com/moq-dev/metrics/pull/101)).
 
-Non-goals: implementing upstream `rattle verdict --mir` without `--image` inside `kixel-ai/rattle` (tracked in [`kixel-ai/rattle#88`](https://github.com/kixel-ai/rattle/pull/88) and consumed in [`/quest/m21/authenticated-proved-mir-handoff.md`](/quest/m21/authenticated-proved-mir-handoff.md)), selecting hosted CPU features (tracked in [`/quest/m21/hosted-llvm-cpu-features.md`](/quest/m21/hosted-llvm-cpu-features.md)), or claiming whole-program Rattle proofs over foreign C/Rust code or `mir2llvm` lowering.
+Non-goals: implementing upstream `rattle verdict --mir` without `--image` inside `kixel-ai/rattle` (landed in [`kixel-ai/rattle#124`](https://github.com/kixel-ai/rattle/pull/124) and consumed in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md)), selecting hosted CPU features (tracked in [`/quest/m21/hosted-llvm-cpu-features.md`](/quest/m21/hosted-llvm-cpu-features.md)), or claiming whole-program Rattle proofs over foreign C/Rust code or `mir2llvm` lowering.
 
 ## Plan
 
@@ -34,7 +34,7 @@ Implementation steps:
 3. **Keep conditional verdicts, `.axioms` reporting, and verification tiers strictly separated and fail-closed:**
    - In [`snek/src/plan.rs#L1245-L1335`](/snek/src/plan.rs#L1245-L1335) and status/verdict reporting:
      - **Proven (conditional, 64-bit Rattle MIR):** crate theorems and typing proved under declared foreign contracts, always reporting `Claim::Conditional` and naming the exact verified `imports.axioms` file/axioms — never upgrading to unconditional `Proved` and never silently downgrading to unproved builds when proving is requested.
-     - **Tested only:** `mir2llvm` hosted lowering, foreign C/Rust compilation/linking, and the resulting hosted executable. Because `rattle verdict` currently requires an x86-64 `--image` for foreign programs until [`/quest/m21/authenticated-proved-mir-handoff.md`](/quest/m21/authenticated-proved-mir-handoff.md) (`kixel-ai/rattle#88`) lands, hosted foreign builds keep `Facts::NONE` (no whole-program `JoinedProof` claim) and never fabricate a verdict; once `authenticated-proved-mir-handoff.md` lands, conditional `verdict --mir` upgrades hosted foreign builds to `JoinedProof`.
+     - **Tested only:** `mir2llvm` hosted lowering, foreign C/Rust compilation/linking, and the resulting hosted executable. Because `rattle verdict` currently requires an x86-64 `--image` for foreign programs until [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) adopts `kixel-ai/rattle#124`, hosted foreign builds keep `Facts::NONE` (no whole-program `JoinedProof` claim) and never fabricate a verdict; once `authenticated-proved-mir-handoff.md` lands, conditional `verdict --mir` upgrades hosted foreign builds to `JoinedProof`.
    - If the `[foreign]` manifest schema changes any keys used by downstream repositories (e.g., `moq-dev/metrics`), file a migration/adoption issue in `moq-dev/metrics` (referencing [`moq-dev/metrics#101`](https://github.com/moq-dev/metrics/pull/101)).
 
 4. **Verification (proven vs tested):**
@@ -54,7 +54,7 @@ Implementation steps:
 ## Related
 
 - [Add explicit typed CPU/feature selection and fail-closed startup guards to hosted mir2llvm builds](/quest/m21/hosted-llvm-cpu-features.md) - sibling quest covering hosted CPU/feature selection (`+sha` / `+sha2`) for `#869`
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m21/authenticated-proved-mir-handoff.md) - enables whole-program conditional `verdict --mir` without x86-64 `--image` once `kixel-ai/rattle#88` lands
+- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - enables whole-program conditional `verdict --mir` without x86-64 `--image` once `authenticated-proved-mir-handoff.md` adopts `kixel-ai/rattle#124`
 
 ## Hosts
 

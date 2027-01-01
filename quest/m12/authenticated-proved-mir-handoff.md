@@ -8,17 +8,23 @@ Non-goals: implementing the upstream `MirFile` header or conditional `verdict --
 
 ## Plan
 
+Decided 2027-01-01 (maintainer, `/quest-plan` vision backlog audit):
+- ✅ Pull this quest from `m21` into `m12`, clear its stale `Waiting` on `kixel-ai/rattle/pull/88` now that implementation PR [`kixel-ai/rattle#124`](https://github.com/kixel-ai/rattle/pull/124) (`147a7255`, merged 2026-12-30) landed authenticated `MirFile` headers and conditional `verdict --mir` without `--image`, and use this quest as the single coordinated `[rattle].commit` + 3-platform `stdlib` bundle bump (`>= c1987044`, covering `#99` `//antt:solver` wiring in `rattle/steps.py`, `#52` `--weak-contracts`/`contract-list`, `#124` `MirFile`, and `#191` `Allows.antt` explicit-list syntax) so `m12/wire-antt-solver-in-stdlib.md` and `m12/snek-audit-compiler-contracts.md` unblock cleanly without duplicate 3-platform stdlib rebuilds (rejected: keeping this falsely blocked in `m21` or letting `wire-antt-solver-in-stdlib.md` bump `[rattle].commit` past `#124` alone and break `mirtext`/`snek_ledger`).
+
 Decided 2026-12-28 (maintainer, `/quest-import` for [`#658`](https://github.com/kixel-ai/snek/issues/658)):
-- ✅ Plan as a `[M]` `Waiting` quest in `quest/m21/` blocked on `kixel-ai/rattle#88`'s implementation landing, accurately scoping binary `MirFile` readers/writers (`rattle/mirtext`, `rattle/hosted`, `rattle/corpus/join`) plus `rattle-ir`, `snek`, proven `snek_ledger`/`snek_plan`/`snek_runner`, and `mir2llvm`, and flagging the verified `rattle bodies --unproved` vs proven `snek_ledger` conflict for `kixel-ai/rattle#88` (rejected: closing #658 as unready; folding into `mir2llvm-consume-mir-opt-metadata.md`).
+- ✅ Plan as a `[M]` quest accurately scoping binary `MirFile` readers/writers (`rattle/mirtext`, `rattle/hosted`, `rattle/corpus/join`) plus `rattle-ir`, `snek`, proven `snek_ledger`/`snek_plan`/`snek_runner`, and `mir2llvm`, and flagging the verified `rattle bodies --unproved` vs proven `snek_ledger` conflict for `kixel-ai/rattle#88` / `#124` (rejected: closing #658 as unready; folding into `mir2llvm-consume-mir-opt-metadata.md`).
 
-Verified baseline and critical conflict to check when `Waiting` clears:
+Verified baseline and `kixel-ai/rattle#124` contract:
 - **Where binary `MirFile` is read/written:** Binary `MirFile` parsing/writing lives in [`rattle/mirtext/src/main.rt`](/rattle/mirtext/src/main.rt#L25-L60), [`rattle/hosted/src/main.rt`](/rattle/hosted/src/main.rt#L24-L54), [`rattle/corpus/join/src/main.rt`](/rattle/corpus/join/src/main.rt#L18-L45), and [`rattle/lines/src/main.rt`](/rattle/lines/src/main.rt#L26) (written at [`L90`](/rattle/lines/src/main.rt#L90) and consumed by `mirtext program tmp/marked` in `snek/src/sandbox/marks.rs`) — **not** directly in `mir2llvm` or `mir2rs` (`rattle-ir/src/pkg.rs` and `rattle-ir/src/pkg/hosted.rs` read JSON produced by `mirtext` and `rattle/hosted`).
-- **Critical `rattle bodies --unproved` vs proven `snek_ledger` conflict:** [`rattle/snek_ledger/src/command.rt`](/rattle/snek_ledger/src/command.rt#L43-L68) (`proves()`, `is_known()`) and [`snek/src/ledger.rs`](/snek/src/ledger.rs#L440-L490) (`OPTIONS`, `check_proof()`) treat `rattle bodies` **without** `--unproved` as a proof step and reject any unknown flag, while [`rattle/snek_plan/src/steps.rt`](/rattle/snek_plan/src/steps.rt#L310) (`bodies`) and [`snek/src/plan.rs`](/snek/src/plan.rs#L1087) (`bodies`) emit `rattle bodies` for every proved crate (verifying `.rtb` later inside `rattle verdict`).
-  - When `kixel-ai/rattle#88`'s implementation lands, check whether `rattle bodies` requires `--unproved`:
-    - **Preferred:** `kixel-ai/rattle#88` keeps `rattle bodies` free of `--unproved` (since `.rtb` is an intermediate artifact verified by `rattle verdict`, unlike `rattle mir` or `rattle object`).
-    - **Otherwise:** update [`rattle/snek_ledger/src/command.rt`](/rattle/snek_ledger/src/command.rt), its AnTT specs/proofs (`rattle/snek_ledger/specs/Commands.antt`, `proofs/Commands.antt`), [`snek/src/ledger.rs`](/snek/src/ledger.rs), [`rattle/snek_plan/src/steps.rt`](/rattle/snek_plan/src/steps.rt), and [`snek/src/plan.rs`](/snek/src/plan.rs) to allow `--unproved` **strictly** on `bodies` and **never** on `interface`, `contracts`, `theorem`, `typing`, or `verdict`.
+- **`rattle bodies` vs `--unproved` (verified on merged [`kixel-ai/rattle#124`](https://github.com/kixel-ai/rattle/pull/124)):** `rattle bodies` is **unchanged** (requires no `--unproved` flag, because `.rtb` is a proof input verified by `rattle verdict`), so `rattle/snek_ledger`'s `bodies` proof-step rule needs no `--unproved` exception. By contrast, `rattle mir`, `rattle object`, and `verified mir` now require `--unproved`, and `rattle mir` requires `--codegen-interface` per `--interface`.
 
-Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin bump in [`snek.toml`](/snek.toml) and per-arch `stdlib` bundle rebuild with [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md), [`/quest/m21/mir2llvm-consume-mir-opt-metadata.md`](/quest/m21/mir2llvm-consume-mir-opt-metadata.md), and [PR #672](https://github.com/kixel-ai/snek/pull/672) — if `kixel-ai/rattle#56` is already an ancestor of the bumped commit, land `lower-relaxed-atomics-and-fences.md` first):
+Implementation steps (this quest owns the single coordinated `[rattle].commit` pin bump in [`snek.toml`](/snek.toml) to `kixel-ai/rattle` `main` `>= c1987044` and 3-platform `stdlib` bundle rebuild across `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` — **ordering guard:** before picking the target commit, check whether [`kixel-ai/rattle#56`](https://github.com/kixel-ai/rattle/pull/56) is an ancestor of that commit; `#56` is still open as of 2027-01-01, and if it has merged before this quest runs, land [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md) first or fold its `.relaxed` decoding into this PR so `rattle/boundary/src/numbers.rt:171` does not fail MIR decoding):
+
+0. **Coordinated `[rattle].commit` pin bump, `rattle/steps.py` `solver` wiring, `#191` `Allows.antt`, and `[external.*]` check:**
+   - Add `"antt:solver": "antt/lib/solver"` to `places` in [`rattle/steps.py`](/rattle/steps.py#L210-L217) so `libraries("logic")` resolves `"//antt:solver": "solver"` from `kixel-ai/rattle#99` cleanly when building the stdlib bundles.
+   - Update any in-tree `specs/Allows.antt` files for [`kixel-ai/rattle#191`](https://github.com/kixel-ai/rattle/pull/191) (`fix(prover)!: require a written-out list in Allows.antt`).
+   - Bump `[rattle].commit` in [`snek.toml`](/snek.toml) to a green `kixel-ai/rattle` commit containing `#99`, `#124`, `#52`, and `#191` (also including [`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147) if it has landed on `kixel-ai/rattle` `main` by then so [`portable-faithful-simd-sentinel.md`](/quest/m19/portable-faithful-simd-sentinel.md) avoids a second 3-platform stdlib rebuild), and rebuild/upload the `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` `stdlib` bundles (updating `[rattle.hosts.*]` hashes and `manifest` digests once).
+   - Re-prove every pinned `[external.*]` crate in [`snek.toml`](/snek.toml) (`kodecs_h265`, `rbsp`, plus any `moq-dev/moq` external pins if [`retire-graduated-moq-foundations.md`](/quest/m14/retire-graduated-moq-foundations.md) landed first) at the candidate commit; if `#191` or another fork change breaks a pinned external crate, land the upstream fix and advance its `rev` before completing the bump (landing this quest ahead of `retire-graduated-moq-foundations.md` keeps the external surface minimal).
 
 1. **Binary `MirFile` header support in unproved tools ([`rattle/mirtext`](/rattle/mirtext/src/main.rt), [`rattle/hosted`](/rattle/hosted/src/main.rt), [`rattle/corpus/join`](/rattle/corpus/join/src/main.rt), [`rattle/lines`](/rattle/lines/src/main.rt)):**
    - Update `rattle/mirtext/src/main.rt` to split and validate `kixel-ai/rattle`'s `file_header::Header` (`ProvedMir`, `ConditionalMir`, `UnprovedMir`) before decoding `MirFile`, propagate the exact provenance kind (plus conditional axiom metadata if present) into the emitted `mirtext` JSON, and refuse unknown/corrupt headers loudly.
@@ -47,16 +53,14 @@ Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin
      - Explicit refusal tests proving `UnprovedMir` is rejected on proved `mir2rs` (`snek rs`) and `mir2llvm` builds, that forged/unknown headers fail closed, and that `hosted_package` + `check_proven` accepts a joined `.whole` whose `program` matches its `ProvedMir`/`ConditionalMir` verdict while rejecting mismatches or `UnprovedMir` verdicts.
      - End-to-end conditional FFI/`asm fn` `rattle verdict --mir` test on Linux `x86_64` and `aarch64` without `--image`, `just prove --executable` on ARM64, `rattle/test_runner.sh`, and full `just ci`.
 
-## Waiting
-
-- kixel-ai/rattle: https://github.com/kixel-ai/rattle/pull/88 (authenticated-proved-mir-export quest) must land its implementation PR in kixel-ai/rattle; verify by checking merged PRs on kixel-ai/rattle for MirFile file_header::Header (ProvedMir/ConditionalMir/UnprovedMir) and conditional verdict --mir without --image.
-
 ## Closes
 
 - [#658](https://github.com/kixel-ai/snek/issues/658)
 
 ## Related
 
+- [Wire antt/lib/solver smoke tests and skills after coordinated pin bump](/quest/m12/wire-antt-solver-in-stdlib.md) - verifies `solver.*` lookup/proofs and updates skills on top of this pin bump
+- [Add standalone snek audit for compiler weak-contract checks and spec-freeze diffs](/quest/m12/snek-audit-compiler-contracts.md) - unblocks immediately once this quest bumps `[rattle].commit` past `kixel-ai/rattle#52` (`97cb6e22`)
 - [Consume proved kixel-ai/rattle MIR optimization metadata in mir2llvm](/quest/m21/mir2llvm-consume-mir-opt-metadata.md) - sibling `MirFile` / `mirtext` / `rattle-ir` metadata consumer
 - [Lower Order::Relaxed and ordered fences in mir2llvm, mir2rs, and mir2llvm-tv](/quest/m21/lower-relaxed-atomics-and-fences.md) - coordinate pin bump if `kixel-ai/rattle#56` is an ancestor
 - [Add explicit opt-in x86-64 snek hosted-LLVM runner](https://github.com/kixel-ai/snek/pull/672) - shares `snek/src/hosted_llvm.rs` (`check_proven`) and `snek/src/plan.rs` (`hosted_package`)
@@ -64,5 +68,6 @@ Implementation steps once `Waiting` clears (coordinate any `[rattle].commit` pin
 ## Hosts
 
 - linux
-- x86_64 - proves `snek_ledger`/`snek_plan`/`snek_builds`/`snek_runner`, rebuilds `x86_64` `stdlib` bundle if bumping pin, and runs `just ci`
-- aarch64 - verifies conditional `verdict --mir` without `--image` on ARM64 hosted runner and runs `just ci`
+- macos - rebuilds/uploads the `aarch64-darwin` `stdlib` bundle for the bumped `[rattle].commit`
+- x86_64 - proves `snek_ledger`/`snek_plan`/`snek_builds`/`snek_runner`, rebuilds `x86_64` `stdlib` bundle, and runs `just ci`
+- aarch64 - rebuilds `aarch64-linux` `stdlib` bundle, verifies conditional `verdict --mir` without `--image` on ARM64 hosted runner, and runs `just ci`

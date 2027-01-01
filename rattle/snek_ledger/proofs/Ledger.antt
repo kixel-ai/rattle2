@@ -30,7 +30,7 @@ ledger-impl-Toolchain-digest-returns known =
       ++ cond (not (is_direct known.args.step.now)) [ known.args.self.now.worker ] []
       ++ cond (is_image known.args.step.now) [ known.args.self.now.image_tools ] [] in
     let same : known.deref-2.result.now ≡ parts = grind (equal_clones) in
-    digest ∙ ap sha256 (known.frame.ensures.value ∙ ap frame same)
+    digest ∙ ap sha256 (known.deref-3.ensures.value ∙ known.frame.ensures.value ∙ ap frame same)
 
 pub ledger-impl-Ledger-new-steps-preserved {𝓁} : needs.ledger-impl-Ledger-new-steps-preserved-goal {𝓁}
 ledger-impl-Ledger-new-steps-preserved known =

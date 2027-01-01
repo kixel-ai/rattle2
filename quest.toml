@@ -392,9 +392,11 @@ if rattle/snek.sh toolchain --can-prove; then
   if [ "$(uname -m)" = x86_64 ]; then
     rattle/snek.sh prove --check
     rattle/snek.sh prove --tests klaw
+    rattle/snek.sh prove --tests sha256
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
     nix/with-llvm.sh rattle/snek.sh prove --tests klaw
+    nix/with-llvm.sh rattle/snek.sh prove --tests sha256
   fi
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {

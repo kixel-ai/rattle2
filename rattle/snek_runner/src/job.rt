@@ -142,7 +142,7 @@ impl Job {
             for (i, path) in self.outputs.iter().enumerate() {
                 let place = format!("{}/made.{}.{i}", shared.scratch, self.id);
                 let bytes = copy_out(&root, path, &place)?;
-                done.outputs.push(Made { path: path.clone(), digest: sha256(bytes), place });
+                done.outputs.push(Made { path: path.clone(), digest: sha256(&bytes), place });
             }
         }
         let _ = fs::remove_dir_all(&root);
@@ -203,7 +203,7 @@ impl Job {
         if status == 0 {
             for (i, path) in self.outputs.iter().enumerate() {
                 let place = format!("{}/made.{}.{i}", shared.scratch, self.id);
-                let digest = sha256(file(from, path, &place)?);
+                let digest = sha256(&file(from, path, &place)?);
                 done.outputs.push(Made { path: path.clone(), digest, place });
             }
         }

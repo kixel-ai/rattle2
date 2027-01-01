@@ -51,19 +51,19 @@ pub fn keys(it: &Request) -> Keys
     put(&mut text, &it.stdlib);
     put(&mut text, &it.checkout);
     put(&mut text, &it.sandbox);
-    let toolchain = sha256(text);
+    let toolchain = sha256(&text);
 
     let mut text = Vec::new();
-    put(&mut text, &sha256(frame(&it.command)));
-    put(&mut text, &sha256(frame(&it.outputs)));
-    let command = sha256(text);
+    put(&mut text, &sha256(&frame(&it.command)));
+    put(&mut text, &sha256(&frame(&it.outputs)));
+    let command = sha256(&text);
 
-    let files = sha256(listed(&it.files));
+    let files = sha256(&listed(&it.files));
     let mut text = Vec::new();
     put(&mut text, &toolchain);
     put(&mut text, &command);
     put(&mut text, &files);
-    Keys { toolchain, command, key: sha256(text) }
+    Keys { toolchain, command, key: sha256(&text) }
 }
 
 /// `snek 1`, the version of all this.

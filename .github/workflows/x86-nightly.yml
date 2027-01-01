@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2 # HEAD~1 on the first successful run
+          fetch-depth: 0 # The driver tests clone a local, unreferenced commit with --shared.
       - name: Run x86-64 proving and mir2rs code-generation tests
         run: exec nix develop --command quest test --tier gate --all --only prove --only prove-end-to-end --only tools
       - name: Run x86-64 SIMD targets

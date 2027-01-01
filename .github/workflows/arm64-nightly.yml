@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # Package tests can clone a local commit with --shared.
       - name: Test ARM64 packages, live bindings and proof stress cases
         run: >-
           exec nix develop --command quest test --tier nightly --all

@@ -2442,7 +2442,7 @@ ffi/release/consume.sh
 [tests.snek-ffi-drivers]
 tier = "gate"
 cache = false
-after = ["mir"]
+after = ["mir", "proof-tools"]
 paths = [
   "ffi/api.json",
   "ffi/library.toml",
@@ -2452,7 +2452,6 @@ paths = [
   "nix/shells/go.nix",
   "nix/shells/llvm.nix",
   "nix/shells/nightly.nix",
-  "rattle/**/snek.toml",
   "rattle/courier/**",
   "rattle/courier_c/**",
   "rattle/courier_kt/**",
@@ -2486,7 +2485,6 @@ paths = [
   "rattle/slab_py/**",
   "rattle/slab_pyraw/**",
   "rattle/slab_store/**",
-  "rattle/snek.sh",
   "rattle/snek_moq_c/**",
   "rattle/snek_moq_kt/**",
   "rattle/snek_moq_py/**",

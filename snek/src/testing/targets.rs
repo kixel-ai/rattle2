@@ -33,6 +33,8 @@ pub struct Host {
     pub triple: String,
     /// Whether this Linux host can execute AArch32 programs.
     pub has_aarch32: bool,
+    /// Whether rustc demonstrated correct vectorized narrow right shifts on wasm32.
+    pub has_simd128: bool,
 }
 
 /// What builds and runs the tests.
@@ -256,6 +258,14 @@ impl Target {
 /// All targets, as this host builds and runs them.
 pub fn all(host: &Host) -> Vec<Target> {
     let mut targets = catalogue(&host.triple, host.os);
+    if !host.has_simd128
+        && let Some(target) = targets.iter_mut().find(|it| it.name == "simd128")
+    {
+        target.only = Some(&[]);
+        target.runtime = None;
+        target.emulator = None;
+        target.refuses = &["wire_simd"];
+    }
     // Only the integration tests that compare both copies need access to the runtime override.
     if host.arch == "x86_64" {
         for target in &mut targets {

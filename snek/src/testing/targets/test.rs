@@ -10,6 +10,7 @@ fn host(arch: &'static str, os: &'static str) -> Host {
         os,
         triple: format!("{arch}-of-{os}"),
         has_aarch32: false,
+        has_simd128: true,
     }
 }
 

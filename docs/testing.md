@@ -59,8 +59,11 @@ With no filters, `just miri` first builds [temporary Rust programs](../mir2rs/te
 
 `just miri` also runs the following cached checks. Run just these with `just test --target miri-i686,miri-s390x,miri-i586,miri-aarch64`. They stay out of the default `just ci` run and require no cross-target hardware or QEMU.
 
-| Miri target | Tests | Required compile errors |
+The separate `just test --target simd128` uses wasmtime when the [rustc probe](../mir2rs-rt/src/wasm.rs) passes. Otherwise it reports the compiler version and checks only the refusal below. It runs no random SIMD inputs in that case. In external workspaces without the refusal fixture, default runs including bare `--strict-targets` report the skip. Explicit `--target simd128` or `--target host` fails with [#887](https://github.com/kixel-ai/snek/issues/887). Plain `--target wasm32` remains available.
+
+| Target | Tests | Required compile errors |
 |---|---|---|
+| `wasm32-wasip1 +simd128` when the probe fails | Compilation only | `wire_simd` must refuse vectorized narrow right shifts (#887) |
 | `i686-unknown-linux-gnu` (32-bit little-endian, four-byte `u64` alignment) | `mir2rs-rt`, `mir2rs_portability`, `moq_wire`, `slab`, `views` | `boundary` needs aligned 64-bit atomics and `spike` needs 64-bit little-endian |
 | `s390x-unknown-linux-gnu` (64-bit big-endian) | The same crates plus `boundary` | `spike` needs 64-bit little-endian |
 | `i586-unknown-linux-gnu` | Compilation only | `mir2rs_portability` needs SSE2 |
@@ -72,7 +75,7 @@ On wasm32, in wasmtime, and on armv7, natively on `pi` (`public-aarch32`), `just
 
 **In another repository**, `snek test` runs the same crate tests. Each program's `snek.toml` has to be under one of the root's `crates` patterns, and its Cargo package has to have the folder's name, or the one that `package` in its `[rs]` gives. Its build script calls `mir2rs::build()`. `snek test` refuses any other layout by name, and `test-32bit = true` with no such package too. The runtime's own tests and the crates that a target refuses are only here.
 
-**Debug, wasm32 and armv7 take few random inputs**, as `snek test` sets `SNEK_SMOKE` when it compiles these tests. They still take every recorded one. Release, AddressSanitizer and each set of vector registers have all random inputs, and the last two the debug checks too. So has `cargo test` by itself.
+**Debug, wasm32 and armv7 take few random inputs**, as `snek test` sets `SNEK_SMOKE` when it compiles these tests. They still take every recorded one. Release, AddressSanitizer and each enabled set of vector registers have all random inputs, and the last two the debug checks too. So has `cargo test` by itself.
 
 ## Recorded cases
 

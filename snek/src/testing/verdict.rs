@@ -222,6 +222,10 @@ pub fn is_refusal(name: &str, output: &str) -> bool {
         "boundary" => {
             output.contains("mir2rs requires 64-bit atomics to have the alignment of u64")
         }
+        "wire_simd" => {
+            output.contains("mir2rs refuses wasm32 +simd128 on this rustc")
+                && output.contains("https://github.com/kixel-ai/snek/issues/887")
+        }
         "mir2rs_portability" => {
             output.contains("mir2rs requires SSE2 on 32-bit x86 to avoid x87 double rounding")
         }

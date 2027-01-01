@@ -135,6 +135,10 @@ fn only_its_own_refusal_counts() {
     assert!(!is_refusal("boundary", floats));
     assert!(is_refusal("mir2rs_portability", floats));
     assert!(!is_refusal("mir2rs_portability", atomic));
+    let wasm = "mir2rs refuses wasm32 +simd128 on this rustc (https://github.com/kixel-ai/snek/issues/887)";
+    assert!(is_refusal("wire_simd", wasm));
+    assert!(!is_refusal("wire_simd", floats));
+    assert!(!is_refusal("boundary", wasm));
 }
 
 #[test]

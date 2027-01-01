@@ -44,7 +44,7 @@ Exact JSON wire tags, operand orders, and lane-type signatures are provisional u
 - **Verification (proven vs tested):**
   - **Proven:** 64-bit Rattle MIR of the `core::simd` contracts (proved by Rattle's compiler in `kixel-ai/rattle`).
   - **Tested only:** [`rattle/mirtext`](/rattle/mirtext) (unproved per [`docs/proving.md`](/docs/proving.md#the-package-of-a-crate)) and everything from `rattle-ir` decoding through `mir2llvm`, `mir2rs`, and `mir2llvm-tv`:
-    1. Differential parity tests comparing `mir2llvm` (both hardware SIMD enabled and `-feature` scalar fallback) and `mir2rs` against Rattle's MIR interpreter on boundary lanes (min/max, signed/unsigned saturation, rounding ties, masked partial-tail buffers at page edges) across `x86_64-linux`, `aarch64-linux`, and `wasm32`. The `mir2llvm` tests with `wasm32` `simd128` stay gated on the [`llc` probe](/mir2llvm/src/web/simd128.rs) for [#873](https://github.com/kixel-ai/snek/issues/873), as `mir2llvm` refuses `simd128` until an LLVM 23.1.x has it fixed. Scalar `wasm32`, `x86_64`, `aarch64` and `mir2rs` tests go ahead without it.
+    1. Differential parity tests comparing `mir2llvm` (both hardware SIMD enabled and `-feature` scalar fallback) and `mir2rs` against Rattle's MIR interpreter on boundary lanes (min/max, signed/unsigned saturation, rounding ties, masked partial-tail buffers at page edges) across `x86_64-linux`, `aarch64-linux`, and `wasm32`. The `mir2llvm` tests with `wasm32` `simd128` stay gated on the [`llc` probe](/mir2llvm/src/web/simd128.rs) for [#873](https://github.com/kixel-ai/snek/issues/873), as `mir2llvm` refuses `simd128` until an LLVM 23.1.x has it fixed. For `mir2rs`, gate `wasm32 +simd128` parity on the [rustc probe](/mir2rs-rt/src/wasm.rs) for #887. Scalar `wasm32`, `x86_64` and `aarch64` tests go ahead independently.
     2. `mir2llvm-tv` SMT validation of `-O0` LLVM IR against MIR for each lowered codec op (and explicit refusal tests for unsupported lane types).
     3. Full `just ci` (`nix develop --command quest gate just ci`).
 
@@ -54,6 +54,7 @@ Exact JSON wire tags, operand orders, and lane-type signatures are provisional u
 
 ## Related
 
+- [rustc miscompiles vectorized narrow right shifts on wasm32 +simd128](https://github.com/kixel-ai/snek/issues/887) - `mir2rs` parity requires a passing rustc probe
 - [mir2rs: consume proved noalias/inbounds metadata and emit hardware SIMD for codec-simd-mir-ops (not just mir2llvm)](https://github.com/kixel-ai/snek/issues/728) - companion `mir2rs` hardware SIMD requirement (closed by [`mir2rs-consume-mir-opt-metadata.md`](/quest/m21/mir2rs-consume-mir-opt-metadata.md))
 - [Consume proved kixel-ai/rattle noalias and inbounds MIR metadata in mir2rs](/quest/m21/mir2rs-consume-mir-opt-metadata.md) - sibling `mir2rs` `#728` metadata quest
 - [mir2llvm & mir2rs: lower new Rattle MIR ops (codec SIMD, AES/SHA-512, zeroize_bytes, Relaxed/RMW atomics)](https://github.com/kixel-ai/rattle2/issues/596) - parent issue (closed by the final sibling quest)

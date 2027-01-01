@@ -360,6 +360,7 @@ impl Workspace {
                     "generated/lib.rs",
                     "mir2rs/Cargo.toml",
                     "mir2rs/src/config.rs",
+                    "mir2rs-rt/src/wasm.rs",
                     "rattle-ir/src/proof.rs",
                     "rattle-lower/src/library.rs",
                     "snek-manifest/src/lib.rs",
@@ -393,7 +394,7 @@ impl Workspace {
 
     /// The files that the runtime's own tests are about, and what they are built with.
     pub fn runtime(&self) -> impl Iterator<Item = &str> {
-        let own = ["mir2rs-rt/Cargo.toml"];
+        let own = ["mir2rs-rt/Cargo.toml", "mir2rs-rt/build.rs"];
         self.files()
             .filter(|it| it.starts_with("mir2rs-rt/src/"))
             .chain(own)

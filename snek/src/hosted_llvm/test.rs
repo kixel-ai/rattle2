@@ -99,7 +99,7 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
         eprintln!("skipping hosted compilation fixture without LLVM: {error:#}");
         return;
     }
-    let build = |force| {
+    let build_for = |features: &str, force| {
         builder
             .build_with(
                 FIXTURE,
@@ -110,10 +110,12 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
                 Lto::None,
                 Allocator::System,
                 NonZeroUsize::MIN,
+                builder.machine(features).unwrap(),
                 None,
             )
             .unwrap()
     };
+    let build = |force| build_for("", force);
     let executable = std::thread::scope(|scope| {
         let other = scope.spawn(|| build(true));
         let executable = build(true);
@@ -126,6 +128,20 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
     assert_eq!(build(false), executable);
+    // Code for another processor is another program.
+    let feature = match builder.target.is_arm() {
+        true => "+sha2",
+        false => "+sha",
+    };
+    let fast = build_for(feature, false);
+    assert_ne!(fast, executable);
+    assert_ne!(fs::read(&fast).unwrap(), fs::read(&executable).unwrap());
+    assert_eq!(build_for(feature, false), fast);
+    let other = match builder.target.is_arm() {
+        true => "+aes,+sha2",
+        false => "+avx2,+sha",
+    };
+    assert!(![&fast, &executable].contains(&&build_for(other, false)));
     assert!(stamp.metadata().unwrap().modified().unwrap() > std::time::UNIX_EPOCH);
     let prune = || {
         crate::store::collect(
@@ -173,6 +189,7 @@ fn builder_matches_the_hosted_reference_fixture() {
             Lto::None,
             Allocator::System,
             NonZeroUsize::MIN,
+            builder.machine("").unwrap(),
             None,
         )
         .unwrap();
@@ -398,4 +415,61 @@ fn snek_runner_imports_refuse_a_changed_mir_signature() {
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I32);
     add_test_imports(&mut program, &mut interface).unwrap();
+}
+
+#[test]
+fn hosted_features_are_canonical_and_known() {
+    let (x64, arm64) = (NativeTarget::LinuxX64, NativeTarget::LinuxArm64);
+    for (target, lists, told) in [
+        (x64, &["+sha", "+sha,+avx2,-sse3", "-avx2,+sha"][..], "+sha"),
+        (x64, &["+avx2", "+sse3,+avx,+avx2"], "+avx2"),
+        (
+            arm64,
+            &["+sha2,+aes", "+crypto", "+pmull,+sha2"],
+            "+aes,+sha2",
+        ),
+        (arm64, &["-sha2"], ""),
+    ] {
+        for list in lists {
+            assert_eq!(canonical_features(target, list).unwrap(), told, "{list}");
+        }
+    }
+    for (target, list) in [
+        (x64, "+sha2"),
+        (arm64, "+sha"),
+        (x64, "+avx512f"),
+        (x64, "sha"),
+        (x64, "+"),
+        (arm64, "+lse"),
+    ] {
+        let error = canonical_features(target, list).unwrap_err().to_string();
+        assert!(error.starts_with("MIR2LLVM_HOSTED_FEATURES: "), "{error}");
+    }
+}
+
+#[test]
+fn a_builder_takes_only_its_own_target() {
+    let cache = tempfile::tempdir().unwrap();
+    let root = toml::from_str("[tools.hosts]\n[rattle]\ncommit = \"\"\nhosts = {}").unwrap();
+    let tools = ToolsBundle::of(Some(&root), cache.path().join("snek"));
+    let builder = Builder::of_arm64(cache.path().join("hosted"), tools);
+    let error = builder
+        .build_with(
+            FIXTURE,
+            "fixture::main",
+            2,
+            true,
+            None,
+            Lto::None,
+            Allocator::System,
+            NonZeroUsize::MIN,
+            NativeTarget::LinuxX64.into(),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("linux-arm64 can't be for linux-x64"),
+        "{error}"
+    );
 }

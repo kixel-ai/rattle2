@@ -210,15 +210,14 @@ function getElement(view, at, type, stride = type.integer?.[0] / 8) {
 }
 
 export async function main([input], host) {
-	const { run, folder, crates, borrows, first, second, lent, widths, nan } = JSON.parse(input);
-	if (first && second) return contractChecks(first, second, host);
+	const { run, folder, crates, borrows, contract, lent, widths, nan } = JSON.parse(input);
+	if (contract) return contractChecks(contract, host);
 	if (lent) return lentChecks(lent, JSON.parse(input).crate, host);
 	if (widths) return lentWidthChecks(widths, host);
 	const { instantiate, RegionPool } = await host.load(folder + "/index.mjs");
-	const json = await host.text(folder + "/index.json");
-	const description = JSON.parse(json);
 	const wasm = await host.bytes(folder + "/index.wasm");
-	const api = await instantiate(wasm, json);
+	const description = await describe(wasm);
+	const api = await instantiate(wasm);
 	if (nan) return nanChecks(api, description);
 	if (borrows) return aliases(api);
 	if (crates.length > 1) {
@@ -226,13 +225,12 @@ export async function main([input], host) {
 		exercise(api, description.names);
 		shared(api, description);
 		// Growing this instance would overlap the replay harness's explicit offsets.
-		const other = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+		const other = await instantiate(wasm);
 		poolChecks(other, RegionPool);
 		const { instance } = await WebAssembly.instantiate(wasm);
 		byteBounds(instance.exports, description);
-		const bytesApi = await instantiate(wasm, json);
+		const bytesApi = await instantiate(wasm);
 		byteCopies(bytesApi, description);
-		await byteNewtype(wasm, json, description, instantiate);
 	}
 	const results = {};
 	for (const { name, path, cases, exports } of crates) {
@@ -245,46 +243,39 @@ export async function main([input], host) {
 	return results;
 }
 
-async function contractChecks(first, second, host) {
-	const { instantiate } = await host.load(first + "/index.mjs");
-	const wasm = await host.bytes(first + "/index.wasm");
-	const json = await host.text(first + "/index.json");
-	await instantiate(wasm, json);
-	const reject = async (text) => {
+async function contractChecks(folder, host) {
+	const { instantiate } = await host.load(folder + "/index.mjs");
+	const wasm = await host.bytes(folder + "/index.wasm");
+	const index = JSON.stringify(await describe(wasm));
+	// What the others change is only the section.
+	await instantiate(withIndex(wasm, index));
+	const schema = (version) => JSON.stringify({ ...JSON.parse(index), schema: version });
+	for (const [why, kind, message, ...sections] of [
+		["no section", Error, "expected one snek.index section, not 0"],
+		["the same section twice", Error, "expected one snek.index section, not 2", index, index],
+		["an older schema", Error, "schema", schema(1)],
+		["a newer schema", Error, "schema", schema(3)],
+		["no schema", Error, "schema", schema(undefined)],
+		["half of the JSON", SyntaxError, "", index.slice(0, index.length / 2)],
+		["what is no UTF-8", TypeError, "", Uint8Array.of(...new TextEncoder().encode(index), 0xff)],
+	]) {
+		let error;
 		try {
-			await instantiate(wasm, text);
-		} catch (error) {
-			if (error instanceof Error && (error.message.includes("schema") || error.message.includes("metadata mismatch"))) return;
-			throw error;
+			await instantiate(withIndex(wasm, ...sections));
+		} catch (it) {
+			error = it;
 		}
-		throw new Error("accepted stale ABI metadata");
-	};
-	for (const field of ["opaque", "private", "layouts", "bindings"]) {
-		const tampered = JSON.parse(json);
-		if (Array.isArray(tampered[field])) tampered[field] = [...tampered[field], 0];
-		else tampered[field] = { ...tampered[field], tampered: true };
-		await reject(JSON.stringify(tampered));
+		if (!error) throw new Error(`accepted ${why}`);
+		if (!(error instanceof kind) || !error.message.includes(message)) throw error;
 	}
-	const schema = JSON.parse(json);
-	schema.schema = 1;
-	await reject(JSON.stringify(schema));
-	await reject(await host.text(second + "/index.json"));
-	let duplicateAccepted = false;
-	try {
-		await instantiate(customSection(wasm, "snek.index", json), json);
-		duplicateAccepted = true;
-	} catch (error) {
-		if (!(error instanceof Error) || !error.message.includes("metadata mismatch")) throw error;
-	}
-	if (duplicateAccepted) throw new Error("accepted duplicate snek.index sections");
 	return true;
 }
 
 async function lentChecks(folder, crate, host) {
 	const { instantiate } = await host.load(folder + "/index.mjs");
-	const json = await host.text(folder + "/index.json");
-	const description = JSON.parse(json);
-	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+	const wasm = await host.bytes(folder + "/index.wasm");
+	const description = await describe(wasm);
+	const api = await instantiate(wasm);
 	const selected = new Set(["scalar_read_varints"]);
 	const recorded = (await host.text(crate + "/mir/calls.txt"))
 		.split("\n")
@@ -324,14 +315,47 @@ function wasmSection(id, payload) {
 	return [id, payload.length, ...payload];
 }
 
-function customSection(module, name, text) {
-	const bytes = new TextEncoder().encode(text);
-	const payload = [name.length, ...name.split("").map((it) => it.charCodeAt(0)), ...bytes];
-	const length = [];
-	let size = payload.length;
-	while (size > 0x7f) { length.push((size & 0x7f) | 0x80); size >>>= 7; }
-	length.push(size);
-	return new Uint8Array([...module, 0, ...length, ...payload]);
+/** What a package says of its module, which only the module has. */
+export async function describe(wasm) {
+	const sections = WebAssembly.Module.customSections(await WebAssembly.compile(wasm), "snek.index");
+	assert(sections.length === 1, "one snek.index section");
+	return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(sections[0]));
+}
+
+/** The module with these `snek.index` sections, each text or bytes, instead of its own. */
+export function withIndex(module, ...indices) {
+	const bytes = new Uint8Array(module);
+	const encode = (value) => {
+		const out = [];
+		do { const byte = value & 0x7f; value >>>= 7; out.push(byte | (value ? 0x80 : 0)); } while (value);
+		return out;
+	};
+	const decode = (at) => {
+		for (let value = 0, shift = 0;; shift += 7) {
+			const byte = bytes[at++];
+			value += (byte & 0x7f) * 2 ** shift;
+			if (!(byte & 0x80)) return [value, at];
+		}
+	};
+	const utf8 = new TextEncoder();
+	const wanted = utf8.encode("snek.index");
+	const kept = [bytes.slice(0, 8)];
+	for (let at = 8; at < bytes.length;) {
+		const [size, content] = decode(at + 1);
+		const end = content + size;
+		const [length, name] = bytes[at] === 0 ? decode(content) : [];
+		if (length !== wanted.length || !wanted.every((it, i) => bytes[name + i] === it)) kept.push(bytes.slice(at, end));
+		at = end;
+	}
+	for (const index of indices) {
+		const text = typeof index === "string" ? utf8.encode(index) : index;
+		const size = 1 + wanted.length + text.length;
+		kept.push(Uint8Array.of(0, ...encode(size), wanted.length), wanted, text);
+	}
+	const result = new Uint8Array(kept.reduce((sum, it) => sum + it.length, 0));
+	let offset = 0;
+	for (const it of kept) { result.set(it, offset); offset += it.length; }
+	return result;
 }
 
 function signedLeb(value) {
@@ -412,13 +436,13 @@ function lentWidthChecks(folder, host) {
 		result: 1,
 	});
 	const description = JSON.stringify({ schema: 2, functions, types: [{ slice: { memory: 0 } }, { integer: [32, false] }, "unit"], memories, bindings: {}, opaque: [], copy: [], borrowed: [], writable: [] });
-	const module = customSection(syntheticLentWasm(), "snek.index", description);
-	return instantiateAndCheckWidths(folder, module, description, host);
+	const module = withIndex(syntheticLentWasm(), description);
+	return instantiateAndCheckWidths(folder, module, host);
 }
 
-async function instantiateAndCheckWidths(folder, wasm, json, host) {
+async function instantiateAndCheckWidths(folder, wasm, host) {
 	const { instantiate } = await host.load(folder + "/index.mjs");
-	const api = await instantiate(wasm, json);
+	const api = await instantiate(wasm);
 	const values = {
 		u16: [0x1234, 0x5678, 0x9abc],
 		u32: [0x12345678, 0xabcdef01, 0x10203040],
@@ -619,21 +643,6 @@ function byteCopies(api, description) {
 	assert(text.split(owned) === "λ" && last.byteLength === 0, "decode across growth");
 	api.end();
 	refuses(() => temporary.readBytes(), "expired region");
-}
-
-// Bulk metadata on a non-byte list must not change its handle-based API.
-async function byteNewtype(wasm, json, description, instantiate) {
-	const altered = JSON.parse(json);
-	const vector = altered.bindings.types.Vec_String.make[1];
-	const memory = altered.types[vector].vec.memory;
-	const bytes = altered.memories.find((it) => it.load_bytes);
-	altered.memories[memory].load_bytes = bytes.load_bytes;
-	const api = await instantiate(wasm, JSON.stringify(altered));
-	const text = api.types.String.make("démo");
-	const list = api.types.Vec_String.make([text]);
-	const items = api.copyOut(list);
-	assert(Array.isArray(items), "one-field byte newtype stayed a list");
-	assert(api.types.String.split(items[0]) === "démo", "one-field byte newtype stayed a handle");
 }
 
 function refuses(run, why) {

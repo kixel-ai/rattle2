@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// The version of the web ABI and `index.json`'s shape.
+/// The version of the web ABI and of the shape of the section [`INDEX`].
 const WEB_ABI_VERSION: u32 = 2;
 const INDEX: &str = "snek.index";
 /// As much as `rustc` gives a program for wasm32. It comes first in the memory, so a stack that is too deep traps at the address 0.
@@ -52,7 +52,6 @@ pub enum Level {
 #[derive(Debug)]
 pub struct Package {
     pub wasm: Vec<u8>,
-    pub index: String,
     pub declarations: String,
 }
 
@@ -104,24 +103,22 @@ impl Package {
         run_within(&mut optimizer(&linked, features, level, &wasm)?, LIMIT)?;
         let mut wasm = std::fs::read(&wasm).map_err(|it| format!("{}: {it}", wasm.display()))?;
         add_section(&mut wasm, INDEX, index.as_bytes());
-        Ok(Package {
-            wasm,
-            index,
-            declarations,
-        })
+        Ok(Package { wasm, declarations })
     }
 
     /// Writes the files that a program loads by `index.mjs`.
     pub fn write(&self, to: &Path) -> Result<()> {
         let failed = |it: std::io::Error| format!("{}: {it}", to.display());
         std::fs::create_dir_all(to).map_err(failed)?;
-        let files: [(&str, &[u8]); 6] = [
+        let [binding, shared] =
+            [include_str!("../../web.mjs"), snek_ts::SHARED].map(snek_ts::stripped);
+        let (binding, shared) = (binding?, shared?);
+        let files: [(&str, &[u8]); 5] = [
             ("index.wasm", &self.wasm),
-            ("index.json", self.index.as_bytes()),
             ("index.d.ts", self.declarations.as_bytes()),
             ("index.d.mts", self.declarations.as_bytes()),
-            ("index.mjs", include_bytes!("../../web.mjs")),
-            ("shared.mjs", snek_ts::SHARED.as_bytes()),
+            ("index.mjs", binding.as_bytes()),
+            ("shared.mjs", shared.as_bytes()),
         ];
         for (name, bytes) in files {
             std::fs::write(to.join(name), bytes).map_err(failed)?;

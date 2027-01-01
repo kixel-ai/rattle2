@@ -1,4 +1,5 @@
 // What the binding itself does: who frees what and when, regions, arenas, and what it refuses.
+import { describe } from "../shared.mjs";
 
 export function assert(ok, message) {
 	if (!ok) throw new Error(message);
@@ -15,7 +16,7 @@ export function refuses(Kind, run, why) {
 }
 
 /** An instance, and how many blocks its allocator has out. `change` gives it other exports than its own. */
-export async function started(folder, json, host, change = (it) => it, wasm = undefined) {
+export async function started(folder, host, change = (it) => it, wasm = undefined) {
 	const { instantiate } = await host.load(folder + "/index.mjs");
 	wasm ??= await host.bytes(folder + "/index.wasm");
 	const plain = WebAssembly.instantiate;
@@ -26,7 +27,7 @@ export async function started(folder, json, host, change = (it) => it, wasm = un
 		return { exports: change(own) };
 	};
 	try {
-		return { api: await instantiate(wasm, json), live: () => own.live(), memory: () => own.memory.buffer };
+		return { api: await instantiate(wasm), description: await describe(wasm), live: () => own.live(), memory: () => own.memory.buffer };
 	} finally {
 		WebAssembly.instantiate = plain;
 	}
@@ -204,12 +205,10 @@ function arenas({ api, live, memory }) {
 }
 
 export async function binding({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const description = JSON.parse(json);
-	const { bindings } = description;
 	const { RegionPool, load } = await host.load(folder + "/index.mjs");
-	const start = () => started(folder, json, host);
-	disposal(await start());
+	const start = () => started(folder, host);
+	const { description: { bindings }, ...first } = await start();
+	disposal(first);
 	regions(await start(), RegionPool);
 	arenas(await start());
 
@@ -226,9 +225,7 @@ export async function binding({ folder }, host) {
 
 /** What borrows from memory that is freed can't be read after, nor what was taken out of it. */
 export async function borrows({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const { api, live } = await started(folder, json, host);
-	const description = JSON.parse(json);
+	const { api, live, description } = await started(folder, host);
 	const numbered = (name) => description.types.findIndex(name);
 	const bytes = numbered((it) => it.vec);
 	const set = numbered((it) => it.struct);
@@ -279,7 +276,7 @@ export async function borrows({ folder }, host) {
 
 /** A call that may write to a region ends whatever borrows from it, and gets none of that itself. */
 export async function lends({ folder }, host) {
-	const { api, live } = await started(folder, await host.text(folder + "/index.json"), host);
+	const { api, live } = await started(folder, host);
 	const { same, text, open, count, spoil, both, View } = api.t;
 	// A shared slice has no view, so this copies another borrow of it, and leaves it as it was.
 	const show = (it) => String(api.copyOut(api.split(View.make({ bytes: it })).fields[0]));
@@ -365,13 +362,11 @@ export async function lends({ folder }, host) {
 
 /** Each allocation of each operation fails once, and leaves all handles and all memory as they were. */
 export async function exhausted({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
 	let left = Infinity;
-	const { api, live } = await started(folder, json, host, (own) => ({
+	const { api, live, description: { types, memories } } = await started(folder, host, (own) => ({
 		...own,
 		allocate: (size, align) => (left-- === 0 ? 0 : own.allocate(size, align)),
 	}));
-	const { types, memories } = JSON.parse(json);
 	const bytes = types.findIndex((it) => it.vec);
 	const pair = types.findIndex((it) => it.struct);
 	const pairs = types.findIndex((it) => it.slice && memories[it.slice.memory].of === pair);
@@ -424,7 +419,7 @@ export async function exhausted({ folder }, host) {
 
 /** What one call leaves in a thread local, the next one finds. */
 export async function kept({ folder }, host) {
-	const { api } = await started(folder, await host.text(folder + "/index.json"), host);
+	const { api } = await started(folder, host);
 	assert([5, 7, 9].map((it) => api.t.swapped(it)).join() === "0,5,7", "a thread local keeps its value");
 	refuses(TypeError, () => api.arena(() => 0), "may keep what an arena frees");
 	return true;
@@ -432,8 +427,7 @@ export async function kept({ folder }, host) {
 
 /** After a trap nothing says what is in the memory, so the instance does nothing any more. */
 export async function trapped({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const { api, live } = await started(folder, json, host);
+	const { api, live } = await started(folder, host);
 	const { ops } = api;
 	assert(ops.add_i128(-5n, 3n) === -2n && ops.sub_u128((1n << 128n) - 1n, 1n) === (1n << 128n) - 2n, "numbers of 128 bits");
 	assert(ops.neg_isize(5n) === -5n && ops.cast_u32_usize(0xffff_ffff) === 0xffff_ffffn, "a usize is a bigint");
@@ -448,7 +442,7 @@ export async function trapped({ folder }, host) {
 
 /** A zero wrapped as an optional non-zero value traps instead of becoming None. */
 export async function reprValid({ folder }, host) {
-	const { api } = await started(folder, await host.text(folder + "/index.json"), host);
+	const { api } = await started(folder, host);
 	const some = api.t.wrapped(1);
 	assert(some !== undefined && some !== null, "a valid niche value stays Some");
 	refuses(WebAssembly.RuntimeError, () => api.t.wrapped(0), "");
@@ -457,7 +451,7 @@ export async function reprValid({ folder }, host) {
 
 /** `Math.round` gives the higher of two at a tie, which for a number above zero is the one away from it. */
 export async function rounds({ folder }, host) {
-	const { api } = await started(folder, await host.text(folder + "/index.json"), host);
+	const { api } = await started(folder, host);
 	const sizes = { f32: [Math.fround, 2 ** 23, 0.49999997], f64: [(it) => it, 2 ** 52, 0.49999999999999994] };
 	for (const [name, [fit, whole, below]] of Object.entries(sizes)) {
 		const all = [0, 0.25, below, 0.5, 0.75, 1, 1.5, 2.5, 3.4999, 1e6 + 0.5, whole / 2 - 0.5, whole / 2 + 0.5, whole - 1, whole + 1, 1e30, Infinity];
@@ -476,9 +470,7 @@ export async function rounds({ folder }, host) {
 
 /** A callback can write anything to its view, so there is one only where that breaks nothing. */
 export async function views({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const { api, live } = await started(folder, json, host);
-	const { functions } = JSON.parse(json);
+	const { api, live, description: { functions } } = await started(folder, host);
 	const make = (name, items) => api.copyIn(functions.find((it) => it.export === `t::vec_${name}`).parameters[0].of, items);
 	const lists = {
 		u8: [Uint8Array, [1, 2], 255],
@@ -544,7 +536,7 @@ export async function views({ folder }, host) {
 
 /** Slices of `usize` and `isize` have elements of 32 bits. */
 export async function words({ folder }, host) {
-	const { api } = await started(folder, await host.text(folder + "/index.json"), host);
+	const { api } = await started(folder, host);
 	const lent = (Words, all) => {
 		const region = api.reserve(4 * all.length);
 		region.fill((bytes) => new Words(bytes.buffer, bytes.byteOffset, all.length).set(all));

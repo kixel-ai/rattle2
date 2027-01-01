@@ -4,9 +4,11 @@
 | Claim | How we know |
 |---|---|
 | [`sha256`](src/lib.rt) and its `initial`, `compress` and `sha256::bytes` functions return the values in [their specification](specs/Lib.antt) | **Proven** by Rattle, about their 64-bit MIR |
+| No shipped function of `sha256` allocates, frees, waits, wakes, makes a system call or panics, as [`specs/Allows.antt`](specs/Allows.antt) says | **Proven** by Rattle, about their 64-bit MIR. It says nothing of stack use |
+| `sha256` gives the published digests of three FIPS 180-4 messages, and those of Python's `hashlib` for lengths around each end of a block and of its padding | **Tested**, by [`src/test.rt`](src/test.rt) in `just ci` |
 <!-- /proven -->
 
-`sha256` takes ownership of the message and pads it in place. To process whole blocks, start with `initial()`, pass the state and a borrowed 64-byte block to `compress` for each block, then call `bytes` to serialize the state. Callers using these three functions supply the padding and the original message length themselves.
+`sha256` borrows the message as a `&[u8]` and hashes its whole blocks where they are. What is left, with the padding, goes into one or two 64-byte blocks on the stack. To process whole blocks, start with `initial()`, pass the state and a borrowed 64-byte block to `compress` for each block, then call `bytes` to serialize the state. Callers using these three functions supply the padding and the original message length themselves.
 
 [The native runner](../snek_runner/README.md) uses those functions to check the compiler in parallel. The [runner tests](../test_runner.sh) exercise the file reads and checks across block ranges. The proof above covers the functions' contracts. It does not establish that the runner read the intended file or split it correctly.
 

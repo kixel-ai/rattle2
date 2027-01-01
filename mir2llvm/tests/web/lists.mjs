@@ -28,9 +28,7 @@ const OTHERS = {
 };
 
 export async function lists({ folder, isLittle }, host) {
-	const json = await host.text(folder + "/index.json");
-	const { api, live, memory } = await started(folder, json, host);
-	const { functions } = JSON.parse(json);
+	const { api, live, memory, description: { functions } } = await started(folder, host);
 	const listOf = (name) => functions.find((it) => it.export === `t::vec_${name}`).parameters[0].of;
 	/** Into the module, through a function, and back. */
 	const turn = (name, items) => api.copyOut(api.t[`vec_${name}`](api.copyIn(listOf(name), items)));

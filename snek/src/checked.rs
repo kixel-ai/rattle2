@@ -257,6 +257,7 @@ fn hosted_codegen(env: impl Fn(&str) -> Option<OsString>) -> Result<Vec<Vec<u8>>
         said(allocator),
         object.map(|it| it.as_bytes().to_vec()),
         said(env("MIR2LLVM_HOSTED_CGUS")),
+        said(env("MIR2LLVM_HOSTED_FEATURES")),
     ];
     let parts = parts
         .into_iter()

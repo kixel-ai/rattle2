@@ -85,9 +85,9 @@ fn verify(root: &str, pinned: Digest) -> Result<(), String> {
             pieces.extend_from_slice(&digest);
         }
         parts.push(inside.as_bytes().to_vec());
-        parts.push(sha256(pieces).to_vec());
+        parts.push(sha256(&pieces).to_vec());
     }
-    if sha256(frame(&parts)) != pinned {
+    if sha256(&frame(&parts)) != pinned {
         return Err(format!("{root} differs from the pinned library. Delete it, and run `snek toolchain`"));
     }
     Ok(())
@@ -98,12 +98,10 @@ fn hash(it: &Piece) -> Result<Digest, String> {
     let failed = |it| format!("can't read {path}: {it}");
     let mut file = File::open(path).map_err(failed)?;
     file.seek(SeekFrom::Start(it.start as u64)).map_err(failed)?;
-    // With room for the padding, so that the hash copies nothing.
-    let mut data = Vec::with_capacity(it.count + 128);
-    data.resize(it.count, 0_u8);
+    let mut data = Vec::<u8>::zeroed(it.count);
     file.read_exact(&mut data).map_err(failed)?;
     if it.is_last && file.read(&mut [0_u8]).map_err(failed)? != 0 {
         return Err(format!("{path} grew while it was read"));
     }
-    Ok(sha256(data))
+    Ok(sha256(&data))
 }

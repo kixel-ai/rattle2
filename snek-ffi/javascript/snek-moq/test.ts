@@ -4,7 +4,7 @@
 
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { Web } from "../../../mir2llvm/tests/shared.mjs";
+import { Web, describe } from "../../../mir2llvm/tests/shared.mjs";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type JsonRecord = { [key: string]: Json };
@@ -74,7 +74,7 @@ if (!folder) throw new Error("usage: test.ts PACKAGE [VECTORS]");
 const packageUrl = pathToFileURL(`${folder}/index.mjs`).href;
 const loaded = await import(packageUrl) as { load: () => Promise<unknown> };
 const api = await loaded.load();
-const description = JSON.parse(await readFile(`${folder}/index.json`, "utf8")) as Description;
+const description = await describe(await readFile(`${folder}/index.wasm`)) as Description;
 const web = new Web(api, description) as unknown as WebLike;
 
 const values = new Map<number, unknown>();

@@ -18,8 +18,30 @@ fn joined(axiom: Option<&str>) -> Mode {
 #[test]
 fn defaults_select_the_system_allocator_and_a_single_unit() {
     let plan = Plan::default();
-    assert_eq!(plan.hosted_allocator, "system");
-    assert_eq!(plan.hosted_cgus, 1);
+    assert_eq!(plan.hosted_codegen.allocator, "system");
+    assert_eq!(plan.hosted_codegen.cgus.get(), 1);
+    assert_eq!(plan.hosted_codegen.features, "");
+}
+
+#[test]
+fn only_standalone_programs_take_the_hosted_choices() {
+    let command = |features: &str, standalone| {
+        let codegen = HostedCodegen {
+            features: features.into(),
+            ..HostedCodegen::default()
+        };
+        let plan = Plan::new().for_hosted(true).hosted_codegen(codegen);
+        plan.hosted_build_command("a::main", None, true, standalone)
+    };
+    let plain = command("", true);
+    assert!(!plain.contains(&"--features".to_owned()));
+    let fast = command("+sha", true);
+    assert_eq!(
+        fast.strip_prefix(&plain[..]),
+        Some(&words(["--features", "+sha"])[..])
+    );
+    assert_ne!(command("+sha,+avx2", true), fast);
+    assert_eq!(command("+sha", false), command("", false));
 }
 
 #[test]

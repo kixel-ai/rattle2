@@ -370,6 +370,7 @@ fn try_execute(
             let mut allocator = Allocator::System;
             let mut count = std::num::NonZeroUsize::MIN;
             let mut allocator_digest = None;
+            let mut features = "";
             let mut foreign_digest = None;
             let mut words = rest.iter();
             while let Some(word) = words.next() {
@@ -394,6 +395,9 @@ fn try_execute(
                             value.parse().context("--cgus needs a positive integer")?,
                         )
                         .context("--cgus needs a positive integer")?;
+                    }
+                    "--features" => {
+                        features = words.next().context("--features needs a list")?;
                     }
                     "--allocator-digest" => {
                         allocator_digest = Some(
@@ -489,6 +493,7 @@ fn try_execute(
                 lto,
                 allocator,
                 count,
+                hosted.machine(features)?,
                 hosted_foreign.as_ref(),
             )?;
             let bytes = fs::read(executable)?;

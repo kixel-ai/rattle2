@@ -23,8 +23,7 @@ export function same(seen, wanted, what) {
 }
 
 export async function arrays({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const { api, live, memory } = await started(folder, json, host);
+	const { api, live, memory, description } = await started(folder, host);
 	const { t, types } = api;
 	const hash = Uint8Array.from({ length: 32 }, (_, i) => i * 7);
 
@@ -94,7 +93,6 @@ export async function arrays({ folder }, host) {
 	refuses(RangeError, () => t.open(hash.slice(1), body), "expected 32 elements, not 31");
 	const footer = t.open(hash, body);
 	same(t.hash(footer), hash, "what an opaque value tells of itself");
-	const description = JSON.parse(json);
 	const of = description.functions.find((it) => it.call === "open").result;
 	assert(description.types[of] === "hidden" && t.Footer === undefined, "private fields are nobody's");
 	refuses(TypeError, () => api.split(footer), "only its crate");

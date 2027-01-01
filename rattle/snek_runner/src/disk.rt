@@ -24,13 +24,7 @@ pub fn bytes(path: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn hash(path: &str) -> Result<Digest, String> {
-    let failed = |it| format!("can't read {path}: {it}");
-    let mut file = fs::File::open(path).map_err(failed)?;
-    let size = file.metadata().map_err(failed)?.len() as usize;
-    // With room for the padding, so that the hash copies nothing.
-    let mut bytes = Vec::with_capacity(size + 128);
-    file.read_to_end(&mut bytes).map_err(failed)?;
-    Ok(sha256(bytes))
+    Ok(sha256(&bytes(path)?))
 }
 
 /// The name that Rattle has for the crate in this folder.
@@ -80,7 +74,7 @@ pub fn read(place: &Place) -> Result<Crate, String> {
     let marks = of_program(&reads);
     let mut files = Vec::new();
     for ((path, text), is_of_program) in found.into_iter().zip(texts).zip(marks) {
-        files.push(File { path: path.into_bytes(), digest: sha256(text), is_of_program });
+        files.push(File { path: path.into_bytes(), digest: sha256(&text), is_of_program });
     }
     Ok(Crate {
         name: crate_name(&place.folder)?,

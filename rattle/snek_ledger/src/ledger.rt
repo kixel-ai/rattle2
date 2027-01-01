@@ -41,7 +41,7 @@ impl Toolchain {
         if step.is_foreign && step.command.len() == 1 {
             parts.push(self.image_tools.to_vec());
         }
-        sha256(frame(&parts))
+        sha256(&frame(&parts))
     }
 }
 

@@ -5,13 +5,14 @@ pub mod Hashing
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
 use Rattle.sha256.crate.needs as needs
-from Rattle.sha256.crate.proofs.Hashing use one_block, one_loaded, one_mixed, one_round, one_zero, finished, hashed, summed
-from Rattle.core.specs.Numbers.Bits use of_big_endian
-from Rattle.sha256.specs use blocks, bytes, compress, loaded, pad, rounds, schedule, sha256
-from native.List use length-set, drop, replicate, set, take, take_of_length-le
-from std.List use append-nil, append_assoc, ◌++◌
+from Rattle.sha256.crate.proofs.Hashing use marked, one_filled, one_loaded, one_mixed, one_more, one_round, summed, two_more
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.sha256.specs use bytes, compress, schedule
+from native.List use drop, length, length-drop, length-set, replicate, set, take, take_of_length-le
+from std.List use ◌++◌
+from std.Logic use inl, inr
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub compress-rounds-preserved {𝓁} : needs.compress-rounds-preserved-goal {𝓁}
@@ -52,24 +53,46 @@ schedule-returns known =
     ∙ known.extend.invariant.0
     ∙ ap (λ n. schedule n known.args.block.now) {x = known.extend.i - 16} {y = 48} omega
 
-pub sha256-pad-init {𝓁} : needs.sha256-pad-init-goal {𝓁}
-unfolding replicate
-sha256-pad-init known = (known.push.ensures.value ∙ sym (append-nil _), omega)
-
-pub sha256-pad-preserved {𝓁} : needs.sha256-pad-preserved-goal {𝓁}
-sha256-pad-preserved known = (one_zero known.pad.written _ _ _ _ known.pad.invariant.0 known.push-2.ensures.value known.written.is, omega)
-
 pub sha256-blocks-preserved {𝓁} : needs.sha256-blocks-preserved-goal {𝓁}
 sha256-blocks-preserved known =
     (known.compress-state.ensures.value
-      ∙ one_block known.blocks.n _ _ _ _ known.blocks.invariant.0
-        (known.copy_chunk_at-block.ensures.value ∙ ap (λ it. take 64 (drop (64 * known.blocks.n) it)) known.deref.ensures.value) known.n.is,
+      ∙ one_filled known.blocks.n _ known.args.message.now _ _ known.blocks.invariant.0 known.copy_chunk_at-block.ensures.value
+        (omega (known.blocks-test.is, known.count.is, known.len-length.ensures.value)) known.n.is,
       omega)
 
 pub sha256-returns {𝓁} : needs.sha256-returns-goal {𝓁}
 sha256-returns known =
-    known.bytes.ensures.value
-    ∙ hashed known.blocks.n known.count.result known.args.message _ _ known.blocks.invariant.0 omega (known.count.is ∙ ap (λ n. n / 64) known.len.ensures.value)
-      (finished known.pad.written known.len-length.result _ _ _ _ _ known.pad.invariant.0
-        omega known.len-length.ensures.value known.extend_from_copies.ensures.value
-        known.to_be_bytes.ensures.value known.wrapping_mul.ensures.value)
+    let message = known.args.message.now in
+    let n = known.blocks.n in
+    let used = known.used.result in
+    let bits = known.to_be_bytes-bits.result in
+    let rest = known.split_at.result.1.now in
+    let long : known.len-length.result ≡ length message = known.len-length.ensures.value in
+    let sum : 64 * n + used ≡ length message =
+      omega (long, known.count.is, known.used.is, known.blocks.invariant.1, known.blocks-test.is) in
+    let fits : used < 64 = omega known.used.is in
+    let rest_is : rest ≡ drop (64 * n) message =
+      known.split_at.ensures.rest ∙ ap (λ k. drop k message) {y = 64 * n} (omega (long, sum)) in
+    let rest_long : length rest ≡ used = ap length rest_is ∙ length-drop (64 * n) message ∙ omega sum in
+    let copied : known.borrow-split_at_mut.new ≡ rest ++ drop used (replicate 64 0) =
+      known.split_at_mut.ensures.writes_back
+      ∙ λ i. (known.end-value.0 ∙ known.copy_from_slice.ensures.value) i ++ (known.end-value.1.0 ∙ known.split_at_mut.ensures.rest) i in
+    let block = marked used rest _ rest_long fits copied in
+    let bits_is : bits ≡ big_endian 8 (length message * 8 % 2 ^ 64) =
+      known.to_be_bytes-bits.ensures.value
+      ∙ ap (big_endian 8) (known.wrapping_mul.ensures.value ∙ ap (λ n. n * 8 % 2 ^ 64) long) in
+    let bits_long = known.to_be_bytes-bits.range-length in
+    let last : known.borrow-chunk_at_mut.new ≡ take 56 known.if-used-ge56.block ++ bits ++ drop 64 known.if-used-ge56.block =
+      known.chunk_at_mut.ensures.after (ap length known.end-value-2 ∙ bits_long)
+      ∙ ap (λ it. take 56 known.if-used-ge56.block ++ it ++ drop 64 known.if-used-ge56.block) known.end-value-2 in
+    known.bytes.ensures.value ∙ ap bytes known.compress.ensures.value
+    ∙ elim known.if-used-ge56.branch [
+      | inl way ↦
+        ap (λ it. bytes (compress it known.borrow-chunk_at_mut.new)) (way.state-is ∙ way.compress-state-then-used-ge56.ensures.value)
+        ∙ two_more n used message rest _ _ bits _ known.blocks.invariant.0 rest_is sum fits way.if-used-ge56.is rest_long block
+          bits_long bits_is (last ∙ ap (λ it. take 56 it ++ bits ++ drop 64 it) way.block-is)
+      | inr way ↦
+        ap (λ it. bytes (compress it known.borrow-chunk_at_mut.new)) way.state-is
+        ∙ one_more n used message rest _ _ bits _ known.blocks.invariant.0 rest_is sum way.if-used-ge56.is rest_long (way.block-is ∙ block)
+          bits_long bits_is last
+    ]

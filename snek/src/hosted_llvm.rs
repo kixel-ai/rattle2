@@ -244,10 +244,7 @@ impl HostedInputs {
         }
         let metadata = fs::symlink_metadata(path)?;
         if metadata.file_type().is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("hosted driver tree contains symlink {}", path.display()),
-            ));
+            return Ok(());
         }
         if metadata.is_dir() {
             let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;

@@ -515,6 +515,8 @@ pub struct Plan {
     hosted_foreign: bool,
     /// Digest of the manifest-driven hosted foreign inputs for the next executable step.
     hosted_foreign_digest: String,
+    /// Whether a native proof already covers hosted program typing.
+    reuse_proof: bool,
     /// Extra diagnostics for native x86-64 O3 commands.
     o3_notes: bool,
     /// Refuse the native O3 fallback path.
@@ -719,6 +721,11 @@ impl Plan {
     /// every executable step's cache key.
     pub fn hosted_codegen(mut self, codegen: HostedCodegen) -> Self {
         self.hosted_codegen = codegen;
+        self
+    }
+
+    pub fn reuse_proof(mut self, reuse: bool) -> Self {
+        self.reuse_proof = reuse;
         self
     }
 
@@ -961,7 +968,7 @@ impl Plan {
                 );
                 return Ok(());
             }
-            Mode::Unproved => {
+            Mode::Unproved if !self.hosted_foreign => {
                 self.build(&crates, last);
                 return Ok(());
             }
@@ -1033,7 +1040,9 @@ impl Plan {
             Mode::HostedLinked { executable } => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.typing(&mut own, &planned, logic);
+                if !self.reuse_proof {
+                    self.typing(&mut own, &planned, logic);
+                }
                 self.hosted_linked(&crates, last, &own, &planned, tools, *executable);
             }
             Mode::Unproved if self.hosted && self.hosted_foreign => {

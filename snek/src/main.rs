@@ -805,8 +805,7 @@ impl Host {
             return Ok((Mode::Prove { executable }, Vec::new()));
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        let hosted_group = matches!(group, Group::Hosted(_))
-            || (self.hosted_by_default() && !matches!(group, Group::Native));
+        let hosted_group = self.hosted_by_default() || matches!(group, Group::Hosted(_));
         if hosted_group {
             return Ok((Mode::HostedLinked { executable }, missing));
         }
@@ -1309,6 +1308,7 @@ impl Host {
         let mut plan = Plan::new()
             .for_hosted(is_hosted)
             .hosted_codegen(codegen)
+            .reuse_proof(proved.is_some())
             .o3_options(o3.notes, o3.no_fallback);
         let (mut known, mut folders) = (BTreeMap::new(), BTreeMap::new());
         // Only a run that checks or publishes translated MIR needs Git's full file listing.

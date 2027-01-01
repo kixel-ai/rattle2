@@ -889,23 +889,6 @@ else
 fi
 '''
 
-[tests.callers]
-tier = "gate"
-cache = false
-after = ["prove", "snek"]
-paths = [
-  "rattle-ir/fixtures/src/**",
-  "rattle/**/snek.toml",
-  "rattle/snek.sh",
-  "snek/**",
-]
-run = """
-export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
-if rattle/snek.sh toolchain --can-prove; then
-  CARGO_TARGET_DIR="$PWD/.tmp/targets/tools" cargo test -p snek --test callers -- --ignored
-fi
-"""
-
 # `snek` with the pinned Rattle from end to end, on small crates and a cache of its own: what holds is proven, and what doesn't leaves
 # nothing proven. ARM64 macOS proves, but only Linux has the `bwrap` that this runs their programs with.
 [tests.prove-end-to-end]

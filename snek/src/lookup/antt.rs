@@ -22,7 +22,7 @@ const MARKS: [&str; 7] = [
 #[derive(Debug)]
 pub struct Item {
     pub name: String,
-    pub kind: Kind,
+    pub is_ruleset: bool,
     /// Its signature, or all of a `data`, `record` or `ruleset`.
     pub text: String,
     /// The `mod … where` lines around it that take more than levels.
@@ -31,13 +31,6 @@ pub struct Item {
     pub line: usize,
     /// The crate that has it, if that isn't in a library that all proofs get.
     pub crate_name: Option<String>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Kind {
-    Signature,
-    Ruleset,
-    Other,
 }
 
 /// A `pub from … use` line.
@@ -194,10 +187,8 @@ impl Index {
             while blocks.pop_if(|it| it.indent >= indent).is_some() {}
             let mut words = line.split_whitespace().peekable();
             let mut is_marked = false;
-            let mut instance = false;
             while let Some(mark) = words.next_if(|it| MARKS.contains(it)) {
                 is_marked |= mark == "pub";
-                instance |= mark == "instance";
             }
             let first = words.next().unwrap_or_default();
             let mut item = vec![line];
@@ -224,8 +215,8 @@ impl Index {
                 }
                 let head = item.join(" ");
                 let head = head.split_whitespace().collect::<Vec<_>>().join(" ");
-                // Keep typed implicit parameters for goal matching too. A level-only section adds no terms.
-                let section = (head.contains(['(', '⦃']) || head.contains(':')).then_some(head);
+                // One without explicit or instance parameters changes nothing for who uses it.
+                let section = head.contains(['(', '⦃']).then_some(head);
                 let next = lines.clone().find_map(|it| indent_of(it.1));
                 if next.is_none_or(|it| it <= indent) {
                     // The whole file is that module.
@@ -262,7 +253,7 @@ impl Index {
                 _ => {
                     let names = [first].into_iter().chain(words);
                     names
-                        .take_while(|it| *it != ":" && !it.starts_with(['{', '(', '⦃']))
+                        .take_while(|it| *it != ":" && !it.starts_with('{'))
                         .collect()
                 }
             };
@@ -273,12 +264,7 @@ impl Index {
             let sections: Vec<_> = sections.cloned().collect();
             owner.items.extend(names.into_iter().map(|name| Item {
                 name: name.to_owned(),
-                kind: match first {
-                    "ruleset" => Kind::Ruleset,
-                    "data" | "record" | "instances" => Kind::Other,
-                    _ if instance => Kind::Other,
-                    _ => Kind::Signature,
-                },
+                is_ruleset: first == "ruleset",
                 text: dedent(text, indent),
                 sections: sections.clone(),
                 file: file.to_owned(),
@@ -290,7 +276,7 @@ impl Index {
                     let line = at.saturating_add(below).saturating_add(1);
                     owner.items.extend(names.into_iter().map(|name| Item {
                         name,
-                        kind: Kind::Signature,
+                        is_ruleset: false,
                         text: text.clone(),
                         sections: sections.clone(),
                         file: file.to_owned(),
@@ -472,7 +458,7 @@ fn passed(line: &str) -> Option<Passed> {
 
 /// The lines with a space for each character of a comment. A name may have `--` inside or at its end, and a comment's stands
 /// alone.
-pub(super) fn without_comments(text: &str) -> Vec<String> {
+fn without_comments(text: &str) -> Vec<String> {
     let mut depth = 0_usize;
     let clean = |line: &str| {
         if depth == 0 && !line.contains("--") && !line.contains("{-") {
@@ -506,40 +492,4 @@ pub(super) fn without_comments(text: &str) -> Vec<String> {
         clean
     };
     text.lines().map(clean).collect()
-}
-
-/// A declaration owns its indented body. Only a module header can open a
-/// nested scope of declarations. An equation may follow its type signature.
-pub(super) fn declaration(source: &str, line: usize) -> Option<String> {
-    let clean = without_comments(source);
-    let mut lines = clean.get(..line)?.iter().peekable();
-    let mut current = None;
-    while let Some(text) = lines.next() {
-        let Some(indent) = indent_of(text) else {
-            continue;
-        };
-        let mut words = text
-            .split_whitespace()
-            .skip_while(|word| MARKS.contains(word));
-        let first = words.next()?;
-        let mut header = first == "mod" && ends_header(text);
-        while !header
-            && let Some(next) = lines.next_if(|it| indent_of(it).is_none_or(|n| n > indent))
-        {
-            header = first == "mod" && ends_header(next);
-        }
-        match first {
-            "from" | "use" | "mod" | "open" => current = None,
-            "ruleset" | "data" | "record" | "instances" => {
-                current = words.next().filter(|it| !it.starts_with('{'))
-            }
-            _ if !first.starts_with(['{', '(', '⦃', '}', ')', '⦄', ']', '|', '='])
-                && !matches!(first, "let" | "in" | "where" | "→") =>
-            {
-                current = Some(first)
-            }
-            _ => {}
-        }
-    }
-    current.map(str::to_owned)
 }

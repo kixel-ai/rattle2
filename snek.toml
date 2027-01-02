@@ -32,13 +32,13 @@ manifest = "6f1980b00663ab320f754b4b22a9691dd85f6f5aa8a228099cadfcbeadab9d6d"
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]
 compiler = "90881446b3084c2b48eb270aaed5a4bddc3e0b9efedd9ef621c345539f7cf8f7"
-stdlib = "9019dea8caafee847acd83fd99195c2d7088ac32b8d4b6a57ec274c8b9fd2af8"
-manifest = "3aa5d622cff7f5f97cb2f6632933dd160487d3074bf4c42d2c0f4abfa3983c44"
+stdlib = "22bc03f49818d7c9a644555c910d9294de406457bebf28779ffcbcd60b1aa439"
+manifest = "864c1c43747e0c024e537929c63f957d3b00c4041248730989819d5af286d97e"
 
 [rattle.hosts.aarch64-darwin]
 compiler = "8e3957a03f62f250d1a945c9d820347ce9a627226d0602441d27f98962e77247"
-stdlib = "fc796c73df7e11f3c9f60ae9e4f5a0690008ff92200f8457a982b980aa15c73c"
-manifest = "4b97d51bf09535ea86bc95d30aa8ea07eaef5710f309953e3936743fefad396b"
+stdlib = "72ad88833cead3f7d9290d792c6fa631467963516927d0032acd3fdb1f42029a"
+manifest = "1ab587015af977fd7a43bd1f3093fa4fd2dcaa8f585514f6325d65cac12b72eb"
 
 # What the crates port, or are compared with, by the commit that each was ported from.
 [upstream.moq]

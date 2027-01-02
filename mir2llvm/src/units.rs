@@ -12,12 +12,12 @@
 
 use crate::emit::{Definition, Emitter, Symbol, lowered};
 use crate::tools::{self, Image, check_level, run_within, save};
-use crate::{Lto, Module, NativeOptions, Options, Request, symbol, whole};
+use crate::{Lto, Module, NativeOptions, Options, Request, Scalarized, symbol, whole};
 use rattle_ir::marks;
 use rattle_ir::syntax::Inline;
 use rattle_ir::types::{Id, Result, Types};
-use rattle_lower::mono::{FuncKind, Item, MonoProgram, MonoSignature, VTableId};
-use std::collections::{BTreeMap, BTreeSet};
+use rattle_lower::mono::{FuncKind, Item, MonoProgram, MonoSignature, VTableId, ValidatedUnit};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -45,8 +45,17 @@ fn statements(program: &MonoProgram, it: Item) -> usize {
     }
 }
 
+/// Precomputes statement/arm counts once for every item in `program`.
+fn statement_counts(program: &MonoProgram) -> HashMap<Item, usize> {
+    let mut counts = HashMap::with_capacity(program.items.len());
+    for &it in &program.items {
+        counts.insert(it, statements(program, it));
+    }
+    counts
+}
+
 /// Whether a unit that uses this gets a copy.
-fn is_small(program: &MonoProgram, it: Item) -> bool {
+fn is_small(program: &MonoProgram, counts: &HashMap<Item, usize>, it: Item) -> bool {
     let may_inline = match it {
         Item::Function(id) => {
             let hint = program[id].source.hint;
@@ -56,13 +65,44 @@ fn is_small(program: &MonoProgram, it: Item) -> bool {
         // A copy would be another place.
         Item::Static(_) | Item::ThreadLocal(_) => false,
     };
-    may_inline && statements(program, it) <= SMALL
+    may_inline && counts.get(&it).copied().unwrap_or(0) <= SMALL
+}
+
+/// Bounds parallel CGU emission to the ambient host budget (`QUEST_WORKERS` / `SNEK_JOBS` /
+/// `CARGO_BUILD_JOBS`), never exceeding `available_parallelism` or `work`.
+fn emit_workers(work: usize) -> usize {
+    if work <= 1 {
+        return 1;
+    }
+    let env_usize = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|&v| v > 0)
+    };
+    let available = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    let budget = if let Some(explicit) = env_usize("SNEK_JOBS") {
+        explicit
+    } else {
+        let mut limit = available.min(16);
+        for name in ["QUEST_WORKERS", "CARGO_BUILD_JOBS"] {
+            if let Some(cap) = env_usize(name) {
+                limit = limit.min(cap);
+            }
+        }
+        limit
+    };
+    budget.min(work).max(1)
 }
 
 /// Splits the items by weight, so that each unit takes LLVM about as long. The order is that of their paths, which puts a crate's
 /// modules together, and a generic function's copies too. It is the same each time.
-fn split(program: &MonoProgram, count: NonZeroUsize) -> Vec<Vec<Item>> {
-    let mut items: Vec<(&str, Item, usize)> = Vec::new();
+fn split(
+    program: &MonoProgram,
+    counts: &HashMap<Item, usize>,
+    count: NonZeroUsize,
+) -> Vec<Vec<Item>> {
+    let mut items: Vec<(&str, Item, usize)> = Vec::with_capacity(program.items.len());
     for &it in &program.items {
         let path = match it {
             Item::Function(id) => program[id].path,
@@ -70,7 +110,8 @@ fn split(program: &MonoProgram, count: NonZeroUsize) -> Vec<Vec<Item>> {
             Item::Static(id) => program[id].path,
             Item::ThreadLocal(id) => program[id].path,
         };
-        items.push((path, it, statements(program, it) + 1));
+        let weight = counts.get(&it).copied().unwrap_or(0) + 1;
+        items.push((path, it, weight));
     }
     items.sort_unstable();
     let count = count.get();
@@ -83,6 +124,81 @@ fn split(program: &MonoProgram, count: NonZeroUsize) -> Vec<Vec<Item>> {
         before += weight;
     }
     units
+}
+
+/// Pre-emitted small callee shared across all CGUs when debug metadata is disabled.
+struct CachedSmall {
+    definition: Definition,
+    uses: BTreeSet<Symbol>,
+    imported: BTreeMap<String, String>,
+    needs_wide: bool,
+    scalarized: BTreeSet<Scalarized>,
+}
+
+type SmallCache = HashMap<Item, Result<CachedSmall>>;
+
+fn pre_emit_small(
+    own: &ValidatedUnit,
+    request: &Request,
+    options: &Options,
+    image: Image,
+    tag: &str,
+    counts: &HashMap<Item, usize>,
+    max_workers: usize,
+) -> SmallCache {
+    let small: Vec<Item> = own
+        .program
+        .items
+        .iter()
+        .copied()
+        .filter(|&it| is_small(&own.program, counts, it))
+        .collect();
+    if small.is_empty() {
+        return HashMap::new();
+    }
+    let workers = max_workers.min(small.len()).max(1);
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<(Item, Result<CachedSmall>)>> =
+        Mutex::new(Vec::with_capacity(small.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let small = &small;
+            let next = &next;
+            let results = &results;
+            scope.spawn(move || {
+                let mut emitter = Emitter::new(own, request, options, image);
+                emitter.tag = tag.to_owned();
+                let mut local = Vec::new();
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&it) = small.get(index) else {
+                        break;
+                    };
+                    emitter.uses.take();
+                    emitter.imported.clear();
+                    emitter.needs_wide = false;
+                    emitter.scalarized.clear();
+                    let entry = emitter.write(it).map(|definition| CachedSmall {
+                        definition,
+                        uses: emitter.uses.take(),
+                        imported: std::mem::take(&mut emitter.imported),
+                        needs_wide: std::mem::take(&mut emitter.needs_wide),
+                        scalarized: std::mem::take(&mut emitter.scalarized),
+                    });
+                    local.push((it, entry));
+                }
+                results
+                    .lock()
+                    .unwrap_or_else(|it| it.into_inner())
+                    .extend(local);
+            });
+        }
+    });
+    results
+        .into_inner()
+        .unwrap_or_else(|it| it.into_inner())
+        .into_iter()
+        .collect()
 }
 
 /// The items of a unit, and what they use.
@@ -125,33 +241,114 @@ pub(crate) fn emit_program(
     count: NonZeroUsize,
     main: Option<&str>,
 ) -> Result<Vec<Module>> {
+    emit_program_with_workers(
+        types,
+        request,
+        options,
+        count,
+        main,
+        emit_workers(usize::MAX),
+    )
+}
+
+fn emit_program_with_workers(
+    types: Types,
+    request: &Request,
+    options: &Options,
+    count: NonZeroUsize,
+    main: Option<&str>,
+    max_workers: usize,
+) -> Result<Vec<Module>> {
     let own = &lowered(types, request, main)?;
-    let mut emitter = Emitter::new(own, request, options, Image::of(main));
-    emitter.tag = tag(request, main);
-    let mut exports = emitter.exports(request)?;
-    // Register the calls from C before finding shared symbols, just like ordinary exports.
-    if let Some(path) = main {
-        exports += &emitter.hosted_entry(path)?;
-    }
-    let mut units = Vec::new();
-    for items in split(&own.program, count) {
-        let mut texts = Vec::new();
-        for &it in &items {
-            texts.push((Symbol::Item(it), emitter.write(it)?));
+    let image = Image::of(main);
+    let unit_tag = tag(request, main);
+    let counts = statement_counts(&own.program);
+    let partitioned = split(&own.program, &counts, count);
+    // Pre-emit small callees once across all CGUs when debug metadata is off (debug IDs are per-unit).
+    let small_cache = (!options.has_debug() && count.get() > 1)
+        .then(|| pre_emit_small(own, request, options, image, &unit_tag, &counts, max_workers));
+
+    let emit_one = |index: usize, items: &[Item], emitter: &mut Emitter| -> Result<Unit> {
+        let mut exports = String::new();
+        if index == 0 {
+            exports = emitter.exports(request)?;
+            // Register the calls from C before finding shared symbols, just like ordinary exports.
+            if let Some(path) = main {
+                exports += &emitter.hosted_entry(path)?;
+            }
+        }
+        let mut texts = Vec::with_capacity(items.len());
+        for &it in items {
+            if let Some(cached) = small_cache.as_ref().and_then(|cache| cache.get(&it)) {
+                let entry = cached.as_ref().map_err(Clone::clone)?;
+                emitter.uses.borrow_mut().extend(entry.uses.iter().copied());
+                emitter.merge_imported(&entry.imported)?;
+                emitter.needs_wide |= entry.needs_wide;
+                emitter.scalarized.extend(entry.scalarized.iter().cloned());
+                texts.push((Symbol::Item(it), entry.definition.clone()));
+            } else {
+                texts.push((Symbol::Item(it), emitter.write(it)?));
+            }
         }
         let scalarized = std::mem::take(&mut emitter.scalarized);
-        let (copied, copies) = emitter.copies(&items)?;
+        let (copied, copies) = emitter.copies(items, &counts, small_cache.as_ref())?;
         // Only the unit whose function it is reports it.
         emitter.scalarized = scalarized;
-        units.push(Unit {
-            module: emitter.module([&std::mem::take(&mut exports), "", ""]),
+        Ok(Unit {
+            module: emitter.module([&exports, "", ""]),
             texts,
             copied,
             copies,
             uses: emitter.uses.take(),
+        })
+    };
+
+    let workers = max_workers.min(partitioned.len()).max(1);
+    let mut units = if workers <= 1 {
+        let mut emitter = Emitter::new(own, request, options, image);
+        emitter.tag = unit_tag.clone();
+        let mut out = Vec::with_capacity(partitioned.len());
+        for (index, items) in partitioned.iter().enumerate() {
+            out.push(emit_one(index, items, &mut emitter)?);
+        }
+        emitter.check_whole()?;
+        out
+    } else {
+        let next = AtomicUsize::new(0);
+        let done: Mutex<BTreeMap<usize, Result<Unit>>> = Mutex::new(BTreeMap::new());
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let partitioned = &partitioned;
+                let next = &next;
+                let done = &done;
+                let unit_tag = &unit_tag;
+                scope.spawn(move || {
+                    let mut emitter = Emitter::new(own, request, options, image);
+                    emitter.tag = unit_tag.clone();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(items) = partitioned.get(index) else {
+                            return;
+                        };
+                        let made = emit_one(index, items, &mut emitter);
+                        if made.is_err() {
+                            // Reset per-unit state on error so subsequent units stay isolated.
+                            emitter = Emitter::new(own, request, options, image);
+                            emitter.tag = unit_tag.clone();
+                        }
+                        done.lock()
+                            .unwrap_or_else(|it| it.into_inner())
+                            .insert(index, made);
+                    }
+                });
+            }
         });
-    }
-    emitter.check_whole()?;
+        let done = done.into_inner().unwrap_or_else(|it| it.into_inner());
+        let units: Vec<Unit> = done.into_values().collect::<Result<_>>()?;
+        let checker = Emitter::new(own, request, options, image);
+        checker.check_whole()?;
+        units
+    };
 
     // Each table goes with the first unit that uses it.
     let mut homes: BTreeMap<VTableId, usize> = BTreeMap::new();
@@ -170,8 +367,8 @@ pub(crate) fn emit_program(
             }
         }
     }
-    let mut modules = Vec::new();
-    for (index, unit) in units.into_iter().enumerate() {
+
+    let assemble = |index: usize, unit: Unit, emitter: &mut Emitter| -> Result<Module> {
         let mut module = unit.module;
         for (it, text) in unit.texts {
             module.text += &text.linked(match shared.contains(&it) {
@@ -195,9 +392,49 @@ pub(crate) fn emit_program(
                 )?,
             };
         }
-        modules.push(module);
+        Ok(module)
+    };
+
+    let assemble_workers = max_workers.min(units.len()).max(1);
+    if assemble_workers <= 1 {
+        let mut emitter = Emitter::new(own, request, options, image);
+        emitter.tag = unit_tag;
+        let mut modules = Vec::with_capacity(units.len());
+        for (index, unit) in units.into_iter().enumerate() {
+            modules.push(assemble(index, unit, &mut emitter)?);
+        }
+        Ok(modules)
+    } else {
+        let indexed: Mutex<std::iter::Enumerate<std::vec::IntoIter<Unit>>> =
+            Mutex::new(units.into_iter().enumerate());
+        let done: Mutex<BTreeMap<usize, Result<Module>>> = Mutex::new(BTreeMap::new());
+        std::thread::scope(|scope| {
+            for _ in 0..assemble_workers {
+                let indexed = &indexed;
+                let done = &done;
+                let unit_tag = &unit_tag;
+                scope.spawn(move || {
+                    let mut emitter = Emitter::new(own, request, options, image);
+                    emitter.tag = unit_tag.clone();
+                    loop {
+                        let next = indexed
+                            .lock()
+                            .unwrap_or_else(|it| it.into_inner())
+                            .next();
+                        let Some((index, unit)) = next else {
+                            return;
+                        };
+                        let made = assemble(index, unit, &mut emitter);
+                        done.lock()
+                            .unwrap_or_else(|it| it.into_inner())
+                            .insert(index, made);
+                    }
+                });
+            }
+        });
+        let done = done.into_inner().unwrap_or_else(|it| it.into_inner());
+        done.into_values().collect()
     }
-    Ok(modules)
 }
 
 /// How a unit has what another unit defines, for LLVM to read and never to write out.
@@ -205,7 +442,12 @@ const COPY: &str = "available_externally hidden";
 
 impl Emitter<'_> {
     /// Copies of the small functions that the code so far uses and that aren't in this unit, and of those that they use.
-    fn copies(&mut self, own: &[Item]) -> Result<(BTreeSet<Symbol>, String)> {
+    fn copies(
+        &mut self,
+        own: &[Item],
+        counts: &HashMap<Item, usize>,
+        small_cache: Option<&SmallCache>,
+    ) -> Result<(BTreeSet<Symbol>, String)> {
         let own: BTreeSet<Symbol> = own.iter().copied().map(Symbol::Item).collect();
         let (mut copied, mut text) = (BTreeSet::new(), String::new());
         loop {
@@ -214,7 +456,7 @@ impl Emitter<'_> {
                 .iter()
                 .filter(|it| !own.contains(it) && !copied.contains(*it))
                 .filter_map(|it| match it {
-                    Symbol::Item(it) if is_small(&self.unit.program, *it) => Some(*it),
+                    Symbol::Item(it) if is_small(&self.unit.program, counts, *it) => Some(*it),
                     _ => None,
                 })
                 .collect();
@@ -224,7 +466,15 @@ impl Emitter<'_> {
             }
             for it in next {
                 copied.insert(Symbol::Item(it));
-                text += &self.write(it)?.linked(COPY);
+                if let Some(cached) = small_cache.and_then(|cache| cache.get(&it)) {
+                    let entry = cached.as_ref().map_err(Clone::clone)?;
+                    self.uses.borrow_mut().extend(entry.uses.iter().copied());
+                    self.merge_imported(&entry.imported)?;
+                    self.needs_wide |= entry.needs_wide;
+                    text += &entry.definition.linked(COPY);
+                } else {
+                    text += &self.write(it)?.linked(COPY);
+                }
             }
         }
     }
@@ -412,4 +662,59 @@ fn each(
     });
     let done = done.into_inner().unwrap_or_else(|it| it.into_inner());
     done.into_values().collect()
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::NativeTarget;
+    use rattle_ir::pkg;
+
+    #[test]
+    fn parallel_units_match_single_worker_byte_for_byte() {
+        let json = std::fs::read("tests/shims/example.json").expect("example hosted json");
+        let program = pkg::hosted(&json).expect("hosted program");
+        let exports = vec!["hosted_example::run".to_string()];
+        let request = Request {
+            exports: &exports,
+            ..Request::default()
+        };
+        for has_debug in [false, true] {
+            let native = NativeOptions {
+                has_debug,
+                ..NativeOptions::new(NativeTarget::LinuxArm64)
+            };
+            let options = Options::from(&native);
+            for count in [1, 4, 16, 64] {
+                let count = NonZeroUsize::new(count).expect("nonzero");
+                let serial = emit_program_with_workers(
+                    Types::new(&program),
+                    &request,
+                    &options,
+                    count,
+                    None,
+                    1,
+                )
+                .expect("serial");
+                let parallel = emit_program_with_workers(
+                    Types::new(&program),
+                    &request,
+                    &options,
+                    count,
+                    None,
+                    8,
+                )
+                .expect("parallel");
+                assert_eq!(serial.len(), parallel.len());
+                for (index, (a, b)) in serial.iter().zip(parallel.iter()).enumerate() {
+                    assert_eq!(
+                        a.text, b.text,
+                        "mismatch in unit {index} (count={count}, has_debug={has_debug})"
+                    );
+                    assert_eq!(a.needs_wide, b.needs_wide);
+                    assert_eq!(a.scalarized, b.scalarized);
+                }
+            }
+        }
+    }
 }

@@ -9,7 +9,7 @@ use rattle_ir::layout::Layout;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Id, Result, Type, lookup};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Representatives in order of first use. The extra aliases are for size-sensitive narrow targets only.
 /// On wide targets, keeping separate callers can make the difference between inlining a hot loop and calling it.
@@ -142,7 +142,7 @@ enum Shape {
 enum Representation {
     // A niche matters to an enclosing enum. It doesn't change a struct with the same storage fields.
     Struct(u64, Vec<usize>),
-    Enum([Rc<Layout>; 3]),
+    Enum([Arc<Layout>; 3]),
 }
 
 impl Storage {

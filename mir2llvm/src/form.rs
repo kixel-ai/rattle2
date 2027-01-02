@@ -5,6 +5,7 @@ use crate::emit::Emitter;
 use rattle_ir::layout::Layout;
 use rattle_ir::types::{Id, Result, Type};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The numbers that a scalar in memory can have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +35,7 @@ const MOST_WORDS: u64 = 2;
 const MOST_POINTERS: u64 = 16;
 
 pub struct Form {
-    pub layout: Rc<Layout>,
+    pub layout: Arc<Layout>,
     /// The scalars of a value in registers, by the numbers of the fields that they are in, or `None` if it is in memory.
     pub leaves: Option<Vec<Leaf>>,
     /// For a small one in memory, the registers that a call passes it in: each offset and type.
@@ -53,7 +54,7 @@ impl Form {
 }
 
 impl Emitter<'_> {
-    pub fn layout(&self, id: Id) -> Result<Rc<Layout>> {
+    pub fn layout(&self, id: Id) -> Result<Arc<Layout>> {
         let width = self.options.target().width();
         let layout = self.unit.layouts.get(id, width)?;
         // No object has more bytes than an `isize` counts.

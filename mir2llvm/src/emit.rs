@@ -55,7 +55,7 @@ pub struct Emitter<'t> {
     pub tag: String,
     pub options: &'t Options,
     /// The declarations of the functions of C's that the program calls.
-    imported: BTreeMap<String, String>,
+    pub(crate) imported: BTreeMap<String, String>,
     pub forms: HashMap<Id, Rc<Form>>,
     /// `None` if nobody asked for it.
     pub debug: Option<Debug<'t>>,
@@ -64,7 +64,7 @@ pub struct Emitter<'t> {
     /// What [`has_cell`](Emitter::has_cell) found.
     pub cells: HashMap<Id, bool>,
     /// What [`Module`] says of the functions so far.
-    needs_wide: bool,
+    pub(crate) needs_wide: bool,
     pub scalarized: BTreeSet<Scalarized>,
     /// The first number that a function with each path has.
     firsts: HashMap<&'t str, MonoFuncId>,
@@ -82,6 +82,7 @@ pub enum Symbol {
 }
 
 /// An item's text, but for its linkage. Which units use an item is known only once all of them are written.
+#[derive(Clone)]
 pub struct Definition {
     before: String,
     after: String,
@@ -285,6 +286,20 @@ impl<'t> Emitter<'t> {
             }
         } else {
             self.imported.insert(symbol.into(), declaration);
+        }
+        Ok(())
+    }
+
+    /// Merges pre-emitted C import declarations into this module, refusing ABI conflicts.
+    pub(crate) fn merge_imported(&mut self, other: &BTreeMap<String, String>) -> Result<()> {
+        for (symbol, declaration) in other {
+            if let Some(previous) = self.imported.get(symbol) {
+                if previous != declaration {
+                    return Err(format!("conflicting declarations for C symbol `{symbol}`"));
+                }
+            } else {
+                self.imported.insert(symbol.clone(), declaration.clone());
+            }
         }
         Ok(())
     }

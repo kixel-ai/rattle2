@@ -10,7 +10,7 @@ use rattle_lower::export::ExportedFunction;
 use rattle_lower::safe::{Inspect, Kind, Lending, Part, Value};
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use std::rc::Rc;
+use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -492,7 +492,7 @@ impl Emitter<'_, '_> {
     /// A type's view, and what makes it.
     pub fn view_text(&mut self, name: &str, id: Id) -> Result<String> {
         let named = self.unit.exports.named_type(id)?;
-        let (shape, kind) = (named.shape, Rc::clone(&named.kind));
+        let (shape, kind) = (named.shape, Arc::clone(&named.kind));
         let Kind::Value(value) = &*kind else {
             return Err("it is opaque".into());
         };

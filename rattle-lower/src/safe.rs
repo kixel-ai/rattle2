@@ -12,7 +12,7 @@ use rattle_ir::surface::{LINEAR, STRING, Surface, VEC, ValueShape};
 use rattle_ir::types::{Id, Result, Type, Types};
 use rattle_ir::unwind::RefUnwindSafety;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The allocator of a `Vec` that crosses. Rust frees its block, so this has to be the one that `rt` has.
 const GLOBAL: &str = "alloc::alloc::Global";
@@ -103,7 +103,7 @@ pub struct Named<'p> {
     /// What each language calls it: the end of its path, or what `[rs.types]` says. No other type of the module has it.
     pub name: String,
     pub shape: &'p Shape,
-    pub kind: Rc<Kind>,
+    pub kind: Arc<Kind>,
     pub numbers: &'p [i64],
     pub is_copy: bool,
     /// Equality available to native bindings. Rust can also use `shape.equality`.
@@ -319,7 +319,7 @@ struct Builder<'a, 'p> {
     interface: &'p Interface,
     types: &'a mut Types<'p>,
     backend: Backend,
-    kinds: HashMap<Id, Option<Result<Rc<Kind>>>>,
+    kinds: HashMap<Id, Option<Result<Arc<Kind>>>>,
     unwind: RefUnwindSafety<'p>,
     pending: Vec<(Id, String, usize)>,
     entries: Vec<Instance>,
@@ -802,14 +802,14 @@ impl<'p> Builder<'_, 'p> {
     }
 
     /// What a public type of the crate is in Rust, or why it can't be anything.
-    pub fn kind(&mut self, id: Id) -> Result<Rc<Kind>> {
+    pub fn kind(&mut self, id: Id) -> Result<Arc<Kind>> {
         match self.kinds.get(&id) {
             Some(Some(it)) => return it.clone(),
             Some(None) => return Err(format!("{} holds itself", self.types.name(id))),
             None => {}
         }
         self.kinds.insert(id, None);
-        let kind = self.find_kind(id).map(Rc::new);
+        let kind = self.find_kind(id).map(Arc::new);
         self.kinds.insert(id, Some(kind.clone()));
         kind
     }
@@ -958,7 +958,7 @@ impl<'p> Builder<'_, 'p> {
     /// makes it as large as a field that another target aligns differently.
     fn tag(&mut self, id: Id, path: &str) -> Result<Option<&'static str>> {
         let layouts = self.layouts(id)?;
-        let is_first = |it: &Rc<Layout>| {
+        let is_first = |it: &Arc<Layout>| {
             it.tag.0 == 0 && it.untagged.is_none() && it.tags.iter().all(Option::is_some)
         };
         if !layouts.iter().all(is_first) {
@@ -1241,7 +1241,7 @@ pub trait Inspect {
     fn is_struct(&self, id: Id) -> Result<bool>;
     fn tuple(&mut self, id: Id) -> Result<Option<Vec<Id>>>;
     fn is_exact(&mut self, surface: &Surface, id: Id) -> Result<bool>;
-    fn layouts(&mut self, id: Id) -> Result<[Rc<Layout>; 3]>;
+    fn layouts(&mut self, id: Id) -> Result<[Arc<Layout>; 3]>;
 
     /// Whether a value of this type could hold a reference that isn't `'static`.
     fn may_borrow(&self, surface: &Surface) -> bool {
@@ -1564,7 +1564,7 @@ impl Inspect for Builder<'_, '_> {
     fn target(&mut self, surface: &Surface) -> Result<Id> {
         rattle_ir::written::id_of(self.types, surface)
     }
-    fn layouts(&mut self, id: Id) -> Result<[Rc<Layout>; 3]> {
+    fn layouts(&mut self, id: Id) -> Result<[Arc<Layout>; 3]> {
         let [a, b, c] = Abi::ALL.map(|abi| self.types.layout(id, abi));
         Ok([a?, b?, c?])
     }
@@ -1625,7 +1625,7 @@ impl Inspect for &ValidatedUnit<'_> {
                 )
             })
     }
-    fn layouts(&mut self, id: Id) -> Result<[Rc<Layout>; 3]> {
+    fn layouts(&mut self, id: Id) -> Result<[Arc<Layout>; 3]> {
         self.layouts.all(id)
     }
     fn is_struct(&self, id: Id) -> Result<bool> {

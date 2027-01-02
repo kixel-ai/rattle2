@@ -311,6 +311,75 @@ i8x16.replace_lane 7
 v128.store64_lane 0:p2align=0, 0
 
 end_function
+probe_u8_8_var:
+.functype probe_u8_8_var (i32, i32, i32) -> ()
+.local v128
+
+local.get 2
+local.get 0
+i32.const 255
+i32.and
+local.tee 0
+local.get 1
+v128.load64_zero 0:p2align=0
+local.tee 3
+i8x16.extract_lane_u 0
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.splat
+local.get 0
+local.get 3
+i8x16.extract_lane_u 1
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 1
+local.get 0
+local.get 3
+i8x16.extract_lane_u 2
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 2
+local.get 0
+local.get 3
+i8x16.extract_lane_u 3
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 3
+local.get 0
+local.get 3
+i8x16.extract_lane_u 4
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 4
+local.get 0
+local.get 3
+i8x16.extract_lane_u 5
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 5
+local.get 0
+local.get 3
+i8x16.extract_lane_u 6
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 6
+local.get 0
+local.get 3
+i8x16.extract_lane_u 7
+i32.const 7
+i32.and
+i32.shr_u
+i8x16.replace_lane 7
+v128.store64_lane 0:p2align=0, 0
+
+end_function
 probe_u16_8_const:
 .functype probe_u16_8_const (i32, i32) -> ()
 .local v128

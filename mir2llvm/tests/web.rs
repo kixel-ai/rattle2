@@ -176,6 +176,21 @@ fn simd128_is_refused_or_right() {
         Some(why) => {
             let why = why.to_string();
             assert!(why.contains("issues/873"), "{why}");
+            if why.contains("LLVM version 23.1.6") {
+                for ty in [
+                    "<4 x i8>",
+                    "<8 x i8>",
+                    "<16 x i8>",
+                    "<4 x i16>",
+                    "<8 x i16>",
+                ] {
+                    assert!(why.contains(&format!("`{ty}` (const)")), "{ty} in {why}");
+                    assert!(
+                        why.contains(&format!("`{ty}` (scalar var)")),
+                        "{ty} in {why}"
+                    );
+                }
+            }
             assert_eq!(new(features).expect_err("no package"), why);
         }
         None => {

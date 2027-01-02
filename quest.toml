@@ -39,6 +39,10 @@ shell = [
 # headroom (kixel-ai/quest docs/gate.md), keeping at least the ordinary 4 CPU / 4 GiB reservation.
 # The five FFI language/library suites fit that floor on azure-x64 (Dec 28–Jan 1, maxima
 # 3.47 CPU and 3.25 GiB over 29–30 successful gates each).
+# `prove` and `docs-status` reserve 18G (Jan 2, 2027, azure-arm, QUEST_WORKERS=16: complete cold
+# prove peaked at 15.53 GiB non-reclaimable RSS + swap, excluding reclaimable file page cache as
+# Quest's Linux sampler does; +10% headroom = 17.08 GiB -> 18G; fleet gate profiles over the last
+# 20 runs peaked at 13.99 GiB on azure-x64, 12.99 on fedora, 10.66 on desktop, 9.39 on azure-arm).
 
 # Each concurrent Cargo build owns its target directory, including its intermediates.
 # Fetch needs the FFI generator but no Rust translator. Keep it and its consumers independent of mir2rs.
@@ -400,7 +404,7 @@ run = 'SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek" rattle/snek.sh upload -
 tier = "gate"
 after = ["ffi-tools"]
 cpus = 16
-memory = "45G"
+memory = "18G"
 paths = [
   ".gitattributes",
   "ffi/library.toml",
@@ -488,7 +492,7 @@ rattle/test_runner_regressions.sh
 [tests.docs-status]
 tier = "gate"
 cpus = 16
-memory = "45G"
+memory = "18G"
 after = ["prove"]
 paths = [
   "README.md",

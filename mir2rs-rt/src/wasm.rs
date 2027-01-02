@@ -69,17 +69,7 @@ fn wasm_assembly(
     level: &str,
 ) -> std::io::Result<String> {
     let folder = wasm_folder()?;
-    struct Guard<'a>(&'a std::path::Path, bool);
-    impl Drop for Guard<'_> {
-        fn drop(&mut self) {
-            if self.1 {
-                let _ = std::fs::remove_dir_all(self.0);
-            }
-        }
-    }
-    let mut guard = Guard(&folder, true);
     let assembly = wasm_compile(rustc, target, level, &folder.join("probe.s"));
-    guard.1 = false;
     finish_wasm_assembly(assembly, std::fs::remove_dir_all(&folder))
 }
 

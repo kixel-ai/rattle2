@@ -164,7 +164,7 @@ pub(super) fn ask(
 }
 
 /// Functions for each of [`VECTORS`] across constant splat, variable scalar splat, and variable vector LHS.
-fn module() -> String {
+pub(super) fn module() -> String {
     let mut text = String::from("target triple = \"wasm32-unknown-unknown\"\n");
     for (lanes, bits) in VECTORS {
         let (ty, least, mask) = (
@@ -206,12 +206,25 @@ fn module() -> String {
 /// instruction sequence; the caller fails closed and refuses `simd128`.
 pub(super) fn wrong(assembly: &str) -> Result<Vec<String>> {
     let mut all = Vec::new();
+    let mut first_error = None;
     for (lanes, bits) in VECTORS {
         for kind in Kind::ALL {
-            if !check_body(assembly, kind, lanes, bits)? {
-                all.push(kind.label(lanes, bits));
+            match check_body(assembly, kind, lanes, bits) {
+                Ok(true) => {}
+                Ok(false) => all.push(kind.label(lanes, bits)),
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                }
             }
         }
+    }
+    if !all.is_empty() {
+        return Ok(all);
+    }
+    if let Some(error) = first_error {
+        return Err(error);
     }
     Ok(all)
 }
@@ -256,6 +269,7 @@ fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool>
     };
     let mut stack = Vec::new();
     let mask = (1u32 << bits) - 1;
+    let legal_lanes = 128 / bits;
     let lane = match bits {
         8 => "i8x16.",
         16 => "i16x8.",
@@ -287,7 +301,7 @@ fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool>
                 if !stored {
                     return Err(format!("its assembly stores no {ty} in `{name}`"));
                 }
-                if !extracted || shifts != lanes || !stack.is_empty() {
+                if !extracted || (shifts != lanes && shifts != legal_lanes) || !stack.is_empty() {
                     return Err(unexpected("an unexpected shift lowering"));
                 }
                 return Ok(!bad_shift);
@@ -336,9 +350,9 @@ fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool>
                         stack.push(Word(literal as u32));
                     }
                     "v128.const" => stack.push(Vector),
-                    "v128.and" => {
+                    "v128.and" | "i8x16.shuffle" => {
                         let (Some(Vector), Some(Vector)) = (stack.pop(), stack.pop()) else {
-                            return Err(unexpected("type mismatch at `v128.and`"));
+                            return Err(unexpected(&format!("type mismatch at `{op}`")));
                         };
                         stack.push(Vector);
                     }
@@ -369,14 +383,18 @@ fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool>
                         stored = true;
                     }
                     _ => match op.strip_prefix(lane) {
-                        Some("extract_lane_u") if index.is_some_and(|i| i < lanes as usize) => {
+                        Some("extract_lane_u")
+                            if index.is_some_and(|i| i < legal_lanes as usize) =>
+                        {
                             let Some(Vector) = stack.pop() else {
                                 return Err(unexpected(&format!("type mismatch at `{op}`")));
                             };
                             extracted = true;
                             stack.push(Word(mask));
                         }
-                        Some("extract_lane_s") if index.is_some_and(|i| i < lanes as usize) => {
+                        Some("extract_lane_s")
+                            if index.is_some_and(|i| i < legal_lanes as usize) =>
+                        {
                             let Some(Vector) = stack.pop() else {
                                 return Err(unexpected(&format!("type mismatch at `{op}`")));
                             };
@@ -389,7 +407,7 @@ fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool>
                             };
                             stack.push(Vector);
                         }
-                        Some("replace_lane") if index.is_some_and(|i| i < lanes as usize) => {
+                        Some("replace_lane") if index.is_some_and(|i| i < legal_lanes as usize) => {
                             let (Some(Word(_)), Some(Vector)) = (stack.pop(), stack.pop()) else {
                                 return Err(unexpected(&format!("type mismatch at `{op}`")));
                             };

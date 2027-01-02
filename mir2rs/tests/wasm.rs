@@ -106,6 +106,41 @@ fn pinned_rustc_miscompiles_constants_and_variables_and_scalar_output_is_inconcl
             .0;
         assert!(body.contains("i32.store8") && !body.contains("v128.store"));
         assert!(!wasm_safe(&scalar));
+        // Verify why 4-lane `[u8; 4]` and `[u16; 4]` loops are omitted from `WASM_SHIFTS`:
+        // rustc 1.100.1 -O3 keeps them scalar (no `v128.store*`). If a newer rustc starts
+        // vectorizing them, add them to `WASM_SHIFTS`.
+        let folder = tempfile::tempdir().unwrap();
+        let four_lane_src = "\
+            #![no_std]\n\
+            #[unsafe(no_mangle)] pub fn p_u8_4_c(by: &[u8; 4], out: &mut [u8; 4]) { for i in 0..4 { out[i] = 128u8 >> (by[i] & 7); } }\n\
+            #[unsafe(no_mangle)] pub fn p_u8_4_v(x: u32, by: &[u8; 4], out: &mut [u8; 4]) { for i in 0..4 { out[i] = (x as u8) >> (by[i] & 7); } }\n\
+            #[unsafe(no_mangle)] pub fn p_u16_4_c(by: &[u16; 4], out: &mut [u16; 4]) { for i in 0..4 { out[i] = 32768u16 >> (by[i] & 15); } }\n\
+            #[unsafe(no_mangle)] pub fn p_u16_4_v(x: u32, by: &[u16; 4], out: &mut [u16; 4]) { for i in 0..4 { out[i] = (x as u16) >> (by[i] & 15); } }\n";
+        let src_path = folder.path().join("four.rs");
+        let asm_path = folder.path().join("four.s");
+        std::fs::write(&src_path, four_lane_src).unwrap();
+        assert!(
+            rustc()
+                .args([
+                    "--edition=2024",
+                    "--crate-type=lib",
+                    "-Copt-level=3",
+                    "--target",
+                    target,
+                    "-Ctarget-feature=+simd128",
+                    "--emit=asm",
+                ])
+                .arg(&src_path)
+                .arg("-o")
+                .arg(&asm_path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let four_asm = std::fs::read_to_string(&asm_path).unwrap();
+        assert!(!four_asm.contains("v128.store"), "{four_asm}");
+        assert!(four_asm.contains("i32.store8"), "{four_asm}");
+        assert!(four_asm.contains("i32.store16"), "{four_asm}");
     }
     assert_eq!(
         mir2rs::wasm_simd128_lshr_ok(rustc(), target).unwrap(),

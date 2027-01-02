@@ -1,5 +1,5 @@
 use super::RUNTIME;
-use super::simd128::{Kind, Simd128Bug, VECTORS, ask, resolve, version, wrong};
+use super::simd128::{Kind, Simd128Bug, VECTORS, ask, module, resolve, version, wrong};
 use super::source::place;
 use crate::emit::WASM32_DECLARATIONS;
 use rattle_ir::interface::{Field, Shape, Type};
@@ -370,6 +370,77 @@ fn each_wrong_shift_of_simd128_is_found() {
             wrong(&whole.replacen(from, to, 1)).is_err(),
             "{from} -> {to} must fail closed"
         );
+    }
+    // An unrecognized probe body must not hide wrong shifts already found in other probes.
+    let mixed = assembly_with(|k, l, b| {
+        if (k, l, b) == (Kind::Const, 4, 8) {
+            Lowering::WrongPrimary
+        } else {
+            Lowering::GoodO3
+        }
+    });
+    let mixed_truncated = mixed.split("shift_vec_8_16:").next().unwrap_or_default();
+    assert_eq!(wrong(mixed_truncated), Ok(vec![Kind::Const.label(4, 8)]));
+
+    // Widened legal-lane lowering (all 128/bits lanes) and `i8x16.shuffle` are accepted when every
+    // shift's LHS is zero-extended, and still rejected when any widened lane's LHS is unmasked.
+    let widened_good = {
+        use std::fmt::Write;
+        let mut body = String::from(
+            "shift_var_4_8:\n\t.functype\tshift_var_4_8 (i32, v128, i32) -> ()\n\t.local\tv128\n\
+             \tlocal.get\t0\n\ti8x16.splat\n\tlocal.get\t1\n\ti8x16.shuffle\t0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0\n\tlocal.set\t3\n\
+             \tlocal.get\t2\n",
+        );
+        for i in 0..16 {
+            let _ = writeln!(
+                body,
+                "\tlocal.get\t3\n\ti8x16.extract_lane_u\t{i}\n\tlocal.get\t1\n\ti8x16.extract_lane_u\t{i}\n\ti32.const\t7\n\ti32.and\n\ti32.shr_u"
+            );
+            if i == 0 {
+                body.push_str("\ti8x16.splat\n");
+            } else {
+                let _ = writeln!(body, "\ti8x16.replace_lane\t{i}");
+            }
+        }
+        body.push_str("\tv128.store32_lane\t0, 0\n\treturn\n\tend_function\n");
+        let base = assembly_with(|_, _, _| Lowering::GoodO3);
+        let original = emit_probe(Kind::Scalar, 4, 8, Lowering::GoodO3);
+        base.replacen(&original, &body, 1)
+    };
+    assert_eq!(wrong(&widened_good), Ok(vec![]));
+    let widened_bad =
+        widened_good.replacen("i8x16.extract_lane_u\t15", "i8x16.extract_lane_s\t15", 1);
+    assert_eq!(wrong(&widened_bad), Ok(vec![Kind::Scalar.label(4, 8)]));
+}
+
+/// Real `llc` output at both `-O3` and `-O0` must parse without fail-closed errors.
+#[test]
+fn real_llc_o3_and_o0_parse_cleanly() {
+    use crate::tools::{command, run_within, save};
+    use std::time::Duration;
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = save(folder.path().join("simd128.ll"), &module()).expect("probe IR");
+    let llc_version = version(&|| command("llc")).expect("llc --version");
+    for level in [3, 0] {
+        let mut cmd = command("llc");
+        cmd.arg(format!("-O{level}"))
+            .args(["-mattr=+simd128", "-filetype=asm"])
+            .arg(&path)
+            .args(["-o", "-"]);
+        let asm = run_within(&mut cmd, Duration::from_secs(60)).expect("llc runs");
+        let found = wrong(&asm).unwrap_or_else(|e| panic!("llc -O{level} failed to parse: {e}"));
+        if llc_version.contains("LLVM version 23.1.6") {
+            let expected: Vec<String> = VECTORS
+                .into_iter()
+                .flat_map(|(lanes, bits)| {
+                    [
+                        Kind::Const.label(lanes, bits),
+                        Kind::Scalar.label(lanes, bits),
+                    ]
+                })
+                .collect();
+            assert_eq!(found, expected, "llc -O{level}");
+        }
     }
 }
 

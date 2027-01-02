@@ -588,7 +588,7 @@ just js moq_auth moq_wire --size --out .tmp/web   # or `just js FOLDER` for a li
 
 `snek js` joins the crates into one module (at `-O3` without `--size`). For single-export or custom-feature experiments (`--export PATH`, `--features +simd128`), use `nix develop .#llvm --command cargo run --release -p mir2llvm --example web -- ...`; `+simd128` takes 2 to 3% off `moq_auth` and `moq_wire` where an engine has SIMD.
 
-**`+simd128` is refused for now.** LLVM 23's `llc` [shifts lanes of 8 and 16 bits to the right wrongly](https://github.com/kixel-ai/snek/issues/873) with it, and LLVM can make such a shift of scalar code too. So a build that asks for `simd128` first has [`llc` compile five such shifts](../mir2llvm/src/web/simd128.rs), once for each `llc` in a process, and fails if one is wrong or `llc` can't say. An `llc` with all five fixed passes with no change here. Builds without the feature ask nothing. This is a test for one bug, and proves nothing of the rest of `llc`.
+**`+simd128` is refused for now.** LLVM 23's `llc` [shifts lanes of 8 and 16 bits to the right wrongly](https://github.com/kixel-ai/snek/issues/873) with it, and LLVM can make such a shift of scalar code too. So a build that asks for `simd128` first has [`llc` compile constant, scalar-variable and vector-variable shifts for all five affected vector shapes](../mir2llvm/src/web/simd128.rs) at `-O3` and `-O0`, once for each `llc` in a process, and fails closed if any shift lacks a zero-extended left operand, `llc` can't run, or the lowering is unrecognized. An `llc` with all fifteen probes lowered safely passes with no change here. Builds without the feature ask nothing. This is a test for one bug, and proves nothing of the rest of `llc`.
 
 ### Handles, regions and arenas
 

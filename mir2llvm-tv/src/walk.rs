@@ -141,8 +141,8 @@ pub struct State {
     pub mir_exposed_origins: HashMap<T, Option<Provenance>>,
     pub locals: Vec<Option<Value>>,
     pub objects: Vec<Object>,
-    /// During learning, objects fully overwritten on this path since each loop header.
-    pub overwritten: HashMap<String, BTreeSet<usize>>,
+    /// During learning, byte ranges `[start, end)` overwritten on every path since each loop header.
+    pub overwritten: HashMap<String, HashMap<usize, Vec<(u64, u64)>>>,
     pub live: Vec<Live>,
     /// Writes of bytes that MIR says nothing of. LLVM may leave them out.
     pub idle: Vec<(T, u64)>,
@@ -251,7 +251,97 @@ pub struct LoopWrites {
     pub objects: BTreeSet<usize>,
     pub pointers: BTreeSet<Slot>,
     pub nullable: BTreeSet<Slot>,
-    pub carried: BTreeSet<usize>,
+    /// Byte ranges `[start, end)` per object read before being overwritten in the loop.
+    pub carried: HashMap<usize, Vec<(u64, u64)>>,
+}
+
+impl LoopWrites {
+    pub fn mark_carried(&mut self, index: usize, ranges: Vec<(u64, u64)>) {
+        if ranges.is_empty() {
+            return;
+        }
+        let entry = self.carried.entry(index).or_default();
+        for range in ranges {
+            add_range(entry, range);
+        }
+    }
+
+    pub fn is_carried(&self, (index, at, len): Slot) -> bool {
+        self.carried.get(&index).is_some_and(|ranges| {
+            ranges
+                .iter()
+                .any(|&(start, end)| start < at + len && at < end)
+        })
+    }
+
+    pub fn carried_bytes(&self) -> u64 {
+        self.carried
+            .values()
+            .flatten()
+            .map(|&(start, end)| end - start)
+            .sum()
+    }
+}
+
+/// Insert `[start, end)` into a sorted, disjoint range list.
+pub fn add_range(ranges: &mut Vec<(u64, u64)>, (start, end): (u64, u64)) {
+    if start >= end {
+        return;
+    }
+    ranges.push((start, end));
+    ranges.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
+    for (a, b) in ranges.drain(..) {
+        if let Some(last) = merged.last_mut()
+            && a <= last.1
+        {
+            last.1 = last.1.max(b);
+        } else {
+            merged.push((a, b));
+        }
+    }
+    *ranges = merged;
+}
+
+/// Intersect two sorted, disjoint range lists.
+pub fn intersect_ranges(a: &[(u64, u64)], b: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let start = a[i].0.max(b[j].0);
+        let end = a[i].1.min(b[j].1);
+        if start < end {
+            out.push((start, end));
+        }
+        if a[i].1 < b[j].1 {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+/// Return the subranges of `[start, end)` not covered by sorted, disjoint `covered`.
+fn uncovered_ranges((start, end): (u64, u64), covered: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let mut out = Vec::new();
+    let mut at = start;
+    for &(a, b) in covered {
+        if b <= at {
+            continue;
+        }
+        if a >= end {
+            break;
+        }
+        if a > at {
+            out.push((at, a));
+        }
+        at = at.max(b);
+    }
+    if at < end {
+        out.push((at, end));
+    }
+    out
 }
 
 /// What the passes that learn find. The last checks all that it takes from here.
@@ -280,7 +370,7 @@ impl Notes {
     pub fn pointer_count(&self) -> usize {
         self.loops
             .values()
-            .map(|it| it.pointers.len() + it.nullable.len() + it.carried.len())
+            .map(|it| it.pointers.len() + it.nullable.len() + it.carried_bytes() as usize)
             .sum()
     }
 
@@ -706,14 +796,17 @@ impl<'p> Walk<'_, 'p> {
                 {
                     return failed(format!("an object isn't aligned to {align}"));
                 }
+                let start = *offset as u64;
+                let range = (start, start + size);
                 for (label, overwritten) in &state.overwritten {
-                    if !overwritten.contains(index) {
+                    let covered = overwritten.get(index).map_or(&[][..], Vec::as_slice);
+                    let uncovered = uncovered_ranges(range, covered);
+                    if !uncovered.is_empty() {
                         self.notes
                             .loops
                             .entry(label.clone())
                             .or_default()
-                            .carried
-                            .insert(*index);
+                            .mark_carried(*index, uncovered);
                     }
                 }
                 let bytes = object.bytes.clone();
@@ -772,13 +865,15 @@ impl<'p> Walk<'_, 'p> {
             }
         }
         let mut bytes = object.bytes.clone();
+        let start = *offset as u64;
+        let range = (start, start + new.len());
+        for overwritten in state.overwritten.values_mut() {
+            add_range(overwritten.entry(*index).or_default(), range);
+        }
         if bytes.len() == new.len() {
-            for overwritten in state.overwritten.values_mut() {
-                overwritten.insert(*index);
-            }
             bytes = Rc::new(new);
         } else {
-            Rc::make_mut(&mut bytes).write(&mut self.m.terms, *offset as u64, &new)?;
+            Rc::make_mut(&mut bytes).write(&mut self.m.terms, start, &new)?;
         }
         self.wrote(state, *index, bytes)
     }

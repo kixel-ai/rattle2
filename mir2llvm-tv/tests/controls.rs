@@ -1213,6 +1213,25 @@ fn mixed_int_and_pointer_enum_loop_validates() {
         "_3 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_3)",
     );
     fails_provenance(&bad);
+
+    // Padded enum local joined before a loop, then overwritten field-by-field before every read
+    // in the loop: the pointer slot is scratch, not loop-carried, and must not fail on entry.
+    let scratch_loop = "type t::Opt { variant() variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::Opt
+            let _2: t0 let _3: raw_pointer let _4: u8
+            cond _1 { _2 = construct t0.1(_0) } else {}
+            loop {
+                _2 = construct t0.1(_0)
+                _3 = extract _2.1.0
+                _4 = load *(_3: u8)
+                cond _1 { return _4 }
+            }
+        }";
+    validates(scratch_loop);
+    // Negative control: reading the unguarded joined enum before overwriting it in the loop fails.
+    let carried_bad = scratch_loop.replace("_2 = construct t0.1(_0)\n                _3", "_3");
+    fails_provenance(&carried_bad);
 }
 
 #[test]

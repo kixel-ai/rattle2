@@ -16,7 +16,7 @@ use crate::source::{Address, Witness};
 use crate::term::{T, mask, signed};
 use crate::walk::{
     Here, Key, Live, Mark, Notes, Object, Owner, Part, Private, Reg, State, Step, Stop, Value,
-    Walk, failed,
+    Walk, failed, intersect_ranges,
 };
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Type};
@@ -25,6 +25,12 @@ use std::rc::Rc;
 
 /// When a part of a local is set, and to what.
 type Sets = Vec<(usize, Rope)>;
+
+/// Resolved MIR callee: either an indirect function pointer with provenance or a direct symbol.
+enum TargetCallee {
+    Indirect(T, Option<Provenance>),
+    Symbol(Symbol),
+}
 
 /// What an `exit` can leave or go round.
 pub struct Scope {
@@ -649,13 +655,21 @@ impl<'m, 'p> Walk<'m, 'p> {
         });
         if self.is_learning {
             // A header value can reach a read after exiting its loop.
-            // Intersect writes only over paths that visited that header.
+            // Intersect overwritten ranges only over paths that visited that header.
             for way in rest {
                 for (label, writes) in &way.overwritten {
                     state
                         .overwritten
                         .entry(label.clone())
-                        .and_modify(|own| own.retain(|i| writes.contains(i)))
+                        .and_modify(|own| {
+                            own.retain(|index, ranges| {
+                                let Some(other) = writes.get(index) else {
+                                    return false;
+                                };
+                                *ranges = intersect_ranges(ranges, other);
+                                !ranges.is_empty()
+                            });
+                        })
                         .or_insert_with(|| writes.clone());
                 }
             }
@@ -790,7 +804,7 @@ impl<'m, 'p> Walk<'m, 'p> {
         changed.retain(|it| *it < state.locals.len());
         let written = self.notes.loops.entry(label.clone()).or_default().clone();
         if self.is_learning {
-            state.overwritten.insert(label.clone(), BTreeSet::new());
+            state.overwritten.insert(label.clone(), HashMap::new());
         }
         self.loops.push(label.clone());
         let mut objects = written
@@ -1450,12 +1464,18 @@ impl<'m, 'p> Walk<'m, 'p> {
         state: &State,
         callee: &Callee,
         purpose: impl FnOnce(usize, Vec<Id>) -> Purpose,
-    ) -> Step<(Result<(T, Option<Provenance>), Symbol>, Option<T>)> {
+    ) -> Step<(TargetCallee, Option<T>)> {
         Ok(match callee {
-            Callee::Indirect(it, _) => (Ok(self.pointer(state, it)?), None),
+            Callee::Indirect(it, _) => {
+                let (addr, prov) = self.pointer(state, it)?;
+                (TargetCallee::Indirect(addr, prov), None)
+            }
             Callee::Function(path, arguments, _) => {
                 let arguments = self.known(arguments)?;
-                (Err(Symbol::Function(path.clone(), arguments)), None)
+                (
+                    TargetCallee::Symbol(Symbol::Function(path.clone(), arguments)),
+                    None,
+                )
             }
             Callee::Method(witness, trait_name, index, more, _) => {
                 let more = self.known(more)?;
@@ -1463,12 +1483,15 @@ impl<'m, 'p> Walk<'m, 'p> {
                     Witness::Known(it) => {
                         let (path, arguments) =
                             self.m.types.method(it, trait_name, *index, &more)?;
-                        (Err(Symbol::Function(path, arguments)), None)
+                        (
+                            TargetCallee::Symbol(Symbol::Function(path, arguments)),
+                            None,
+                        )
                     }
                     Witness::Table(table, _, part) => {
                         let symbol =
                             Symbol::Dispatch(trait_name.clone(), part, purpose(*index, more));
-                        (Err(symbol), Some(table))
+                        (TargetCallee::Symbol(symbol), Some(table))
                     }
                 }
             }
@@ -1485,20 +1508,24 @@ impl<'m, 'p> Walk<'m, 'p> {
         let types: Vec<Id> = values.iter().map(|it| it.1).collect();
         let purpose = |index, more| Purpose::Call(index, more, types, result);
         let (callee, table) = self.callee(state, callee, purpose)?;
-        self.calls(state, callee.map(|(it, _)| it), table, values, result)
+        let callee = match callee {
+            TargetCallee::Indirect(it, _) => Ok(it),
+            TargetCallee::Symbol(symbol) => Err(symbol),
+        };
+        self.calls(state, callee, table, values, result)
     }
 
     fn function_pointer(&mut self, state: &mut State, callee: &Callee) -> Step<Value> {
         let (callee, table) = self.callee(state, callee, Purpose::Pointer)?;
         Ok(match (callee, table) {
-            (Ok((it, prov)), _) => Value::Pointer(it, prov),
-            (Err(symbol), None) => {
+            (TargetCallee::Indirect(it, prov), _) => Value::Pointer(it, prov),
+            (TargetCallee::Symbol(symbol), None) => {
                 self.m.points_to(&symbol);
                 let it = self.symbol(symbol);
                 let prov = Some(Provenance::new(&mut self.m.terms, it));
                 Value::Pointer(it, prov)
             }
-            (Err(symbol), Some(table)) => {
+            (TargetCallee::Symbol(symbol), Some(table)) => {
                 let pointer = self.m.types.intern(Type::RawPointer);
                 self.calls(state, Err(symbol), Some(table), &[], pointer)?
             }

@@ -453,7 +453,7 @@ impl Walk<'_, '_> {
             // Give scratch slots no header permission. If learning missed
             // a use, verification will reject the read through that pointer.
             let validity = match incoming {
-                _ if !self.is_learning && !written.carried.contains(&index) => Validity::Never,
+                _ if !self.is_learning && !written.is_carried(slot) => Validity::Never,
                 None if payload
                     .as_ref()
                     .is_some_and(|p| entry.locals[p.local].is_some()) =>

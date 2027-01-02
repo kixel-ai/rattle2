@@ -1054,6 +1054,23 @@ fn kotlin_needs_coroutines_only_to_suspend_and_leaves_no_jar() -> Tested {
     let artifacts = pack.kotlin(&native)?;
     assert!(pom(&unzip(&root.join(&artifacts[1]))?).contains("<version>1.8.0</version>"));
     assert!(fs::read_to_string(&log)?.contains("coroutines.jar"));
+
+    // Discovery needs only `kotlinc` on PATH (neither `javac` nor `jar` is invoked).
+    let only_kotlinc = installed.join("bin");
+    assert!(!only_kotlinc.join("javac").exists() && !only_kotlinc.join("jar").exists());
+    kotlin::Tools::discover_with(bindings, |it| match it {
+        "PATH" => Some(only_kotlinc.as_os_str().to_owned()),
+        "KOTLIN_STDLIB" => Some(installed.join("lib/kotlin-stdlib.jar").into_os_string()),
+        "COROUTINES" => Some(jar.as_os_str().to_owned()),
+        _ => None,
+    })?;
+    let missing = kotlin::Tools::discover_with(bindings, |_| None)
+        .err()
+        .unwrap();
+    assert!(
+        missing.to_string().contains("cannot find kotlinc on PATH"),
+        "{missing}"
+    );
     Ok(())
 }
 

@@ -37,13 +37,10 @@ fn checked_abi(library: &Library) -> Result<Abi<'_>, String> {
                 continue;
             };
             let fallback = closure.err.as_ref().unwrap_or(&closure.ok);
-            if contains_unconstructible_fallback(abi.api, fallback) {
+            if let Err(unconstructible) = check_callback_fallback(abi.api, fallback) {
                 return Err(format!(
-                    "{}: no valid C++ callback failure result for {}",
+                    "{}: no valid C++ callback failure result for {unconstructible}",
                     function.path.join("::"),
-                    abi.api
-                        .path(fallback)
-                        .map_or_else(|| "the callback result".into(), |path| path.join("::"))
                 ));
             }
         }
@@ -51,40 +48,129 @@ fn checked_abi(library: &Library) -> Result<Abi<'_>, String> {
     Ok(abi)
 }
 
-/// Whether constructing the value used after a callback throws would materialize a value that
-/// only the defining crate can construct. `first` follows the same fallback shape below, with
-/// `None` for an option and `Err` for a result, so neither of those inspects its skipped payload.
-fn contains_unconstructible_fallback(api: &crate::ir::Api, ty: &Type) -> bool {
-    // Only a top-level handle gets a constructor in the trampoline.
-    if let Type::Object(i) = ty {
-        let form = &api.objects[*i].form;
-        return !form.is_bytes() && *form != Form::String;
+/// Checks whether constructing the value used after a callback throws would materialize a value
+/// that only the defining crate can construct or that C++ cannot fabricate safely. `first`
+/// follows the same fallback shape below, with `None` for an option and `Err` for a result, so
+/// neither of those inspects its skipped payload.
+fn check_callback_fallback(api: &crate::ir::Api, ty: &Type) -> Result<(), String> {
+    // Only a top-level bytes/string handle gets a constructor in the trampoline, and a top-level
+    // Option<Object> falls back to nullptr.
+    match ty {
+        Type::Object(i) => {
+            let object = &api.objects[*i];
+            let has_ctor = (object.form.is_bytes()
+                && object.methods.iter().any(|it| it.access == Access::Zeroed))
+                || (object.form == Form::String
+                    && object.methods.iter().any(|it| it.access == Access::Clone));
+            if has_ctor {
+                Ok(())
+            } else {
+                Err(object.path.join("::"))
+            }
+        }
+        Type::Option(inner) if matches!(inner.as_ref(), Type::Object(_)) => Ok(()),
+        _ => check_plain_fallback(api, ty),
     }
-    invalid_plain_fallback(api, ty)
 }
 
-fn invalid_plain_fallback(api: &crate::ir::Api, ty: &Type) -> bool {
+fn check_plain_fallback(api: &crate::ir::Api, ty: &Type) -> Result<(), String> {
     match ty {
-        Type::Option(_) => false,
-        Type::Result(_, err) => invalid_plain_fallback(api, err),
-        Type::Tuple(all) => all.iter().any(|it| invalid_plain_fallback(api, it)),
-        Type::Array(_, it) => invalid_plain_fallback(api, it),
+        Type::Unit
+        | Type::Bool
+        | Type::Int(_)
+        | Type::U128
+        | Type::I128
+        | Type::F32
+        | Type::F64
+        | Type::MaybeNanF32
+        | Type::MaybeNanF64 => Ok(()),
+        Type::Option(inner) => {
+            if inner.is_plain() {
+                Ok(())
+            } else {
+                Err(format!("Option<{}>", describe_type(api, inner)))
+            }
+        }
+        Type::Result(ok, err) => {
+            if !ok.is_plain() {
+                return Err(format!("Result<{}, _>", describe_type(api, ok)));
+            }
+            check_plain_fallback(api, err)
+        }
+        Type::Tuple(all) => {
+            for it in all {
+                check_plain_fallback(api, it)?;
+            }
+            Ok(())
+        }
+        Type::Array(_, it) => check_plain_fallback(api, it),
         Type::Record(i) => {
             let record = &api.records[*i];
-            record.opaque.is_some()
-                || record
-                    .fields
-                    .iter()
-                    .any(|it| invalid_plain_fallback(api, &it.ty))
+            if record.opaque.is_some() {
+                return Err(record.path.join("::"));
+            }
+            for field in &record.fields {
+                check_plain_fallback(api, &field.ty)?;
+            }
+            Ok(())
         }
-        Type::Enum(i) => api.enums[*i].variants.first().is_none_or(|variant| {
-            variant
-                .fields
-                .iter()
-                .any(|it| invalid_plain_fallback(api, &it.ty))
-        }),
-        Type::Object(_) => true,
-        _ => false,
+        Type::Enum(i) => {
+            let enumeration = &api.enums[*i];
+            let Some(variant) = enumeration.variants.first() else {
+                return Err(enumeration.path.join("::"));
+            };
+            for field in &variant.fields {
+                check_plain_fallback(api, &field.ty)?;
+            }
+            Ok(())
+        }
+        Type::Object(i) => Err(api.objects[*i].path.join("::")),
+        Type::Slice(i) => Err(format!("slice {}", api.objects[*i].path.join("::"))),
+        Type::Ref(mutability, inner) => {
+            let prefix = match mutability {
+                Mutability::Not => "&",
+                Mutability::Mut => "&mut ",
+            };
+            Err(format!("{prefix}{}", describe_type(api, inner)))
+        }
+        Type::Closure(_) => Err("closure".into()),
+    }
+}
+
+fn describe_type(api: &crate::ir::Api, ty: &Type) -> String {
+    match ty {
+        Type::Unit => "()".into(),
+        Type::Bool => "bool".into(),
+        Type::Int(int) => int.rust().into(),
+        Type::U128 => "u128".into(),
+        Type::I128 => "i128".into(),
+        Type::F32 => "f32".into(),
+        Type::F64 => "f64".into(),
+        Type::MaybeNanF32 => "MaybeNan<f32>".into(),
+        Type::MaybeNanF64 => "MaybeNan<f64>".into(),
+        Type::Array(n, it) => format!("[{}; {n}]", describe_type(api, it)),
+        Type::Option(it) => format!("Option<{}>", describe_type(api, it)),
+        Type::Result(ok, err) => format!(
+            "Result<{}, {}>",
+            describe_type(api, ok),
+            describe_type(api, err)
+        ),
+        Type::Tuple(all) => {
+            let parts: Vec<String> = all.iter().map(|it| describe_type(api, it)).collect();
+            format!("({})", parts.join(", "))
+        }
+        Type::Record(i) => api.records[*i].path.join("::"),
+        Type::Enum(i) => api.enums[*i].path.join("::"),
+        Type::Object(i) => api.objects[*i].path.join("::"),
+        Type::Slice(i) => format!("[{}]", api.objects[*i].path.join("::")),
+        Type::Ref(mutability, it) => {
+            let prefix = match mutability {
+                Mutability::Not => "&",
+                Mutability::Mut => "&mut ",
+            };
+            format!("{prefix}{}", describe_type(api, it))
+        }
+        Type::Closure(_) => "closure".into(),
     }
 }
 

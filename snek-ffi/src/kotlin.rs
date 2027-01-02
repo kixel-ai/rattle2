@@ -33,10 +33,12 @@ pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
 #[derive(Clone, Copy)]
 pub struct Kotlin<'a>(pub &'a Abi<'a>);
 
-// Keep Kotlin keywords usable and avoid shadowing the frame inside call { ... }.
+// Keep Kotlin keywords usable and avoid shadowing Frame properties/methods or async locals.
 fn parameter(name: &str) -> String {
     let name = match name.trim_end_matches('_') {
-        "b" | "base" | "Native" | "Loan" | "Unit" | "Outcome" => format!("{name}_"),
+        "b" | "base" | "Native" | "Loan" | "Unit" | "Outcome" | "work" | "owner" | "borrow"
+        | "read" | "checkStatus" | "pin" | "bufferAddress" | "scratch" | "done" | "require"
+        | "check" | "call" | "asynchronous" => format!("{name}_"),
         _ => crate::name::parameter(name),
     };
     format!("`{name}`")
@@ -127,11 +129,10 @@ pub fn files(library: &Library) -> Result<Files> {
             Err(format!("duplicate Kotlin class {name}"))
         }
     };
+    // `String`, `Error`, `Frame`, `Result`, `Range`, and `Number` are renamed to `Snek*` in
+    // `Kotlin::named` rather than rejected, so only collisions on the resulting `Snek*` name fail.
     for name in [
-        "Frame",
         "Cleanup",
-        "ReaderPump",
-        "ReaderStep",
         "Native",
         "Bindings",
         "Handle",
@@ -139,15 +140,27 @@ pub fn files(library: &Library) -> Result<Files> {
         "Lifetime",
         "Outcome",
         "BindingError",
+        "PhantomReference",
+        "ReferenceQueue",
+        "ConcurrentHashMap",
+        "Thread",
+        "AutoCloseable",
+        "Runnable",
+        "IllegalStateException",
+        "InterruptedException",
+        "ThreadLocal",
         "ByteBuffer",
         "ByteOrder",
         "ByteArray",
+        "System",
+        "Math",
         "Int",
         "LongArray",
         "Long",
         "Boolean",
         "Unit",
         "Any",
+        "Nothing",
     ] {
         claim(name.into())?;
     }
@@ -159,6 +172,18 @@ pub fn files(library: &Library) -> Result<Files> {
             "TaskAnswer",
             "Dispatchers",
             "EmptyCoroutineContext",
+            "Throwable",
+        ] {
+            claim(name.into())?;
+        }
+    }
+    if library.sources.poll.is_some() {
+        for name in [
+            "ReaderPump",
+            "ReaderStep",
+            "CancellationException",
+            "CompletableDeferred",
+            "Flow",
         ] {
             claim(name.into())?;
         }

@@ -32,28 +32,31 @@ pub(super) fn group<'a>(
 pub(super) struct Tools {
     compiler: PathBuf,
     stdlib: PathBuf,
-    /// Only the wrappers that await a poll method use it.
+    /// Only wrappers with a poll method or async functions use it.
     coroutines: Option<PathBuf>,
 }
 
 impl Tools {
     /// What these bindings need, before anything is built.
     pub(super) fn discover(bindings: &Path) -> Result<Self> {
+        Self::discover_with(bindings, |it| env::var_os(it))
+    }
+
+    pub(super) fn discover_with(
+        bindings: &Path,
+        variables: impl Fn(&str) -> Option<OsString>,
+    ) -> Result<Self> {
         let program = if cfg!(windows) {
             "kotlinc.bat"
         } else {
             "kotlinc"
         };
-        let compiler = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        let compiler = env::split_paths(&variables("PATH").unwrap_or_default())
             .map(|folder| folder.join(program))
             .find(|path| path.is_file())
             .context("cannot find kotlinc on PATH")?
             .canonicalize()?;
-        let tools = Self::installed(compiler, bindings, |it| env::var_os(it))?;
-        for tool in ["javac", "jar"] {
-            run_tool(Command::new(tool).arg("--version"))?;
-        }
-        Ok(tools)
+        Self::installed(compiler, bindings, variables)
     }
 
     /// The libraries beside this compiler, or where the environment has them.

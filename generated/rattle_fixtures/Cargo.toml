@@ -15,6 +15,7 @@ mir2rs = { workspace = true }
 record = { workspace = true }
 rattle-ir.workspace = true
 oracle = { package = "rattle-fixtures", path = "../../rattle-ir/fixtures" }
+serde_json.workspace = true
 swole.workspace = true
 
 [lints]
@@ -25,4 +26,8 @@ name = "compiler"
 harness = false
 
 [package.metadata.snek]
-inputs = ["rattle/rattle_fixtures/src/snapshot.rt"]
+inputs = [
+  "mir2llvm/tests/shims/example.json",
+  "rattle/rattle_fixtures/src/snapshot.rt",
+  "rattle/steps.py",
+]

@@ -8,6 +8,8 @@ mod snapshot;
 
 use build::{Result, Types};
 use snapshot::Emit;
+use rattle_ir::{arms, marks, modules, parse, stdlib};
+use std::collections::{BTreeMap, HashSet};
 use rattle_ir::pkg::{self, Package};
 use rattle_ir::syntax::{CalleeId, StmtId, OpenedId};
 
@@ -22,9 +24,65 @@ site!(CalleeId);
 site!(StmtId);
 site!(OpenedId);
 
+fn emitted(value: &impl Emit) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    value.emit(&mut bytes);
+    bytes
+}
+
+fn pair(input: &[u8]) -> Option<(&str, &str)> {
+    std::str::from_utf8(input).ok()?.split_once('\0')
+}
+
 fn run(bytes: &[u8]) -> Option<Vec<u8>> {
     let (&op, input) = bytes.split_first()?;
     let pkg = match op {
+        b'h' => return Some(emitted(&pkg::hosted(input).ok()?)),
+        b'j' => {
+            let (left, right) = pair(input)?;
+            let mut joined = parse::parse(left).ok()?;
+            joined.join(parse::parse(right).ok()?).ok()?;
+            return Some(emitted(&joined));
+        }
+        b'i' => {
+            let (left, right) = pair(input)?;
+            let mut joined = build::interface("c", left).ok()?;
+            joined.join(build::interface("c", right).ok()?).ok()?;
+            return Some(emitted(&joined));
+        }
+        b'l' => {
+            let (marked, original) = pair(input)?;
+            let found = marks::marks(parse::parse(marked).ok()?, &parse::parse(original).ok()?);
+            return Some(emitted(&found));
+        }
+        b'a' => {
+            let (name, text) = pair(input)?;
+            let program = parse::parse(text).ok()?;
+            let function = program.functions.get(name)?;
+            let mut types = rattle_ir::types::Types::new(&program);
+            let env = types.instantiate(&function.generics, &[], 0).ok()?;
+            let body = function.body.as_ref().ok()?;
+            return Some(emitted(&arms::fits(&mut types, &mut HashSet::new(), body, &env)));
+        }
+        b'd' => return Some(emitted(&stdlib::digest(std::str::from_utf8(input).ok()?).ok()?)),
+        b'o' => {
+            let mut files = BTreeMap::new();
+            for file in input.split(|it| *it == 0) {
+                let mut parts = file.splitn(2, |it| *it == b'\n');
+                let (path, text) = (parts.next()?, parts.next()?);
+                files.insert(std::str::from_utf8(path).ok()?.to_owned(), text.to_vec());
+            }
+            let only = modules::of_program(&files);
+            let flags: Vec<bool> = files.keys().map(|path| only.contains(path)).collect();
+            let mut out = emitted(&flags);
+            for (path, text) in &files {
+                modules::is_for_tests(path).emit(&mut out);
+                modules::may_declare_foreign(text).emit(&mut out);
+                modules::declares_foreign(text).emit(&mut out);
+                modules::needs_image(text).emit(&mut out);
+            }
+            return Some(out);
+        }
         b't' => return Some(pkg::text(input, &[]).ok()?.into_bytes()),
         b'p' => Package::read(input).ok()?,
         b'm' => build::package("fixture", "", std::str::from_utf8(input).ok()?).ok()?,

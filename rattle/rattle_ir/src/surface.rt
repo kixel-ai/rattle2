@@ -473,7 +473,7 @@ fn surface(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
                 (DYN | MUT_DYN, _) => return Err("a callback is inside another type".into()),
                 _ => {
                     let of = path.split("::").next().unwrap_or_default();
-                    if crate::stdlib::names().contains(&of) || path.starts_with('#') {
+                    if crate::stdlib::names().any(|name| name == of) || path.starts_with('#') {
                         return Err(format!(
                             "`{path}` isn't the name of a public type of the crate"
                         ));

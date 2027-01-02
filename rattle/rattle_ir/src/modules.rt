@@ -3,7 +3,74 @@
 //!
 //! Both go by bytes, as Rattle's names and spaces are ASCII.
 
-pub use snek_standing::modules::{Read, of_program};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Those of these files that nothing in the library names, by their paths in the crate's folder, which start with `src/`.
+///
+/// It takes too few, as it goes by names alone. If it ever took one too many, the library wouldn't compile without it.
+pub fn of_program(files: &BTreeMap<String, Vec<u8>>) -> BTreeSet<String> {
+    let (Some(library), true) = (files.get("src/lib.rt"), files.contains_key("src/main.rt")) else {
+        return BTreeSet::new();
+    };
+    let mut left: Vec<_> = files
+        .iter()
+        .filter(|(path, _)| path.ends_with(".rt") && path.as_str() != "src/lib.rt")
+        .collect();
+    let mut reached = vec![library];
+    while let Some(text) = reached.pop() {
+        let text = &code(text);
+        let mut modules = BTreeSet::new();
+        let mut follows_mod = false;
+        for word in words(text) {
+            if follows_mod {
+                modules.insert(word);
+            }
+            follows_mod = word == b"mod";
+        }
+        left.retain(|&(path, own)| {
+            let mut parts = path.strip_suffix(".rt").unwrap_or(path).rsplit('/');
+            let name = match parts.next() {
+                Some("mod") => parts.next(),
+                it => it,
+            };
+            // `#[path]` and `include!` have the name of the file.
+            let file = path.rsplit('/').next().unwrap_or(path);
+            let is_named = name.is_some_and(|it| modules.contains(it.as_bytes()))
+                || has(text, file);
+            if is_named {
+                reached.push(own);
+            }
+            !is_named
+        });
+    }
+    let mut program = BTreeSet::new();
+    for (path, _) in left {
+        program.insert(path.clone());
+    }
+    program
+}
+
+/// A text without its Rust comments, matching Rattle's module scanner. Line endings remain, and other bytes outside comments are copied unchanged.
+fn code(text: &[u8]) -> Vec<u8> {
+    let (mut out, mut place, mut rest) = (Vec::new(), Place::Plain, text);
+    while let Some((first, after)) = rest.split_first() {
+        place = place.next(*first, after);
+        if !place.is_comment() {
+            out.push(*first);
+        }
+        rest = after;
+    }
+    out
+}
+
+fn words(text: &[u8]) -> impl Iterator<Item = &[u8]> + Drop {
+    text.split(|it| !is_letter(*it)).filter(|it| !it.is_empty())
+}
+
+fn has(text: &[u8], name: &str) -> bool {
+    !name.is_empty() && text.windows(name.len()).any(|it| it == name.as_bytes())
+}
+
 // The standing scanner also recognizes keywords in comments and literals.
 pub const FOREIGN_KEYWORD: [u8; 6] = [b'e', b'x', b't', b'e', b'r', b'n'];
 

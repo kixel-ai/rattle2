@@ -1222,6 +1222,7 @@ dependencies = [
  "rattle-fixtures",
  "rattle-ir",
  "record",
+ "serde_json",
  "swole",
 ]
 

@@ -214,6 +214,54 @@ mod mir {
         }
     }
 
+    // Keep the temporaries for each array payload in its own frame. In
+    // unoptimized translations a single match with all the fallible reads
+    // retains their combined stack space at every level of a nested body.
+    macro_rules! statement {
+        ($name:ident, $variant:ident, $($field:ident),+) => {
+            fn $name(input: &mut Input<'a>) -> Result<Self> {
+                array(input.event()?)?;
+                $(let $field = input.read()?;)+
+                input.end_array()?;
+                Ok(Self::$variant($($field),+))
+            }
+        };
+    }
+
+    impl<'a> Statement<'a> {
+        statement!(assign, Assign, local, value);
+        statement!(store, Store, place, value);
+        statement!(call, Call, local, callee, arguments);
+        statement!(storage, WithStorage, local, ty, body);
+        statement!(cond, Cond, condition, yes, no);
+        statement!(switch, Switch, operand, arms, otherwise);
+        statement!(bulk, Bulk, local, op, arguments);
+        statement!(constant, ReadConstant, local, witness, name, index);
+        statement!(vector, Vector, local, op);
+
+        fn payload(input: &mut Input<'a>, tag: &str) -> Result<Self> {
+            match tag {
+                "assign" => Self::assign(input),
+                "store" => Self::store(input),
+                "call" => Self::call(input),
+                "with_storage" => Self::storage(input),
+                "cond" => Self::cond(input),
+                "switch" => Self::switch(input),
+                "block" => Ok(Self::Block(input.read()?)),
+                "loop" => Ok(Self::Loop(input.read()?)),
+                "exit" => Ok(Self::Exit(input.read()?)),
+                "return" => Ok(Self::Return(input.read()?)),
+                "bulk" => Self::bulk(input),
+                "read_constant" => Self::constant(input),
+                "with_witness" => Ok(Self::WithWitness(input.read()?)),
+                "label" => Ok(Self::Label(input.read()?)),
+                "abort" => Ok(Self::Abort(input.read()?)),
+                "vector" => Self::vector(input),
+                unknown => Err(format!("unknown Statement variant {unknown}")),
+            }
+        }
+    }
+
     impl<'a> Read<'a> for Statement<'a> {
         fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
             if let Event::String(word) = event {
@@ -223,75 +271,7 @@ mod mir {
                 };
             }
             let tag = input.tag(event)?;
-            let value = match tag.as_str() {
-                "assign" => {
-                    array(input.event()?)?;
-                    let value = Self::Assign(input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "store" => {
-                    array(input.event()?)?;
-                    let value = Self::Store(input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "call" => {
-                    array(input.event()?)?;
-                    let value = Self::Call(input.read()?, input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "with_storage" => {
-                    array(input.event()?)?;
-                    let value = Self::WithStorage(input.read()?, input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "cond" => {
-                    array(input.event()?)?;
-                    let value = Self::Cond(input.read()?, input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "switch" => {
-                    array(input.event()?)?;
-                    let value = Self::Switch(input.read()?, input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "block" => Self::Block(input.read()?),
-                "loop" => Self::Loop(input.read()?),
-                "exit" => Self::Exit(input.read()?),
-                "return" => Self::Return(input.read()?),
-                "bulk" => {
-                    array(input.event()?)?;
-                    let value = Self::Bulk(input.read()?, input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                "read_constant" => {
-                    array(input.event()?)?;
-                    let value = Self::ReadConstant(
-                        input.read()?,
-                        input.read()?,
-                        input.read()?,
-                        input.read()?,
-                    );
-                    input.end_array()?;
-                    value
-                },
-                "with_witness" => Self::WithWitness(input.read()?),
-                "label" => Self::Label(input.read()?),
-                "abort" => Self::Abort(input.read()?),
-                "vector" => {
-                    array(input.event()?)?;
-                    let value = Self::Vector(input.read()?, input.read()?);
-                    input.end_array()?;
-                    value
-                },
-                unknown => return Err(format!("unknown Statement variant {unknown}")),
-            };
+            let value = Self::payload(input, tag.as_str())?;
             input.end_object()?;
             Ok(value)
         }

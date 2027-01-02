@@ -1002,6 +1002,8 @@ unreached = [
   "s15.LEDGER",
 ]
 
+["rattle/rattle_fixtures"]
+
 ["rattle/simd_tiles"]
 native = ["linux-arm64"]
 simd = true

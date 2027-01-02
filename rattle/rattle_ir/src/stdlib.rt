@@ -24,8 +24,8 @@ pub const LIBRARY: [(&str, &[&str]); 8] = [
 pub const IMPLICIT: [&str; 3] = ["core", "std", "arena"];
 
 /// Every bundled crate, including those that are not dependencies of `std`.
-pub fn names() -> [&'static str; LIBRARY.len()] {
-    LIBRARY.map(|(name, _)| name)
+pub fn names() -> impl Iterator<Item = &'static str> + Drop {
+    LIBRARY.into_iter().map(|(name, _)| name)
 }
 
 /// The function of `rattle/steps.py` that makes all of it.

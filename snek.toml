@@ -27,7 +27,7 @@ commit = "33285e071de3e331ab66eb60e43e13c79de45b98"
 [rattle.hosts.x86_64-linux]
 compiler = "37c070f323091c815305477d4764ec151094bb15b4320530d9c657fc0fa1b2b1"
 stdlib = "3015caf41f4c52c583a39f937f31e47b4ebe61951c8b922cc1b9fbcdafb6c95f"
-manifest = "a41f4f974e81d505720797990821d7d1ce5a52fced6ffa921531e96c1eff078f"
+manifest = "081372cec44fbdbba913bc8c5d78c25a1a401a47c4b5cf7859cb65827d25668c"
 
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]

@@ -102,7 +102,9 @@ fn main() -> Result<(), String> {
     let program: mir2llvm::Input = if options.facts == Facts::NONE {
         (&program).into()
     } else {
-        UnprovedProgram::new(&program).assume_proven_for_testing().into()
+        UnprovedProgram::new(&program)
+            .assume_proven_for_testing()
+            .into()
     };
     eprintln!("Translating {entry} in {count} units");
     let units = hosted::translate_units(program, entry, &options, count)?;

@@ -25,7 +25,6 @@ Implementation steps:
 ## Required
 
 - [Add native Rattle workspace workflow (snek build, snek run, snek test --native)](/quest/m24/native-rattle-workspace-workflow.md) - provides `snek build`/`run`/`test --native` for running native Rattle harnesses without Cargo wrappers
-- [Port snek-manifest and build proven snek_cli parser in native Rattle](/quest/m24/rattle-snek-manifest-and-cli-core.md) - lands the remaining Wave 1 manifest/CLI harnesses ([PR #990](https://github.com/kixel-ai/snek/pull/990); `snek_zstd`/`snek_archive` already landed in [PR #981](https://github.com/kixel-ai/snek/pull/981))
 
 ## Related
 

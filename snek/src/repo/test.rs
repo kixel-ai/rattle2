@@ -1104,6 +1104,7 @@ fn every_attested_helper_has_a_source_hash() {
         ("rattle/hosted/make.py", b"make".as_slice()),
         ("rattle/hosted/src/main.rt", b"main".as_slice()),
         ("rattle/hosted/src/shims.rt", b"shims".as_slice()),
+        ("rattle/mirtext/src/file.rt", b"file".as_slice()),
         ("rattle/mirtext/src/json.rt", b"json".as_slice()),
         ("rattle/mirtext/src/names.rt", b"names".as_slice()),
         ("rattle/mirtext/src/print.rt", b"print".as_slice()),
@@ -1117,12 +1118,21 @@ fn every_attested_helper_has_a_source_hash() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
     }
-    let hashes: Vec<_> = ["join", "hosted_mir", "mirtext", "interpret", "lines"]
+    let helpers = ["join", "hosted_mir", "mirtext", "interpret", "lines"];
+    let hashes: Vec<_> = helpers
         .into_iter()
         .map(|name| helper_source_hash_at(root, name).unwrap())
         .collect();
     assert!(hashes.iter().all(|it| *it != Digest::of(b"")));
-    assert_eq!(hashes.len(), 5);
+    fs::write(root.join("rattle/mirtext/src/file.rt"), b"changed").unwrap();
+    for (index, name) in helpers.into_iter().enumerate()
+    {
+        assert_eq!(
+            helper_source_hash_at(root, name).unwrap() != hashes[index],
+            matches!(name, "hosted_mir" | "mirtext"),
+            "{name}"
+        );
+    }
 }
 
 #[test]

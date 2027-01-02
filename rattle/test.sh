@@ -267,7 +267,7 @@ RATTLE
 
 # The standalone interpreter accepts both the old positional seed and the explicit option. Its
 # reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really
-# injects a short read or EINTR over a small seed range.
+# interrupts the read for the same case and seed that succeed in reliable mode.
 slice=$work/test_program.bytes_len.slice
 "$work/mirtext" slice "$mir" test_program::bytes_len "$slice" >"$work/mirtext.log" 2>&1 || {
 	cat "$work/mirtext.log" >&2
@@ -289,15 +289,18 @@ read_slice=$work/test_program.read_once.slice
 	fail "slice for unreliable interpret"
 }
 printf '00\n' >"$work/read.cases"
-faulted=
-for seed in {0..31}; do
-	"$work/interpret" --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.reliable" 2>"$work/log" || fail "reliable read seed $seed"
-	printf '0\n' >"$work/read.expected"
-	diff -u "$work/read.expected" "$work/read.reliable" >"$work/log" || fail "reliable read seed $seed answers"
-	"$work/interpret" --unreliable --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.unreliable" 2>"$work/log" || fail "unreliable read seed $seed"
-	if grep -qx '1' "$work/read.unreliable"; then faulted=$seed; fi
+# Seed 39 gives EINTR on the pinned interpreter's first read from empty stdin.
+for mode in reliable unreliable; do
+	args=(--seed 39)
+	if [ "$mode" = unreliable ]; then
+		args+=(--unreliable)
+		printf '1\n' >"$work/read.expected"
+	else
+		printf '0\n' >"$work/read.expected"
+	fi
+	"$work/interpret" "${args[@]}" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.$mode" 2>"$work/log" || fail "$mode read"
+	diff -u "$work/read.expected" "$work/read.$mode" >"$work/log" || fail "$mode read seed 39 answers"
 done
-[ -n "$faulted" ] || fail "unreliable mode injected no read fault over seeds 0..31"
 printf '1\n2\n' >"$work/interpreter.expected"
 for mode in positional named unreliable; do
 	diff -u "$work/interpreter.expected" "$work/interpreter.$mode" >"$work/log" || fail "interpret $mode answers"

@@ -23,7 +23,7 @@ Lock permanent runtime/kernel crates with `specs/Allows.antt` and `proofs/Guaran
 
 # Development
 
-- Before pushing: `just fix`, then `nix develop --command quest gate just ci` (diff-scoped; `--all` for shared toolchain/infra).
+- Before pushing: `just fix`, then `nix develop --command just ci` (diff-scoped; `--all` for shared toolchain/infra).
 - After editing `rattle/`: `just mir --upload CRATE` proves it, updates `rattle/CRATE/mir/`, and uploads to `mir-url`.
 - `rattle/` holds only permanent toolchain/runtime/fixture crates, no new shadow ports. Put `**Proven**` claims between `<!-- proven -->` marks and run `just docs`.
 - Quests: before any work, run and follow `quest context` (without `quest`, read https://github.com/kixel-ai/quest/blob/main/docs/context.md), unless this session already holds its rules.

@@ -98,14 +98,17 @@ def run(command, env, limit, label):
     with os.fdopen(reader, "rb", buffering=0) as pipe:
         proc = subprocess.Popen([*command, str(writer)], pass_fds=(writer,), start_new_session=True, env=env)
         os.close(writer)
+        dump = b""
         try:
             deadline = time.monotonic() + limit
             # All forks hold the write end until exit. Only faulthandler writes.
             ready, _, _ = select.select([pipe], [], [], limit)
-            dump = pipe.read(4096) if ready else b""
+            # One byte distinguishes a dump from EOF. It can split a line or
+            # even a UTF-8 character, so decode only after draining the pipe.
+            if ready:
+                dump = pipe.read(1)
             if not ready or dump:
                 log(label, "timeout", proc.pid)
-                log(dump.decode(errors="replace"))
                 capture(proc.pid, limit / 2)
                 raise TimeoutError(label)
             status = proc.wait(timeout=deadline - time.monotonic())
@@ -114,7 +117,7 @@ def run(command, env, limit, label):
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 log(label, proc.pid, "exit", proc.wait())
-                log(pipe.read().decode(errors="replace"))
+                log((dump + pipe.read()).decode(errors="replace"))
             adopted = []
             with contextlib.suppress(ChildProcessError):
                 while True:

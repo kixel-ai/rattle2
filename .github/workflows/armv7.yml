@@ -20,11 +20,16 @@ on:
       - track/**
       - wait/**
       - worker/**
+      - mir2llvm/**
       - mir2rs/**
       - mir2rs-rt/**
       - rattle-ir/**
       - rattle-lower/**
+      - snek-ffi/**
       - snek-manifest/**
+      - snek-release/**
+      - snek-semver/**
+      - snek-ts/**
       - snek/**
       - generated/**
       - Cargo.*

@@ -39,7 +39,8 @@ else:
             raise AssertionError("accepted a stalled grandchild")
         output.seek(0)
         report = output.read()
-    assert "in hang" in report and "exit -9" in report, report
+    # The watchdog read the first byte of the traceback separately.
+    assert "Timeout (" in report and "in hang" in report and "exit -9" in report, report
     # Of three processes. The thread that wrote the dump may still be there, so one can have two.
     assert len(set(re.findall(r"/proc/(\d+)/task/\d+/wchan", report))) == 3, report
     assert "/status" in report and "/fd/" in report, report

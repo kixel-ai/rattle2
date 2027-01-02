@@ -37,8 +37,10 @@ shell = [
 # Heavy tasks use the highest CPU time / wall time and peak GiB from successful azure-arm gates
 # (Dec 28–31, 2026) or the higher fleet peak from #882. Round up with Quest's 10% memory
 # headroom (kixel-ai/quest docs/gate.md), keeping at least the ordinary 4 CPU / 4 GiB reservation.
+# The five FFI language/library suites fit that floor on azure-x64 (Dec 28–Jan 1, maxima
+# 3.47 CPU and 3.25 GiB over 29–30 successful gates each).
 
-# Cargo serializes writes to shared intermediates. Separate target directories keep the two snek binaries distinct.
+# Each concurrent Cargo build owns its target directory, including its intermediates.
 # Fetch needs the FFI generator but no Rust translator. Keep it and its consumers independent of mir2rs.
 [setup.ffi-tools]
 cpus = 7
@@ -111,7 +113,7 @@ inputs = [
   "snek/tools-bundle/bundle.py",
 ]
 run = """
-CARGO_BUILD_BUILD_DIR="$PWD/.tmp/targets/setup" cargo build -q --target-dir .tmp/targets/setup/ffi \
+cargo build -q --target-dir .tmp/targets/setup/ffi \
   -p snek --no-default-features --features ffi,llvm --bin snek
 """
 
@@ -138,7 +140,7 @@ inputs = [
   "snek-ts/src/**",
 ]
 run = """
-CARGO_BUILD_BUILD_DIR="$PWD/.tmp/targets/setup" cargo build -q --target-dir .tmp/targets/setup/ffi \
+cargo build -q --target-dir .tmp/targets/ffi-examples \
   -p snek-ffi --example replay --example bind
 """
 
@@ -223,6 +225,18 @@ memory = "4G"
 after = ["ffi-tools"]
 run = ".tmp/targets/setup/ffi/debug/snek fetch"
 
+# The web translator reads pinned external sources. Fetch them only when its test needs to run.
+[setup.web-sources]
+after = ["mir"]
+inputs = ["rattle/**/snek.toml", "rattle/moq_mux_core/**"]
+run = ".tmp/targets/setup/ffi/debug/snek fetch --sources moq_mux_core"
+
+# The translation validator reads the sources of every pinned external crate. Its cached tests inherit these inputs.
+[setup.external-sources]
+after = ["mir"]
+inputs = ["rattle/**/snek.toml"]
+run = ".tmp/targets/setup/ffi/debug/snek fetch --sources"
+
 # That each list below has what its task reads, as `just quest-paths` derives it. It takes a few seconds, and builds nothing.
 [tests.quest-paths]
 tier = "gate"
@@ -232,6 +246,16 @@ cache = false
 run = """
 scripts/quest_paths.py --check
 python3 scripts/quest_paths_test.py
+"""
+
+# Compare the working tree (including untracked files) to the merge base.
+[tests.hygiene]
+tier = "gate"
+phase = "fast"
+cache = false
+run = """
+python3 scripts/hygiene.py
+python3 scripts/hygiene_test.py
 """
 
 # Check against the Quest pinned by flake.lock even when the host runs a newer version.
@@ -452,8 +476,11 @@ rattle/test_runner_regressions.sh
 
 # Each `**Proven**` row in docs/*.md and rattle/**/README.md matches what `snek status --json` proves.
 # Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh`, `klaw`, or `test_runner.sh`.
+# On a cold docs-only run prove --check needs the full prove reservation.
 [tests.docs-status]
 tier = "gate"
+cpus = 16
+memory = "45G"
 after = ["prove"]
 paths = [
   "README.md",
@@ -835,19 +862,12 @@ paths = [
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs/src/**",
-  "nix/python-tsan.nix",
   "nix/pythons.nix",
   "nix/rattle-root.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
   "nix/shells/go.nix",
   "nix/shells/kotlin.nix",
   "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/packaging.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
   "nix/shells/tv.nix",
   "nix/with-llvm.sh",
   "rattle-ir/fixtures/src/**",
@@ -1181,7 +1201,6 @@ paths = [
   "nix/shells/llvm.nix",
   "nix/with-llvm.sh",
   "rattle-ir/fixtures/src/**",
-  "rattle/**/snek.toml",
   "rattle/boundary/**",
   "rattle/clock/**",
   "rattle/codec/**",
@@ -1218,7 +1237,6 @@ paths = [
   "rattle/moq_lite/**",
   "rattle/moq_model/**",
   "rattle/moq_msf/**",
-  "rattle/moq_mux_core/**",
   "rattle/moq_net/**",
   "rattle/moq_pace/**",
   "rattle/moq_record/**",
@@ -1248,10 +1266,8 @@ paths = [
   "rattle/zlib/lemmas/**",
 ]
 exclude = ["rattle/**/README.md"]
-after = ["mir"]
+after = ["web-sources"]
 run = """
-# The translator reads the sources of a web package, and `moq_mux_core` has some of another repository.
-.tmp/targets/setup/ffi/debug/snek fetch --sources moq_mux_core
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-web"
 nix/with-llvm.sh cargo test -p mir2llvm --test web
 """
@@ -1275,7 +1291,6 @@ paths = [
   "mir2llvm/tests/wide.mir",
   "nix/shells/default.nix",
   "nix/shells/tv.nix",
-  "rattle/**/snek.toml",
   "rattle/av1_sequence/**",
   "rattle/bit_loops/**",
   "rattle/boundary/**",
@@ -1519,11 +1534,10 @@ paths = [
   "snek-ffi/replay/sessions/library.toml",
 ]
 exclude = ["rattle/**/README.md"]
-after = ["mir"]
+after = ["external-sources"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
 cargo build -p mir2llvm-tv
-nix develop .#tv --command .tmp/targets/setup/ffi/debug/snek fetch --sources
 nix develop .#tv --command "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --fast
 """
 
@@ -1547,7 +1561,6 @@ paths = [
   "nix/shells/default.nix",
   "nix/shells/tv.nix",
   "rattle-ir/fixtures/src/**",
-  "rattle/**/snek.toml",
   "rattle/av1_sequence/**",
   "rattle/bit_loops/**",
   "rattle/boundary/**",
@@ -1795,11 +1808,10 @@ paths = [
   "snek-ffi/replay/sessions/library.toml",
 ]
 exclude = ["rattle/**/README.md"]
-after = ["mir"]
+after = ["external-sources"]
 run = """
-export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
+export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv-heavy"
 cargo test -p mir2llvm-tv --no-run
-nix develop .#tv --command .tmp/targets/setup/ffi/debug/snek fetch --sources
 nix develop .#tv --command bash -ec 'cargo test -p mir2llvm-tv && "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --check-coverage --all-targets'
 """
 
@@ -1860,6 +1872,8 @@ run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi" cargo test -p snek-ts -p sn
 # Every C function of four crates, called from C, C++ and Go, with AddressSanitizer. LLVM makes the libraries of proven MIR.
 [tests.snek-ffi-c]
 tier = "gate"
+cpus = 4
+memory = "4G"
 paths = [
   "flake.lock",
   "flake.nix",
@@ -1899,8 +1913,8 @@ exclude = ["rattle/**/README.md"]
 after = ["mir", "ffi-examples"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
-export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
-export SNEK_FFI_BIND="$PWD/.tmp/targets/setup/ffi/debug/examples/bind"
+export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
+export SNEK_FFI_BIND="$PWD/.tmp/targets/ffi-examples/debug/examples/bind"
 snek-ffi/test.sh
 snek-ffi/async.sh
 '''
@@ -1908,6 +1922,8 @@ snek-ffi/async.sh
 # Two libraries of several crates each: `ffi`'s, of which it calls every function from C, C++ and Go, and one whose crates share a type.
 [tests.snek-ffi-libraries]
 tier = "gate"
+cpus = 4
+memory = "4G"
 paths = [
   "ffi/api.json",
   "ffi/library.toml",
@@ -1993,8 +2009,8 @@ exclude = ["rattle/**/README.md"]
 after = ["mir", "ffi-examples"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
-export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
-export SNEK_FFI_BIND="$PWD/.tmp/targets/setup/ffi/debug/examples/bind"
+export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
+export SNEK_FFI_BIND="$PWD/.tmp/targets/ffi-examples/debug/examples/bind"
 snek-ffi/libraries.sh
 '''
 
@@ -2125,6 +2141,8 @@ fi
 # asynchronous calls of a fourth also with ThreadSanitizer.
 [tests.snek-ffi-python]
 tier = "gate"
+cpus = 4
+memory = "4G"
 paths = [
   "ffi/api.json",
   "ffi/library.toml",
@@ -2134,18 +2152,8 @@ paths = [
   "mir2llvm/tests/shared.mjs",
   "nix/python-tsan.nix",
   "nix/pythons.nix",
-  "nix/rattle-root.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/kotlin.nix",
   "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/packaging.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "nix/with-llvm.sh",
   "rattle/**/snek.toml",
   "rattle/boundary/**",
@@ -2183,13 +2191,15 @@ exclude = ["rattle/**/README.md"]
 after = ["mir", "ffi-examples"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
-export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
+export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
 snek-ffi/python/test.sh
 snek-ffi/python/tsan.sh
 '''
 
 [tests.snek-ffi-kotlin]
 tier = "gate"
+cpus = 4
+memory = "4G"
 paths = [
   "ffi/api.json",
   "ffi/library.toml",
@@ -2238,13 +2248,15 @@ exclude = ["rattle/**/README.md"]
 after = ["mir", "ffi-examples"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
-export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
+export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
 nix develop .#kotlin --command snek-ffi/kotlin/test.sh
 '''
 
 # The same calls from Node, Bun and Deno.
 [tests.snek-ffi-javascript]
 tier = "gate"
+cpus = 4
+memory = "4G"
 paths = [
   "flake.lock",
   "flake.nix",
@@ -2254,20 +2266,8 @@ paths = [
   "mir2llvm/tests/web/lists.mjs",
   "mir2llvm/tests/web/operators.mjs",
   "mir2llvm/tests/web/runtime.mjs",
-  "nix/python-tsan.nix",
-  "nix/pythons.nix",
-  "nix/rattle-root.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
-  "nix/shells/go.nix",
-  "nix/shells/kotlin.nix",
   "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
-  "nix/shells/packaging.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "nix/with-llvm.sh",
   "rattle/**/snek.toml",
   "rattle/kept/**",
@@ -2342,20 +2342,12 @@ paths = [
   "flake.lock",
   "flake.nix",
   "mir2llvm/tests/**",
-  "nix/python-tsan.nix",
   "nix/pythons.nix",
-  "nix/rattle-root.nix",
-  "nix/shells/android.nix",
-  "nix/shells/bench.nix",
   "nix/shells/default.nix",
   "nix/shells/go.nix",
   "nix/shells/kotlin.nix",
   "nix/shells/llvm.nix",
   "nix/shells/nightly.nix",
-  "nix/shells/packaging.nix",
-  "nix/shells/platforms.nix",
-  "nix/shells/third-party.nix",
-  "nix/shells/tv.nix",
   "rattle/**/snek.toml",
   "rattle/courier/**",
   "rattle/courier_c/**",
@@ -2398,7 +2390,7 @@ paths = [
 after = ["mir", "ffi-examples"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
-export SNEK_FFI_REPLAY="$PWD/.tmp/targets/setup/ffi/debug/examples/replay"
+export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
 ffi/release/consume.sh
 snek-ffi/drivers/test.sh
 '''

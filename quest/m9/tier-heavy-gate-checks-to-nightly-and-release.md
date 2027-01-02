@@ -39,7 +39,7 @@ Implementation steps:
 
 2. **Re-tier heavy suites in [`quest.toml`](/quest.toml) and [`scripts/quest_paths.toml`](/scripts/quest_paths.toml):**
    - Move `cargo test -p mir2llvm-tv` and `--check-coverage` into `[tests.mir2llvm-tv]` (`tier = "gate"`), and set `[tests.mir2llvm-tv-heavy]` (`--all-targets`) to `tier = "nightly"`.
-   - Ensure `snek-ffi/drivers/test.sh` is extracted into `[tests.snek-ffi-drivers]` (`tier = "gate"`, `cache = false`, deriving all eight courier crates via `glue = ["c", "kt", "node", "py"]`—if not already landed by [`split-quest-paths-tests-and-narrow-ffi-scoping.md`](/quest/m9/split-quest-paths-tests-and-narrow-ffi-scoping.md)); set `[tests.ffi-release-consume]` and `[tests.ffi-release-reproduce]` to `tier = "nightly"`.
+   - Ensure `snek-ffi/drivers/test.sh` is extracted into `[tests.snek-ffi-drivers]` (`tier = "gate"`, `cache = false`, deriving all eight courier crates via `glue = ["c", "kt", "node", "py"]`, already landed); set `[tests.ffi-release-consume]` and `[tests.ffi-release-reproduce]` to `tier = "nightly"`.
    - Split `[tests.snek-ffi-fuzz]` into fast `cargo test -q -p snek-ffi-fuzz` (`tier = "gate"`) and `[tests.snek-ffi-fuzz-live]` (`tier = "nightly"`).
    - Regenerate `quest.toml` via `just quest-paths` and verify `scripts/quest_paths.py --check`.
 

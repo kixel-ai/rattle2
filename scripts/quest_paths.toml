@@ -9,6 +9,7 @@
 # except: crates that those name, and that it doesn't read
 # crates: crates that nothing names
 # libraries: folders with a `library.toml` that nothing names by its whole path
+# scope, setup-users: what those lists have to come to, see below
 # unlisted: why quest.toml has no list, or has it by hand, though this runs Cargo or `snek`
 
 # Crates whose names are words too. They count as a path, as a whole string, in a list of a script, and as an argument of `snek`.
@@ -28,7 +29,10 @@ parity = ["parity/*", "parity/src/**", "parity/tests/**"]
 rattle-native = ["native/build.rs", "native/src/**", "native/tests/**"]
 
 [quest-paths]
-unlisted = "It reads nearly every file, and runs none of the commands that quest_paths.py and its tests name."
+unlisted = "It reads nearly every file, and runs none of the commands that quest_paths.py names."
+
+[quest-paths-test]
+unlisted = "It reads only its fixture, and the commands that it and quest_paths.py name are text to it."
 
 [mir]
 unlisted = "Each test after it has the MIR that it reads. With all manifests here, an edit of any would run every test again."
@@ -85,8 +89,9 @@ files = [
   "rattle/mirtext/**",
   "rattle/sandbox.sh",
   "rattle/steps.py",
-  "snek-ffi/go/**",
-  "snek-ffi/python/**",
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/python/replay.py",
   "snek-ffi/replay/test.h",
 ]
 # What the generated crates and their glue use.
@@ -251,11 +256,23 @@ files = [
 ]
 
 [snek-ffi-c]
-files = ["snek-ffi/**"]
+# Its Go and Swift are suites of test.sh too. example.sh, programs.sh and asan.sh are in the lists of who runs them, as scripts.
+files = [
+  "snek-ffi/cut/**",
+  "snek-ffi/go/**",
+  "snek-ffi/replay/**",
+  "snek-ffi/swift/**",
+]
 glue = ["c"]
 
 [snek-ffi-libraries]
-files = ["ffi/test.c", "ffi/test.cpp", "snek-ffi/**"]
+files = [
+  "ffi/test.c",
+  "ffi/test.cpp",
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/replay/**",
+]
 glue = ["c"]
 
 [emit]
@@ -276,11 +293,11 @@ files = [
 packages = ["crates"]
 
 [snek-ffi-python]
-files = ["snek-ffi/**", "stand-ins/**"]
+files = ["snek-ffi/python/**", "stand-ins/**"]
 glue = ["py"]
 
 [snek-ffi-kotlin]
-files = ["snek-ffi/**", "stand-ins/**"]
+files = ["snek-ffi/kotlin/**", "stand-ins/**"]
 glue = ["kt"]
 
 [snek-ffi-javascript]
@@ -289,17 +306,29 @@ libraries = ["snek-ffi/javascript/tasks"]
 glue = ["node"]
 
 [ffi-release-reproduce]
-files = ["ffi/release/**", "nix/pythons.nix", "stand-ins/**"]
+files = ["nix/pythons.nix", "stand-ins/**"]
 glue = ["c", "kt", "node", "py"]
 
 [ffi-release-consume]
 files = [
-  "ffi/release/**",
   "mir2llvm/tests/**",
   "nix/pythons.nix",
-  "snek-ffi/**",
+  # The replays that it copies to its consumers.
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/javascript/replay.mjs",
+  "snek-ffi/python/replay.py",
+  "snek-ffi/replay/test.h",
   "stand-ins/**",
 ]
+glue = ["c", "kt", "node", "py"]
+
+[ffi-release-consume-swift]
+# It copies no replay, as Swift's is all written by the example. It also packs `slab`.
+files = ["stand-ins/**"]
+glue = ["c"]
+
+[snek-ffi-drivers]
+files = ["snek-ffi/drivers/**", "stand-ins/**"]
 glue = ["c", "kt", "node", "py"]
 
 [ffi]
@@ -321,10 +350,246 @@ files = [
 # These tests use rattle/snek.sh for translation or testing of committed MIR.
 # Proofs, runner tests and host cache accesses still require cache = false.
 [cached-wrappers]
+quest-paths-test = "Name the wrapper in text. It runs on a copy of a fixture, and never that."
 snek-ffi-c = "Generate C bindings and compile them."
 snek-ffi-libraries = "Generate bindings and compile libraries."
 snek-ffi-python = "Generate and test CPython bindings."
 snek-ffi-javascript = "Generate and test web and Node bindings."
 ffi = "Compile and test bindings."
+ffi-release-reproduce = "Pack bindings of committed MIR in two checkouts."
+ffi-release-consume = "Pack bindings of committed MIR and install them."
 emit = "Emit Rust from committed MIR."
 crates = "Test translated crates from committed MIR."
+
+# The steps whose programs only some tests use. A test runs after the step if, and only if, its command has one of these texts.
+[setup-users]
+ffi-examples = ["SNEK_FFI_REPLAY=", "SNEK_FFI_BIND="]
+
+# What an edit of each of these files has to reach, and what it may not, also by a setup step before that task. Nothing is written from
+# these: they fail once the lists above, or what this derives, say otherwise.
+
+# The examples of snek-ffi, which only the replays run.
+[[scope]]
+files = [
+  "snek-ffi/examples/bind.rs",
+  "snek-ffi/examples/replay/main.rs",
+  "snek-ffi/replay/by_language.rs",
+]
+reaches = [
+  "clippy",
+  "ffi-examples",
+  "ffi-release-consume",
+  "snek-ffi-c",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+misses = [
+  "crates",
+  "ffi",
+  "ffi-release-reproduce",
+  "mir",
+  "mir2llvm-tv",
+  "prove",
+  "prove-end-to-end",
+  "runner-regressions",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "tools",
+]
+
+[[scope]]
+files = ["snek-ffi/examples/replay/c.rs"]
+reaches = ["snek-ffi-fuzz"]
+
+# What only the whole `snek` has, and not the one that fetches and proves.
+[[scope]]
+files = ["mir2rs/src/lib.rs", "snek-release/src/lib.rs"]
+reaches = ["crates"]
+misses = [
+  "docs-status",
+  "fmt",
+  "mir",
+  "mir2llvm-tv",
+  "prove",
+  "runner-regressions",
+  "uploaded",
+]
+
+[[scope]]
+files = [
+  "snek-ffi/include/snek/std.h",
+  "snek-ffi/include/snek/std.hpp",
+  "snek-ffi/src/lib.rs",
+]
+reaches = [
+  "docs-status",
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "fmt",
+  "mir",
+  "mir2llvm-tv",
+  "prove",
+  "runner-regressions",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+  "uploaded",
+]
+
+# One language's own tests. `snek-ffi` has all of its folder, as a package of Cargo.
+[[scope]]
+files = ["snek-ffi/cut/cut.c", "snek-ffi/swift/handles.swift"]
+reaches = ["snek-ffi-c"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/go/tasks/tasks_test.go"]
+reaches = ["snek-ffi-c"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/python/tasks.py"]
+reaches = ["snek-ffi-python"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+]
+
+[[scope]]
+files = ["snek-ffi/kotlin/tasks.kt"]
+reaches = ["snek-ffi-kotlin"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/javascript/tasks.mjs"]
+reaches = ["snek-ffi-javascript"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+# What the suites share.
+[[scope]]
+files = [
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/replay/test.h",
+]
+reaches = ["snek-ffi-c", "snek-ffi-fuzz", "snek-ffi-libraries"]
+misses = ["snek-ffi-javascript", "snek-ffi-kotlin", "snek-ffi-python"]
+
+[[scope]]
+files = [
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/javascript/replay.mjs",
+  "snek-ffi/python/replay.py",
+  "snek-ffi/replay/test.h",
+]
+reaches = ["ffi-release-consume", "snek-ffi-fuzz"]
+
+[[scope]]
+files = ["snek-ffi/asan.sh"]
+reaches = [
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-javascript",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/example.sh"]
+reaches = [
+  "ffi-release-consume",
+  "snek-ffi-c",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["mir2llvm/tests/replay.mjs", "mir2llvm/tests/shared.mjs"]
+reaches = ["ffi", "ffi-release-consume", "snek-ffi-fuzz", "snek-ffi-javascript"]
+
+# The facade of a driver, with the raw crates that its glue uses.
+[[scope]]
+files = [
+  "rattle/courier/driver.rs",
+  "rattle/courier_node/imports.axioms",
+  "rattle/courier_raw/src/lib.rt",
+  "snek-ffi/drivers/calls.py",
+]
+reaches = ["snek-ffi-drivers"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["ffi/release/consume.sh"]
+reaches = ["ffi-release-consume", "ffi-release-consume-swift"]
+misses = ["ffi-release-reproduce", "snek-ffi-drivers"]
+
+[[scope]]
+files = ["ffi/release/reproduce.sh"]
+reaches = ["ffi-release-reproduce"]
+misses = [
+  "ffi-release-consume",
+  "ffi-release-consume-swift",
+  "snek-ffi-drivers",
+]

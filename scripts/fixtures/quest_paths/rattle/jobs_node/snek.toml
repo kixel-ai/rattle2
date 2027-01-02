@@ -1,0 +1,2 @@
+deps = []
+generated = { from = "snek-ffi/javascript/jobs", lang = "node" }

@@ -1,0 +1,19 @@
+[package]
+name = "snek"
+version = "0.0.0"
+edition = "2024"
+
+[package.metadata.snek]
+role = "tool"
+
+[features]
+default = ["ffi", "rs"]
+ffi = ["dep:snek-ffi"]
+rs = ["dep:mir2rs", "dep:snek-release"]
+tv = ["dep:mir2llvm"]
+
+[dependencies]
+mir2llvm = { path = "../mir2llvm", optional = true }
+mir2rs = { path = "../mir2rs", optional = true }
+snek-ffi = { path = "../snek-ffi", optional = true }
+snek-release = { path = "../snek-release", optional = true }

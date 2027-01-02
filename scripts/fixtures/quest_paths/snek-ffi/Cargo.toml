@@ -1,0 +1,7 @@
+[package]
+name = "snek-ffi"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+snek-ts = { path = "../snek-ts" }

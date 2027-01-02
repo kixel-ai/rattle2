@@ -183,6 +183,8 @@ pub fn settle_all(
         let role = match (&ask.part, foreign) {
             (Part::Joined(it), _) => Role::Joined(it),
             (_, Some(it)) => Role::Linked(it),
+            // Only this entry may accept a MIR verdict without an image. It
+            // cannot authorize a link script, even when it names an axiom list.
             (Part::Library, None) if hosted && of.as_program => Role::Hosted,
             _ => Role::Library,
         };

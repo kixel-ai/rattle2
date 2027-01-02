@@ -1491,6 +1491,7 @@ fn helper_source_hash(name: &str) -> Result<Digest> {
     if name == "hosted_mir" {
         for path in [
             "hosted/make.py",
+            "mirtext/src/file.rt",
             "mirtext/src/json.rt",
             "mirtext/src/names.rt",
             "mirtext/src/print.rt",
@@ -1563,6 +1564,7 @@ fn helper_source_hash_at(checkout: &Path, name: &str) -> Result<Digest> {
     if name == "hosted_mir" {
         for path in [
             "hosted/make.py",
+            "mirtext/src/file.rt",
             "mirtext/src/json.rt",
             "mirtext/src/names.rt",
             "mirtext/src/print.rt",

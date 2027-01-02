@@ -423,6 +423,21 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Result<Standing, LedgerReject
         }
         Claim::Conditional { foreign, axioms } => {
             rests_on_proofs(session, aim)?;
+            if let Some((id, path)) = axioms {
+                let verdict = session.plan().step(*id);
+                if !verdict.is_some_and(|it| {
+                    it.kind == Kind::Verdict
+                        && it
+                            .outputs
+                            .first()
+                            .is_some_and(|output| path == &format!("{output}.axioms"))
+                }) {
+                    return Err(LedgerRejection::MissingOutput {
+                        step: name_of(session, *id),
+                        output: path.clone(),
+                    });
+                }
+            }
             Standing::Conditional(Conditional {
                 foreign: foreign.clone(),
                 axioms: Vec::new(),

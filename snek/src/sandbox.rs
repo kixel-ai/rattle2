@@ -28,6 +28,13 @@ mod marks;
 mod print;
 pub mod process;
 mod run;
+
+/// The committed list explains each assumption on a separate line.
+pub(crate) fn committed_axioms(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|it| !it.starts_with("    // Why: "))
+        .collect()
+}
 #[cfg(test)]
 pub(crate) mod test;
 mod tool;

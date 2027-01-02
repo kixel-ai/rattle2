@@ -216,6 +216,27 @@ helper() {
 helper mirtext
 helper interpret
 
+# Alter only the canonical kind, keeping a well-formed header and the original checksum.
+"$work/mirtext" program "$mir" test_program::main | jq -e '.provenance.kind == "proved-mir"' >/dev/null
+python3 - "$mir" "$work" <<'PYTHON'
+from pathlib import Path
+import sys
+data = Path(sys.argv[1]).read_bytes()
+header, payload = data.split(b"\n", 1)
+assert header.endswith(b" proved-mir")
+for kind in (b"unknown-mir", b"unproved-mir"):
+    (Path(sys.argv[2]) / kind.decode()).write_bytes(header.removesuffix(b"proved-mir") + kind + b"\n" + payload)
+(Path(sys.argv[2]) / "damaged").write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+PYTHON
+for kind in unknown-mir unproved-mir damaged; do
+	if "$work/mirtext" program "$work/$kind" test_program::main >"$work/log" 2>&1; then fail "accepted $kind"; fi
+	case $kind in
+	unknown-mir) says 'unknown MIR kind unknown-mir' ;;
+	unproved-mir) says 'attestation inconsistent with unproved-mir' ;;
+	damaged) says 'damaged MIR payload' ;;
+	esac
+done
+
 # The standalone interpreter accepts both the old positional seed and the explicit option. Its
 # reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really
 # injects a short read or EINTR over a small seed range.

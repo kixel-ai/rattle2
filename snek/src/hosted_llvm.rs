@@ -13,7 +13,7 @@ use mir2llvm::{
 };
 use rattle_ir::interface::{Interface, Parameter, Signature, Type, declared};
 use rattle_ir::pkg;
-use rattle_ir::syntax::{Callee, Operand, Program, Statement};
+use rattle_ir::syntax::Program;
 use rattle_ir::types::Types;
 use snek::Digest;
 use snek::plan::HostedCodegen;
@@ -29,60 +29,21 @@ pub(crate) const BACKEND_DIGEST: &str = env!("SNEK_HOSTED_DIGEST");
 // As in mir2llvm/examples/hosted.rs, allow whole compiler helpers to finish.
 const LIMIT: Duration = Duration::MAX;
 
-/// Joined bodies contain a forwarding function and an unresolved item ID
-/// for each C import. Give only the pinned runner's calls the names
-/// expected by the foreign import lowering. Their types come from the MIR.
-fn name_runner_import(program: &mut Program, path: &str, item: &str) -> Result<()> {
-    let name = declared(path);
-    if program.functions.contains_key(&name) {
-        return Ok(());
-    }
-    let wrapper = program
-        .functions
-        .get_mut(path)
-        .with_context(|| format!("missing runner import {path}"))?;
-    let Ok(
-        [
-            Statement::Call(dst, Callee::Function(callee, generics, _), args),
-            Statement::Return(Operand::Copy(result)),
-        ],
-    ) = wrapper.body.as_deref_mut()
-    else {
-        bail!("unsupported foreign wrapper for {path}")
-    };
-    ensure!(
-        callee == item
-            && generics.is_empty()
-            && dst == result
-            && *dst == wrapper.parameters
-            && args
-                .iter()
-                .copied()
-                .eq((0..wrapper.parameters).map(Operand::Copy)),
-        "unsupported foreign call in {path}"
-    );
-    *callee = name.clone();
-    let mut import = wrapper.clone();
-    import.body = Err(format!("unbound C import {path}"));
-    program.functions.insert(name, import);
-    Ok(())
-}
-
 /// Why `process.c` keeps each contract that the hosted runner takes as given of it.
 const IMPORTS: &str = include_str!("hosted_llvm/imports.axioms");
 
-/// Adds the C ABI declarations that `mirtext` intentionally leaves out of a package's
-/// `extern "Rattle"` imports. `mir2llvm` still needs their source signatures to lower
-/// calls, while the binding that this gives supplies the symbols that the linker resolves.
-fn add_snek_runner_imports(
-    program: &mut Program,
-    interface: &mut Interface,
-) -> Result<CheckedBinding> {
-    // process.c takes byte slices (pointer and length), then i32s, and returns i32.
-    // Check the pinned compiler's item IDs and MIR types before binding each symbol.
+type RunnerImport = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static str],
+);
+
+fn runner_imports() -> [RunnerImport; 6] {
     let descriptors: &[&str] = &["output", "errors", "cores"];
     let words: &[&str] = &["words"];
-    let imports = [
+    [
         (
             "snek_runner::foreign::spawn",
             "#15d65fc119ea594f",
@@ -125,10 +86,17 @@ fn add_snek_runner_imports(
             &["cwd"],
             &[],
         ),
-    ];
+    ]
+}
+
+/// Adds the C ABI declarations that `mirtext` intentionally leaves out of a package's
+/// `extern "Rattle"` imports. `mir2llvm` still needs their source signatures to lower
+/// calls, while the binding that this gives supplies the symbols that the linker resolves.
+fn add_snek_runner_imports(program: &Program, interface: &mut Interface) -> Result<CheckedBinding> {
+    // process.c takes byte slices (pointer and length), then i32s, and returns i32.
+    // Check the pinned compiler's item IDs and MIR types before binding each symbol.
     let mut binding = Binding::default();
-    for (path, item, symbol, slices, ints) in imports {
-        name_runner_import(program, path, item)?;
+    for (path, _, symbol, slices, ints) in runner_imports() {
         let import = declared(path);
         let mut types = Types::new(program);
         let (found, result) = types
@@ -254,14 +222,20 @@ fn with_hint(target: NativeTarget, error: String) -> anyhow::Error {
 /// the same joined bodies as `joined`, and has `os::thread_local::destroy_all` of the proven standard library besides.
 pub(crate) fn check_proven(
     entry: &str,
+    package: &[u8],
     joined: Option<&[u8]>,
     verdict: Option<&[u8]>,
     is_proven: bool,
-) -> Result<Option<JoinedProof>> {
+) -> Result<Option<(JoinedProof, Option<Interface>)>> {
     match (joined, verdict) {
         (None, None) if !is_proven => Ok(None),
         (Some(joined), Some(verdict)) => {
-            let proof = JoinedProof::compare(joined, verdict)
+            let expected = if entry == "snek_runner::hosted" {
+                pkg::MirKind::ConditionalMir
+            } else {
+                pkg::MirKind::ProvedMir
+            };
+            let proof = JoinedProof::compare(entry, joined, verdict, package, expected)
                 .map_err(|it| anyhow::anyhow!("nothing compiles `{entry}`: {it}"))?;
             Ok(is_proven.then_some(proof))
         }
@@ -364,7 +338,7 @@ impl Builder {
         entry: &str,
         level: u32,
         force: bool,
-        proof: Option<JoinedProof>,
+        proof: Option<(JoinedProof, Option<Interface>)>,
         lto: Lto,
         allocator: Allocator,
         count: NonZeroUsize,
@@ -395,7 +369,7 @@ impl Builder {
             Lto::Thin => b"lto-thin",
         };
         let key = Digest::of_parts([
-            b"snek hosted mir2llvm v5",
+            b"snek hosted mir2llvm v6",
             package,
             entry.as_bytes(),
             self.target.triple().as_bytes(),
@@ -423,24 +397,19 @@ impl Builder {
         }
         let temporary = tempfile::tempdir_in(self.cache.scratch())?;
         let work = temporary.path();
-        // `snek`'s verdict step emits the ordinary `mirtext program` JSON. Helper rebuild
-        // packages may use `rattle/hosted` JSON because they cross an `extern "Rust"` boundary.
-        // Accept both formats while keeping the format-specific readers strict.
-        let (mut program, mut interface) = match pkg::Package::read(package) {
-            Ok(package) => (package.program, Some(package.interface)),
-            Err(error) if entry.starts_with("snek_runner::") => {
-                bail!("snek_runner hosted package is not a full mirtext package: {error}")
-            }
-            Err(_) => (
-                pkg::program(package)
-                    .or_else(|_| pkg::hosted(package))
-                    .map_err(|it| anyhow::anyhow!(it))?,
-                None,
-            ),
-        };
+        let (mut proof, mut interface) =
+            proof.map_or((None, None), |(it, interface)| (Some(it), interface));
         let binding = if entry.starts_with("snek_runner::") {
+            let checked = proof
+                .as_mut()
+                .context("snek_runner needs its conditional verdict")?;
+            for (path, item, ..) in runner_imports() {
+                checked
+                    .name_import(path, item)
+                    .map_err(anyhow::Error::msg)?;
+            }
             Some(add_snek_runner_imports(
-                &mut program,
+                checked.program(),
                 interface
                     .as_mut()
                     .context("snek_runner hosted package has no interface")?,
@@ -460,9 +429,15 @@ impl Builder {
             },
             ..NativeOptions::new(machine)
         };
-        let input: Input = match proof {
-            Some(it) => it.of(&program).into(),
-            None => (&program).into(),
+        let unproved;
+        let input: Input = match &proof {
+            Some(it) => it.proven().into(),
+            None => {
+                unproved = pkg::unproved_program(package)
+                    .or_else(|_| pkg::hosted(package))
+                    .map_err(anyhow::Error::msg)?;
+                (&unproved).into()
+            }
         };
         let units = hosted::translate_units_with_request(input, entry, &options, count, &request)
             .map_err(|it| anyhow::anyhow!(it))?;

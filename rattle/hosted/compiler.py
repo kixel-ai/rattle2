@@ -126,6 +126,7 @@ set -euo pipefail
 compiler=$1
 export_dir=$2
 source bootstrap/steps.sh
+unproved_options "$compiler"
 hash_logic | compiler/proving/logic-hashes/quote.sh > build/compiler/proving/logic-hashes/src/lib.rt
 hash_compiler | compiler/cli/source-hash/quote.sh > build/compiler/cli/source-hash/src/lib.rt
 mkdir -p "$export_dir"
@@ -166,13 +167,13 @@ def main(export=None, out=None, join=None, hosted_mir=None):
     shutil.copyfile(export / "antt.shims", out / "antt.shims")
 
     # The same direct dependencies as steps.compiler_labels and lines/make.py.
-    common = "core std codegen object base encoding interpreter limits mir resolve syntax types mir_library file_header"
+    common = "core std codegen object base encoding interpreter limits mir resolve syntax types mir_library file_header cli link_versions"
     programs = {
         "join": (str(OURS / "corpus/join/src/main.rt"), common),
-        "hosted_mir": (hosted_sources(), "core std foreign mir_library codegen object base encoding limits mir"),
+        "hosted_mir": (hosted_sources(), "core std foreign mir_library codegen object base encoding limits mir cli file_header link_versions"),
         "mirtext": (str(OURS / "mirtext/src/main.rt"), common),
         "interpret": (str(OURS / "interpret/src/main.rt"), common),
-        "lines": (str(OURS / "lines/src/main.rt"), "core std base codegen driver encoding engine files limits mir mir_library object pool resolve syntax"),
+        "lines": (str(OURS / "lines/src/main.rt"), "core std base cli codegen driver encoding engine files limits mir mir_library object pool resolve syntax"),
     }
     for name, (root, uses) in programs.items():
         deps = uses.split()

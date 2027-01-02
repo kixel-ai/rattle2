@@ -5,7 +5,8 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
-use base::{IdVec, ItemId, SourceFile, Span};
+use base::{ItemId, SourceFile, Span};
+use cli::mir_file;
 use codegen::Unit;
 use driver::Session;
 use engine::Mode;
@@ -21,9 +22,6 @@ use std::fs;
 use std::process::ExitCode;
 use std::thread::Builder;
 use syntax::{Item, ItemKind, Parameter, PatternKind};
-
-/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
-type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
 /// What `make.py` adds to where a statement starts in its file, and to its length times 2^32.
 const MARK: u64 = 1 << 63;
@@ -87,8 +85,8 @@ fn run(words: &[String]) -> Result<(), String> {
     }
 
     let main = ItemId::root(&words[words.len() - 2]).child("main");
-    let file: MirFile = ((limits, main), (IdVec::from_vec(units), Rope::from_vec(encoding::list_to_bytes::<Bodies>(&[], 0))));
-    for (path, bytes) in [(&words[0], encoding::to_bytes(&file)), (&words[1], text.into_bytes())] {
+    let file = mir_file::unproved((limits, main), units, Rope::from_vec(encoding::list_to_bytes::<Bodies>(&[], 0)));
+    for (path, bytes) in [(&words[0], file), (&words[1], text.into_bytes())] {
         fs::write(path, bytes).map_err(|error| format!("can't write {path}: {error}"))?;
     }
     Ok(())

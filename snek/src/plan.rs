@@ -148,8 +148,7 @@ pub enum Mode {
     Foreign,
     /// Link the foreign code of the last one, a program, and prove it, given just the axioms that are committed.
     Linked(Foreign),
-    /// Prove a program with foreign code where its image can't be linked: the theorem and the types of each crate under the foreign
-    /// contracts, and no verdict.
+    /// Obtain a conditional MIR verdict without linking a foreign image.
     HostedLinked {
         /// How to compile it, if an executable was explicitly requested. Only `snek_runner` can be.
         executable: Option<Level>,
@@ -1016,8 +1015,23 @@ impl Plan {
             Mode::HostedLinked { executable } => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.typing(&mut own, &planned, logic);
-                self.hosted_linked(&crates, last, &own, &planned, tools, *executable);
+                let foreign = foreign_of(&planned, [&own]);
+                let path = own.file("mir");
+                let mut options = words(["--mir"]);
+                options.extend(each("--axiom", foreign.iter().cloned()));
+                let mir = self.verdict(&own, &planned, logic, &path, options, None);
+                self.export(format!("{}.mir", own.stem), mir, path.clone());
+                let axioms = (!foreign.is_empty()).then(|| {
+                    let list = format!("{path}.axioms");
+                    self.export(format!("{}.mir.axioms", own.stem), mir, list.clone());
+                    (mir, list)
+                });
+                let mut proof = proof_of(&planned, &own);
+                proof.push(mir);
+                self.aim(&last.folder, Claim::Conditional { foreign, axioms }, proof);
+                if let Some(level) = executable {
+                    self.hosted_linked(&crates, last, &own, &planned, tools, (mir, *level));
+                }
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
@@ -1202,6 +1216,7 @@ impl Plan {
         options: Vec<String>,
         image: Option<From>,
     ) -> StepId {
+        let lists_axioms = image.is_some() || options.iter().any(|it| it == "--axiom");
         let mut draft = Draft::proof(Kind::Verdict, "verdict", own, output);
         draft
             .add(words(["--crate-name", &own.name]))
@@ -1234,6 +1249,8 @@ impl Plan {
         let mut outputs = vec![output.to_owned()];
         if let Some(image) = image {
             draft.inputs.insert(IMAGE.to_owned(), image);
+        }
+        if lists_axioms {
             outputs.push(format!("{output}.axioms"));
         }
         self.push(draft.done(outputs))
@@ -1260,9 +1277,7 @@ impl Plan {
         (joined, list)
     }
 
-    /// A foreign verdict requires an x86 image. Check the crate theorem and typing
-    /// under its foreign contracts, as for a library. Only the unproved executable
-    /// uses the joined bodies, never a claim about a whole-program verdict.
+    /// The separate hosted entry needs the runner's full interface to bind its six C imports.
     fn hosted_linked(
         &mut self,
         crates: &[Crate],
@@ -1270,22 +1285,9 @@ impl Plan {
         own: &Planned,
         below: &[Planned],
         tools: &Tools,
-        executable_level: Option<Level>,
+        (verdict, level): (StepId, Level),
     ) {
-        let proof = proof_of(below, own);
-        self.aim(
-            &last.folder,
-            Claim::Conditional {
-                foreign: foreign_of(below, [own]),
-                axioms: None,
-            },
-            proof,
-        );
-        let Some(_level) = executable_level else {
-            return;
-        };
-
-        let path = own.file("mir");
+        let path = own.file("whole");
         let mir = self.joined(own, below, &path, tools);
         let expansion_step = self.expansion(last, own, below);
         let expansion = own.file("expansion");
@@ -1334,12 +1336,22 @@ impl Plan {
             kept: None,
         });
 
+        let mut inputs = self.hosted_prints(
+            own,
+            &entry,
+            mirtext,
+            [
+                (HOSTED_JOINED, mir, &path, None),
+                (HOSTED_PROVEN, verdict, &own.file("mir"), None),
+            ],
+        );
+        inputs.insert(package, From::Step(step));
         let executable = format!("proofs/{}", own.stem);
         let hosted = self.push(Step {
             kind: Kind::Build,
             crate_name: own.stem.clone(),
-            command: self.hosted_build_command(&entry, None, false, true),
-            inputs: [(package.clone(), From::Step(step))].into(),
+            command: self.hosted_build_command(&entry, Some(level), true, true),
+            inputs,
             outputs: vec![executable.clone()],
             has_checkout: false,
             kept: None,
@@ -1444,7 +1456,7 @@ impl Plan {
     fn object(&mut self, crates: &[Crate], last: &Crate) -> (Vec<Planned>, StepId, String) {
         let planned = self.compiled(crates, last);
         let object = format!("proofs/{}.o", last.name());
-        let mut command = words([RATTLE, "object", "--output", &object]);
+        let mut command = words([RATTLE, "object", "--output", &object, "--unproved"]);
         command.extend(words(["--crate-name", last.name()]));
         command.extend(words(["--library-crates", &library().join(",")]));
         command.extend(words(["-O3", "--whole-program"]));
@@ -1965,9 +1977,19 @@ impl Plan {
             (HOSTED_JOINED, joined, &*whole, None),
             (HOSTED_PROVEN, mir, path, None),
         ];
+        self.hosted_prints(own, &entry, mirtext, printed)
+    }
+
+    fn hosted_prints<const N: usize>(
+        &mut self,
+        own: &Planned,
+        entry: &str,
+        mirtext: StepId,
+        printed: [(&str, StepId, &str, Option<&str>); N],
+    ) -> BTreeMap<String, From> {
         let print = |(extension, step, path, more): (&str, StepId, &str, Option<&str>)| {
             let output = format!("proofs/{}{extension}", own.stem);
-            let mut command = words(["hosted-mirtext", "program", path, &entry]);
+            let mut command = words(["hosted-mirtext", "program", path, entry]);
             command.extend(more.map(str::to_owned));
             let step = self.push(Step {
                 kind: Kind::Build,

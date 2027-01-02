@@ -9,6 +9,7 @@
 mod checked;
 mod docs;
 mod interface;
+mod file;
 mod json;
 mod layout;
 mod names;
@@ -17,21 +18,13 @@ mod private;
 mod tree;
 mod variance;
 
-use base::{IdVec, ItemId};
-use codegen::Unit;
 use crate::json::object;
-use limits::CompilationConfig;
-use mir_library::Bodies;
-use object::Rope;
 use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
-type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
-
 /// The one that `rattle-ir/src/pkg.rs` reads. Any change of what a package has needs another.
-const SCHEMA_VERSION: u32 = 3;
+const SCHEMA_VERSION: u32 = 4;
 
 /// `package` writes the functions and all that they call, with the public items of CRATE and what those need of the others.
 /// `program` leaves out the public items. `slice` writes a function and what it calls to OUTPUT, for `rattle/interpret`.
@@ -59,20 +52,12 @@ fn execute(words: &[String]) -> Result<String, String> {
         return Err(String::from(USAGE));
     }
     let path = &words[1];
-    let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
-    let Ok(file) = encoding::from_bytes::<MirFile>(&bytes) else {
-        return Err(format!("{path} isn't a file of MIR"));
-    };
-    let ((limits, _), (crates, hints)) = file;
+    let (limits, crates, hints, provenance) = file::read(path)?;
     let units = crates.as_slice();
-
-    let Ok(hints) = encoding::list_from_bytes::<Bodies>(hints.to_vec().as_slice()) else {
-        return Err(format!("the hints in {path} are damaged"));
-    };
 
     match (words[0].as_str(), words.len()) {
         ("list", 2) => Ok(print::names(units)),
-        ("program", 3..) => write(vec![(String::from("program"), print::package(units, &hints, &words[2..], &[], &mut Vec::new(), &mut Vec::new())?)]),
+        ("program", 3..) => write(provenance, vec![(String::from("program"), print::package(units, &hints, &words[2..], &[], &mut Vec::new(), &mut Vec::new())?)]),
         ("package", _) => {
             let end = words.iter().position(|it| it == "--").unwrap_or(0);
             if end < 6 || end % 3 != 0 || end + 1 == words.len() {
@@ -80,7 +65,7 @@ fn execute(words: &[String]) -> Result<String, String> {
             }
             let functions = &words[end + 1..];
             let interface = interface::read(units, &hints, &words[2], &words[3], &words[4], &words[5], &words[6..end], functions)?;
-            write(vec![
+            write(provenance, vec![
                 (String::from("interface"), interface.json),
                 (String::from("program"), interface.program),
                 (String::from("targets"), interface.targets),
@@ -96,7 +81,8 @@ fn execute(words: &[String]) -> Result<String, String> {
     }
 }
 
-fn write(mut parts: Vec<(String, String)>) -> Result<String, String> {
+fn write(provenance: String, mut parts: Vec<(String, String)>) -> Result<String, String> {
+    parts.push((String::from("provenance"), provenance));
     parts.push((String::from("schema_version"), format!("{SCHEMA_VERSION}")));
     Ok(format!("{}\n", object(&parts)?))
 }

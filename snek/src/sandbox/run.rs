@@ -48,10 +48,7 @@ pub(super) fn axioms(work: &Work<'_>, args: &[String], text: &mut String) -> Res
     let path = work.path(relative(committed)?);
     let listed = fs::read_to_string(work.path(relative(list)?))?;
     let expected = if path.try_exists()? {
-        fs::read_to_string(path)?
-            .split_inclusive('\n')
-            .filter(|s| !s.starts_with("    // Why: "))
-            .collect::<String>()
+        super::committed_axioms(&fs::read_to_string(path)?)
     } else {
         String::new()
     };

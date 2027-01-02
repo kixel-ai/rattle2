@@ -648,10 +648,9 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
         older.take(&out.join(program))?;
         older.take(&out.join(format!("{program}.mir")))?;
     }
-    // Hosted foreign executables are explicitly unproved. The proof-only
-    // pass has no export yet, but a failure must retire the old build too.
+    // A failed conditional MIR proof must retire the hosted executable too.
     for aim in plan.aims() {
-        if matches!(aim.claim, Claim::Conditional { axioms: None, .. })
+        if matches!(aim.claim, Claim::Conditional { .. })
             && let Some(program) = proof_program(plan, aim)
         {
             older.take(&out.join(format!("{program}-unproved")))?;
@@ -874,6 +873,18 @@ impl Host {
             return Ok(standing);
         };
         let list = fs::read_to_string(self.store.file(list)?)?;
+        if self.hosted_by_default()
+            && let Some(foreign) = ours.and_then(|it| self.manifest.foreign(it))
+        {
+            let path = self.repo.root.join(folder).join(&foreign.axioms);
+            let committed = fs::read_to_string(&path)
+                .with_context(|| format!("can't read {}", path.display()))?;
+            ensure!(
+                list == sandbox::committed_axioms(&committed),
+                "the conditional MIR verdict rests on other axioms than {}",
+                path.display()
+            );
+        }
         Ok(standing.named(&list)?)
     }
 
@@ -1432,8 +1443,7 @@ impl Host {
             };
             if let (Mode::HostedLinked { .. }, Some(last), None) = (&own, crates.last(), proved) {
                 foreign_image_unchecked = true;
-                let why =
-                    "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n";
+                let why = "its foreign image is only checked on x86-64 Linux\n";
                 notes.push(Note {
                     step: last.name().to_owned(),
                     text: why.to_owned(),

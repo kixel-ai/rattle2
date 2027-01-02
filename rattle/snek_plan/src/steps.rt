@@ -5,7 +5,7 @@ use crate::draft::{Draft, joined};
 use snek_ledger::command::{
     AN_ANTT, AN_BODIES, AN_CHECKED_LOGIC, AN_CODEGEN_INTERFACE, AN_CODEGEN_OUTPUT, AN_CONTRACTS, AN_CRATE_NAME, AN_EXPORT_OUTPUT,
     AN_INTERFACE, AN_LIBRARY_CRATES, AN_LOGIC, AN_LOGIC_HASHES, AN_MIR, AN_NOTES, AN_NO_FALLBACK, AN_O3, AN_OUTPUT, AN_SPEC, AN_TESTS, AN_THREADS,
-    AN_UNTRACKED, AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
+    UNPROVED, AN_UNTRACKED, AN_WHOLE_PROGRAM, BODIES, CONTRACTS, INTERFACE, RATTLE, THEOREM, TYPING, VERDICT,
 };
 use snek_ledger::ledger::{Source, copies, copy};
 
@@ -78,7 +78,6 @@ pub const MAIN: [u8; 6] = *b"::main";
 pub const DESTROY: [u8; 29] = *b"os::thread_local::destroy_all";
 /// What builds that, after which come its entry, the backend's hash and how it compiles.
 pub const HOSTED_BUILD: [u8; 24] = *b"__snek_hosted_llvm_build";
-pub const AN_UNPROVED: [u8; 10] = *b"--unproved";
 pub const AN_LTO: [u8; 5] = *b"--lto";
 pub const NO_LTO: [u8; 4] = *b"none";
 pub const AN_ALLOCATOR: [u8; 11] = *b"--allocator";
@@ -574,7 +573,7 @@ pub fn hosted_build(it: &Crate, backend: &[u8], packed: usize, whole: usize, pro
     draft.say(&HOSTED_BUILD);
     draft.say(&joined(&it.name, &MAIN, &[], &[]));
     draft.say(backend);
-    draft.say(&AN_UNPROVED);
+    draft.say(&UNPROVED);
     option(&mut draft, &AN_LTO, &NO_LTO);
     option(&mut draft, &AN_ALLOCATOR, &SYSTEM);
     option(&mut draft, &AN_CGUS, &ONE);

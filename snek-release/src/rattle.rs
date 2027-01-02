@@ -142,7 +142,7 @@ pub fn check(
                     ));
                     continue;
                 }
-                Baseline::Loaded(package) => *package,
+                Baseline::Loaded(package) | Baseline::Third(package) => *package,
                 Baseline::First(package) => {
                     baseline_schema = Some(1);
                     report.notes.push(format!(
@@ -535,6 +535,7 @@ enum Baseline {
     First(Box<Package>),
     /// Of schema 2, which omitted non-exhaustive metadata.
     Second(Box<Package>),
+    Third(Box<Package>),
     OlderSchema {
         version: u32,
     },
@@ -690,6 +691,7 @@ fn load(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<Package> {
         Baseline::Loaded(package) => Ok(*package),
         Baseline::First(_) => bail!("MIR package uses older schema 1"),
         Baseline::Second(_) => bail!("MIR package uses older schema 2"),
+        Baseline::Third(_) => bail!("MIR package uses older schema 3"),
         Baseline::OlderSchema { version } => bail!("MIR package uses older schema {version}"),
     }
 }
@@ -787,6 +789,11 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
         if version == 2 {
             return Ok(Baseline::Second(Box::new(
                 snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
+            )));
+        }
+        if version == 3 {
+            return Ok(Baseline::Third(Box::new(
+                snek_semver::read_v3(bytes).map_err(anyhow::Error::msg)?,
             )));
         }
         return Ok(Baseline::OlderSchema { version });

@@ -2,8 +2,7 @@
 use super::*;
 const BEFORE: &str = "            walk.go_to(function.end_of(point));\n            if has_flags {\n                flags::clear_lent_flags";
 const MARK: &str = "            let span = function.site(point).span();\n            let length = match statement {\n                Statement::Drop(..) | Statement::Unpack(..) | Statement::Exit(_) | Statement::Return(_) => {\n                    (span.len() as u64).min((1 << 28) - 1)\n                }\n                _ => 0,\n            };\n            let mark = (1 << 63) + (length << 32) + span.start() as u64;\n            self.set(self.temporaries.count, Rvalue::Operand(Operand::Constant(mir::Ty::Usize, mark)));\n";
-pub(super) const USES: &str =
-    "base,codegen,driver,encoding,engine,files,limits,mir,mir_library,object,pool,resolve,syntax";
+pub(super) const USES: &str = "base,cli,codegen,driver,encoding,engine,files,limits,mir,mir_library,object,pool,resolve,syntax";
 pub(super) fn lower(work: &Work<'_>) -> Result<String> {
     fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
         fs::create_dir(dst)?;

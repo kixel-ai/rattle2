@@ -269,29 +269,56 @@ fn a_hosted_program_stays_conditional_after_removing_the_last_extern() {
 
 #[test]
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
-fn only_the_hosted_entry_accepts_theorem_and_typing_without_an_image() {
+fn only_the_hosted_entry_accepts_a_conditional_mir_verdict_without_an_image() {
     let world = World::new(TWO);
+    // Use the pinned compiler's assembly proof, adding one C call so the
+    // verdict has both machine code and a named conditional contract.
+    let example = world
+        .host
+        .library
+        .pins
+        .checkout
+        .join("rattle/tests/programs/assembly/fma");
+    let top = world.disk.path().join("top");
+    fs::create_dir(top.join("specs")).unwrap();
+    fs::copy(example.join("specs/Lib.antt"), top.join("specs/Lib.antt")).unwrap();
+    let proof = fs::read_to_string(example.join("proofs/Lib.antt")).unwrap();
     fs::write(
-        world.disk.path().join("top/src/main.rt"),
-        "unsafe extern \"C\" { safe fn far() -> u8; }\nfn main() -> u8 { far() }\n",
+        top.join("proofs/Lib.antt"),
+        proof.replace("Rattle.fma.", "Rattle.top."),
     )
     .unwrap();
+    let source = fs::read_to_string(example.join("src/main.rt")).unwrap();
+    let (functions, _) = source.rsplit_once("#[unconfined]").unwrap();
+    fs::write(
+        top.join("src/main.rt"),
+        format!("{functions}unsafe extern \"C\" {{ safe fn far() -> u8; }}\n#[unconfined]\nfn main() -> u8 {{ if seven() != 0 {{ far() }} else {{ 0 }} }}\n"),
+    ).unwrap();
     let told = world.crates(2);
     let (plan, asks) = world.plan(&told, &Mode::HostedLinked { executable: None });
+    let (_, step) = plan
+        .steps()
+        .find(|(_, it)| it.kind == Kind::Verdict)
+        .unwrap();
+    assert!(!step.command.iter().any(|it| it == "--image"));
+    assert_eq!(step.outputs, ["proofs/top.mir", "proofs/top.mir.axioms"]);
     let (said, passed) = world.says(&plan, &asks, Action::Prove);
     assert!(passed, "{said:?}");
     if crate::is_native() {
         assert_eq!(said, Verdict::Wrong);
         return;
     }
-    assert_eq!(said, Verdict::Conditional(vec!["top".to_owned()], None));
+    assert!(
+        matches!(said, Verdict::Conditional(ref names, Some(_)) if names == &["top"]),
+        "{said:?}"
+    );
 
     // The very same theorem bytes from a file do not establish that this plan proved them.
     let cut = world.cut(
         &plan,
         &asks,
         Action::Prove,
-        |step| step.kind == Kind::Typing && step.crate_name == "top",
+        |step| step.kind == Kind::Verdict && step.crate_name == "top",
         "top.theorem",
     );
     let (said, passed) = world.says(&cut, &asks, Action::Prove);

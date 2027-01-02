@@ -11,6 +11,9 @@ pub const THEOREM: [u8; 7] = *b"theorem";
 pub const TYPING: [u8; 6] = *b"typing";
 pub const VERDICT: [u8; 7] = *b"verdict";
 
+// For object and hosted builds only. Never a proof option.
+pub const UNPROVED: [u8; 10] = *b"--unproved";
+
 // The options that such a step can have, and still be a proof. Rattle takes no short forms of its options, so one that isn't here
 // is `--trial`, or one that nobody has looked at yet.
 pub const AN_OUTPUT: [u8; 8] = *b"--output";

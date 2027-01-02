@@ -14,7 +14,7 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 
 /// The only version that this reads. `HOSTED_VERSION` in `rattle/hosted/src/main.rt` is the one that is written.
-pub const HOSTED_VERSION: u32 = 1;
+pub const HOSTED_VERSION: u32 = 2;
 
 /// What the compiler starts the name of each shim with.
 const PREFIX: &str = "rattle_shim_";
@@ -29,6 +29,7 @@ struct Version {
 struct Hosted<'a> {
     #[serde(rename = "hosted_version")]
     _version: u32,
+    provenance: super::Provenance,
     #[serde(borrow)]
     program: Vec<wire::Item<'a>>,
     shims: Vec<Import>,
@@ -62,7 +63,7 @@ pub fn hosted(json: &[u8]) -> Result<Program> {
             ty.discriminants = (0..ty.variants.len() as i64).collect();
         }
     }
-    let mut program = decode::program(&whole.program)?;
+    let mut program = decode::program(&whole.program, whole.provenance)?;
     let mut symbols = BTreeSet::new();
     for it in whole.shims {
         let path = it.function.clone();

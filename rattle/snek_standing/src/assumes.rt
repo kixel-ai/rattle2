@@ -1,12 +1,12 @@
 //! Whether the steps of a plan are those of a proof that takes the contracts of foreign functions as given.
 
-use snek_builds::foreign::{Foreign, IMPORTS, Joining, Written, axioms, axioms_of, foreign_of, image, imports, join, object, shims, shims_of};
+use snek_builds::foreign::{Foreign, IMPORTS, Joining, Written, axioms, axioms_of, foreign_of, hosted, image, imports, join, mir_axioms, object, shims, shims_of};
 use snek_ledger::ledger::{Ledger, Source, copy};
 use snek_ledger::settle::{Aim, Claim};
 use snek_plan::covers::{Subject, are_libraries, is, is_chain, split};
 use snek_plan::crates::{Crate, is_same};
 use snek_plan::memo::Checked;
-use snek_plan::steps::{Planned, bodies, interface, theorem_of_program, typing};
+use snek_plan::steps::{Planned, bodies, interface, theorem_of_program};
 
 /// What a conditional proof is of. It is what was asked for, and no part of the plan.
 #[derive(Clone, Copy)]
@@ -17,7 +17,7 @@ pub enum Role<'a> {
     Linked(&'a Foreign),
     /// A program that is added to an image which someone else linked.
     Joined(&'a Joining),
-    /// A program whose theorem and types are checked without a linked image or an axiom list.
+    /// A program whose verdict writes MIR without a linked image.
     Hosted,
 }
 
@@ -65,7 +65,18 @@ fn is_library(aim: &Aim, of: &Subject, made: &[Planned]) -> bool
     }
 }
 
-/// A hosted program has exactly the program proof steps. Typing consumes this theorem in place of a linked verdict.
+/// The claim must point to this verdict's own list when it takes foreign contracts.
+fn lists(aim: &Aim, one: &Crate, step: usize, empty: bool) -> bool
+    ensures { result ≡ true → specs.Lists aim.now one.now step empty }
+{
+    match &aim.claim {
+        Claim::Conditional(None) => empty,
+        Claim::Conditional(Some(place)) => !empty && place.step == step && is_same(&place.path, &mir_axioms(one)),
+        _ => false,
+    }
+}
+
+/// A hosted program has the same program proof steps with a MIR verdict instead of a linked image.
 fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned]) -> bool
     requires { length made.now ≤ length aim.now.needs / 5 }
     ensures { result ≡ true → specs.IsHosted it.now.steps aim.now of.now made.now }
@@ -75,8 +86,12 @@ fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned]) -> bool
     if !of.as_program || made.len() + 1 != of.chain.len() || needs.len() - at != 4 {
         return false;
     }
-    let Claim::Conditional(None) = &aim.claim else { return false };
     let one = &of.chain[made.len()];
+    let names = foreign_of(&of.chain);
+    let verdict = needs[at + 3];
+    if !lists(aim, one, verdict, names.is_empty()) {
+        return false;
+    }
     let has_interface = is(it, needs, needs[at], &interface(one, true, made));
     if !has_interface {
         return false;
@@ -90,7 +105,7 @@ fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned]) -> bool
     if !has_theorem {
         return false;
     }
-    is(it, needs, needs[at + 3], &typing(one, &of.logic, made, checked))
+    is(it, needs, verdict, &hosted(one, &of.logic, made, (needs[at + 1], checked), &names))
 }
 
 /// Whether the claim is that of a program in an image that someone else linked.

@@ -5,7 +5,8 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
-use base::{IdVec, ItemId};
+use base::ItemId;
+use cli::{header, mir_file};
 use codegen::{Named, Unit};
 use file_header::Header;
 use limits::CompilationConfig;
@@ -13,9 +14,6 @@ use mir_library::{Bodies, Foreign};
 use object::Rope;
 use std::fs;
 use std::process::ExitCode;
-
-/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
-type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -44,8 +42,8 @@ fn join(words: &[String]) -> Result<(), String> {
     let Some(limits) = limits else { return Err(String::from("there is no file")) };
     let hints = Rope::from_vec(encoding::list_to_bytes(&hints, 0));
     let main = ItemId::root(&words[1]).child("main");
-    let file: MirFile = ((limits, main), (IdVec::from_vec(units), hints));
-    fs::write(&words[0], encoding::to_bytes(&file)).map_err(|error| format!("can't write {}: {error}", words[0]))
+    let file = mir_file::unproved((limits, main), units, hints);
+    fs::write(&words[0], file).map_err(|error| format!("can't write {}: {error}", words[0]))
 }
 
 /// As `disk::read_with_limits` in `compiler/cli` does.
@@ -56,15 +54,19 @@ fn read(path: &str) -> Result<(CompilationConfig, Unit, Option<Bodies>), String>
     if let Some(len) = mir_library::without_directory(&file) {
         file.truncate(len);
     }
-    let (header, rest) = Header::split(&file).ok_or_else(damaged)?;
-    let (_, rest) = file_header::split_versions(rest).ok_or_else(damaged)?;
+    let (header, _) = Header::split(&file).ok_or_else(damaged)?;
+    let kind = if header.kind == b"mir" {
+        header::Kind::Mir
+    } else if header.kind == b"bodies" {
+        header::Kind::Bodies
+    } else {
+        return Err(damaged());
+    };
+    let (_, rest) = header::check(path, &file, kind)?;
     let (limits, rest) = codegen::split_limits(rest).ok_or_else(damaged)?;
     if header.kind == b"mir" {
         let (unit, _) = encoding::from_bytes::<(Unit, Foreign)>(rest).map_err(|_| damaged())?;
         return Ok((limits, unit, None));
-    }
-    if header.kind != b"bodies" {
-        return Err(damaged());
     }
     let bodies = encoding::from_bytes::<Bodies>(rest).map_err(|_| damaged())?;
     let mut functions = Vec::new();

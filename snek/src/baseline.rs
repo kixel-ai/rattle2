@@ -99,6 +99,11 @@ fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
             snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
         ));
     }
+    if version == 3 {
+        return Ok(Baseline::Loaded(
+            snek_semver::read_v3(bytes).map_err(anyhow::Error::msg)?,
+        ));
+    }
     if version < pkg::SCHEMA_VERSION {
         return Ok(Baseline::OlderSchema { version });
     }

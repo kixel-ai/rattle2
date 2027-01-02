@@ -23,8 +23,15 @@ fn damaged(what: impl Into<String>) -> Fault {
     Fault::Damaged(what.into())
 }
 
-pub fn program(items: &[wire::Item]) -> std::result::Result<Program, String> {
-    let mut program = Program::default();
+pub fn program(
+    items: &[wire::Item],
+    provenance: super::Provenance,
+) -> std::result::Result<Program, String> {
+    provenance.validate()?;
+    let mut program = Program {
+        provenance,
+        ..Program::default()
+    };
     for item in items {
         let (name, done) = match item {
             wire::Item::Function(it) => {

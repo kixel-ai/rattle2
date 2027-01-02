@@ -1,7 +1,7 @@
 -- The steps around a program's foreign code. Each function adds to a step what one in `src/foreign.rt` does.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌
 from Rattle.snek_builds.types use
-    foreign-AXIOMS as AXIOMS, foreign-DOT_AXIOMS as DOT_AXIOMS,
+    foreign-AXIOMS as AXIOMS, foreign-DOT_AXIOMS as DOT_AXIOMS, foreign-MIR_AXIOMS as MIR_AXIOMS,
     foreign-DOT_O as DOT_O, foreign-DOT_RS as DOT_RS, foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining,
     foreign-LIST_IMPORTS as LIST_IMPORTS, foreign-OBJECT as OBJECT, foreign-SHIMS as SHIMS,
     foreign-Written as Written, words-IMAGE as IMAGE
@@ -9,15 +9,15 @@ from Rattle.snek_ledger.specs.Commands use Text
 from Rattle.snek_ledger.types use
     File, command-AN_AXIOM as AN_AXIOM, command-AN_CRATE_NAME as AN_CRATE_NAME, command-AN_FOREIGN_STACK as AN_FOREIGN_STACK,
     command-AN_IMAGE as AN_IMAGE, command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_O3 as AN_O3,
-    command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM
+    command-AN_MIR as AN_MIR, command-UNPROVED as UNPROVED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Steps use
     in_library, in_proofs, links, named, nothing, option, read, root, say, sources, start, starts_verdict, write
 from Rattle.snek_plan.types use
     crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic, draft-Draft as Draft, steps-ACCESS as ACCESS,
-    steps-ALLOC as ALLOC, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-ARENA as ARENA, steps-CORE as CORE, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
+    steps-ALLOC as ALLOC, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-ARENA as ARENA, steps-CORE as CORE, steps-DOT_MIR as DOT_MIR, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
     steps-IN_CRATES as IN_CRATES, steps-OS as OS, steps-Planned as Planned, steps-RTB as RTB, steps-SLASH as SLASH, steps-STD as STD
-from RattleGenerated.Prelude use Bool, None, Option, Some, cond, ltb, ◌%◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, length, ltb, ◌%◌
 from std.List use List, [], ◌++◌, ◌∷◌
 
 -- ---- A number
@@ -61,7 +61,7 @@ library_bodies it =
 
 abbrev pub opens_object : Crate → Draft
 opens_object one =
-    let a = option AN_CRATE_NAME one.name (start OBJECT (object_of one)) in
+    let a = option AN_CRATE_NAME one.name (say UNPROVED (start OBJECT (object_of one))) in
     say AN_WHOLE_PROGRAM (say AN_O3 (option AN_LIBRARY_CRATES ALL_OF_LIBRARY a))
 
 abbrev pub object : Crate → List Planned → ℕ → Draft
@@ -91,6 +91,16 @@ image foreign written = write IMAGE (read_written written (read_files foreign.so
 abbrev pub each_axiom : List Text → Draft → Draft
 each_axiom [] it = it
 each_axiom (first ∷ rest) it = each_axiom rest (option AN_AXIOM first it)
+
+abbrev pub mir_axioms : Crate → Text
+mir_axioms one = in_proofs one.name MIR_AXIOMS
+
+-- Checks the same theorems without an image and lists exactly the axioms taken.
+abbrev pub hosted : Crate → Logic → List Planned → ℕ → ℕ → List Text → Draft
+hosted one logics made compiled checked names =
+    let a = say AN_MIR (starts_verdict one logics (in_proofs one.name DOT_MIR)) in
+    let b = links one made compiled checked (each_axiom names a) in
+    cond (eqb (length names) 0) b (write (mir_axioms one) b)
 
 abbrev pub opens_join : Crate → Logic → Joining → Draft
 opens_join one logics joining =

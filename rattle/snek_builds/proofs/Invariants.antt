@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use length, ◌++◌, ◌≡◌, ◌≤◌
 from Rattle.snek_builds.crate.given use
-    foreign-foreign_of-given, foreign-image-given, foreign-join-given, foreign-object-given, words-digits-size-type, words-short-given
+    foreign-foreign_of-given, foreign-image-given, foreign-hosted-given, foreign-join-given, foreign-object-given, words-digits-size-type, words-short-given
 from Rattle.snek_builds.specs.Foreign use each_axiom, each_body, foreign_of, read_files, read_written
 
 abbrev pub words-digits-size {𝓁} : words-digits-size-type {𝓁}
@@ -25,6 +25,11 @@ abbrev pub foreign-image {𝓁} : foreign-image-given {𝓁, _}
 foreign-image = record {
   sources = λ now. read_files now.sources-iterator now.draft ≡ read_files now.args.foreign.now.sources now.draft-initial;
   written = λ now. read_written now.written-iterator now.draft ≡ read_written now.args.written.now now.draft-initial
+}
+
+abbrev pub foreign-hosted {𝓁} : foreign-hosted-given {𝓁, _}
+foreign-hosted = record {
+  loop-axiom = λ now. each_axiom now.axiom-iterator now.draft ≡ each_axiom now.args.names.now now.draft-initial
 }
 
 abbrev pub foreign-join {𝓁} : foreign-join-given {𝓁, _}

@@ -14,7 +14,7 @@ skipped = ["rattle/corpus"]
 
 # The Rattle that proves all of them, by its commit in https://github.com/kixel-ai/rattle.
 [rattle]
-commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
+commit = "33285e071de3e331ab66eb60e43e13c79de45b98"
 
 # For each host, the compiler of that commit, and the bundle of it with its logic and standard library, checked and proven there.
 # `just stdlib` builds the bundles of x86-64 Linux and macOS, and `just packages` and then `just stdlib-arm64` the ARM64 Linux one.
@@ -25,9 +25,9 @@ commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
 #
 # `just bootstrap` built this compiler, and others got the same file: https://github.com/anthropics/rattle/issues/13
 [rattle.hosts.x86_64-linux]
-compiler = "25a3940b57e9a25d235044d48c39a8138f59a3fd089693214806438998d8fd64"
-stdlib = "852cb01cb44b8a28d4e028cf26ba80158e66c068c591477698773abb26357c47"
-manifest = "67989e68802f9173360e779e05470f325068b1f197ec52fb2c105436a2189dba"
+compiler = "37c070f323091c815305477d4764ec151094bb15b4320530d9c657fc0fa1b2b1"
+stdlib = "3015caf41f4c52c583a39f937f31e47b4ebe61951c8b922cc1b9fbcdafb6c95f"
+manifest = "a41f4f974e81d505720797990821d7d1ce5a52fced6ffa921531e96c1eff078f"
 
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]

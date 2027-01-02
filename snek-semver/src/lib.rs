@@ -233,7 +233,9 @@ pub fn read_v1(json: &[u8]) -> Result<Package, String> {
             }
         }
     }
-    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
+    // Legacy packages have no authenticated provenance. They can only be baselines.
+    value["provenance"] = serde_json::json!({"kind":"unproved-mir","axioms":""});
+    Package::read_unproved(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }
 
 /// Reads a schema-2 package for release-baseline comparison only. Schema 2 did not record
@@ -265,7 +267,27 @@ pub fn read_v2(json: &[u8]) -> Result<Package, String> {
     for shape in types.values_mut().filter_map(Value::as_object_mut) {
         shape.insert("is_non_exhaustive".into(), Value::Bool(false));
     }
-    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
+    // Legacy packages have no authenticated provenance. They can only be baselines.
+    value["provenance"] = serde_json::json!({"kind":"unproved-mir","axioms":""});
+    Package::read_unproved(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
+}
+
+/// Schema 3 has all surface information but no MIR provenance. Only use it as a baseline.
+pub fn read_v3(json: &[u8]) -> Result<Package, String> {
+    let damaged =
+        |error: serde_json::Error| format!("this isn't a schema v3 mirtext package: {error}");
+    let mut from = serde_json::Deserializer::from_slice(json);
+    from.disable_recursion_limit();
+    let mut value = Value::deserialize(&mut from).map_err(damaged)?;
+    from.end().map_err(damaged)?;
+    if value.get("schema_version").and_then(Value::as_u64) != Some(3)
+        || value.get("provenance").is_some()
+    {
+        return Err("this isn't a schema v3 mirtext package".into());
+    }
+    value["schema_version"] = Value::from(rattle_ir::pkg::SCHEMA_VERSION);
+    value["provenance"] = serde_json::json!({"kind":"unproved-mir","axioms":""});
+    Package::read_unproved(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }
 
 /// Compare two snapshots for Rust callers, optionally restricting gates to reachable export roots.

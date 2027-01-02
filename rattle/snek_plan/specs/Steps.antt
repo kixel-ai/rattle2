@@ -9,7 +9,7 @@ from Rattle.snek_ledger.types use
     command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_LOGIC as AN_LOGIC, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
     command-AN_MIR as AN_MIR, command-AN_NOTES as AN_NOTES, command-AN_NO_FALLBACK as AN_NO_FALLBACK, command-AN_O3 as AN_O3,
     command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
-    command-AN_TESTS as AN_TESTS, command-AN_THREADS as AN_THREADS, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
+    command-AN_TESTS as AN_TESTS, command-AN_THREADS as AN_THREADS, command-UNPROVED as UNPROVED, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
     command-BODIES as BODIES, command-CONTRACTS as CONTRACTS, command-INTERFACE as INTERFACE, command-RATTLE as RATTLE,
     command-THEOREM as THEOREM, command-TYPING as TYPING, command-VERDICT as VERDICT
 use Rattle.snek_ledger.types as ledger
@@ -22,7 +22,7 @@ from Rattle.snek_plan.types use
     steps-DOT_REPORT as DOT_REPORT, steps-DOT_TEST_LIST as DOT_TEST_LIST, steps-HARNESS as HARNESS, steps-HOSTED_TEST as HOSTED_TEST,
     steps-TEST as TEST, steps-TEST_LIST as TEST_LIST,
     steps-HOSTED_JOIN as HOSTED_JOIN, steps-JOIN as JOIN, steps-HOSTED_MIRTEXT as HOSTED_MIRTEXT, steps-PROGRAM as PROGRAM, steps-MIRTEXT as MIRTEXT, steps-MAIN as MAIN, steps-DESTROY as DESTROY, steps-HOSTED_BUILD as HOSTED_BUILD,
-    steps-AN_UNPROVED as AN_UNPROVED, steps-AN_LTO as AN_LTO, steps-NO_LTO as NO_LTO, steps-AN_ALLOCATOR as AN_ALLOCATOR, steps-SYSTEM as SYSTEM, steps-AN_CGUS as AN_CGUS, steps-ONE as ONE,
+    steps-AN_LTO as AN_LTO, steps-NO_LTO as NO_LTO, steps-AN_ALLOCATOR as AN_ALLOCATOR, steps-SYSTEM as SYSTEM, steps-AN_CGUS as AN_CGUS, steps-ONE as ONE,
     steps-DOT_WHOLE as DOT_WHOLE, steps-DOT_HOSTED as DOT_HOSTED, steps-DOT_JOINED as DOT_JOINED, steps-DOT_PROVEN as DOT_PROVEN,
     steps-RTI as RTI, steps-RTC as RTC, steps-RTB as RTB, steps-RTG as RTG, steps-DOT_CONTRACTS as DOT_CONTRACTS,
     steps-DOT_BELOW as DOT_BELOW, steps-DOT_LAYOUTS as DOT_LAYOUTS, steps-DOT_RECORDS as DOT_RECORDS,
@@ -348,7 +348,7 @@ hosted_print one end of maker mirtext has_destroy =
 -- It compiles the first of these, if the other two are the same.
 abbrev pub hosted_build : Crate → Text → ℕ → ℕ → ℕ → Draft
 hosted_build one backend packed whole proven =
-    let a = say AN_UNPROVED (say backend (say (entry one) (say HOSTED_BUILD nothing))) in
+    let a = say UNPROVED (say backend (say (entry one) (say HOSTED_BUILD nothing))) in
     let b = option AN_CGUS ONE (option AN_ALLOCATOR SYSTEM (option AN_LTO NO_LTO a)) in
     let c = read (in_proofs one.name DOT_JOINED) (ledger.Step whole) (read (in_proofs one.name DOT_HOSTED) (ledger.Step packed) b) in
     write (in_proofs one.name []) (read (in_proofs one.name DOT_PROVEN) (ledger.Step proven) c)

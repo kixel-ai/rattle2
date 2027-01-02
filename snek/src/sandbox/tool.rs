@@ -35,6 +35,7 @@ fn visit(
     }
     let krate = name(label);
     let root = match krate {
+        "compiler_source" => "stdlib/compiler_source.rt".to_owned(),
         "table_listings" => "stdlib/listings.rt".to_owned(),
         "lower" if marks => marks::lower(work)?,
         _ => ["lib", "main"]
@@ -68,9 +69,11 @@ fn sources(work: &Work<'_>, tool: &str) -> Result<Vec<String>> {
         "compiler/types",
         "compiler/backend/bodies:mir_library",
         "compiler/cli/header:file_header",
+        "compiler/cli",
+        "compiler/backend/link/versions:link_versions",
     ];
     let marks = tool == "lines";
-    let roots: &[&str] = if marks { &["compiler/driver"] } else { labels };
+    let roots: &[&str] = if marks { &["compiler/cli"] } else { labels };
     let mut words = Vec::new();
     let mut seen = BTreeSet::new();
     for &root in roots.iter().chain(["library/std", "library/arena"].iter()) {
@@ -166,7 +169,12 @@ pub(super) fn hosted(
                 return finish(result, text);
             }
         }
-        let result = process::output(command("mir", "mir").args(&inputs).arg(root))?;
+        let result = process::output(
+            command("mir", "mir")
+                .arg("--unproved")
+                .args(&inputs)
+                .arg(root),
+        )?;
         if !result.status.success() {
             return finish(result, text);
         }

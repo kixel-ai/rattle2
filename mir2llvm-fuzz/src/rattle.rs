@@ -55,7 +55,8 @@ impl Rattle {
         let answers = self.interpret(folder, &slice, inputs)?;
         let mut print = Command::new(self.tools.join("mirtext"));
         let json = output(print.arg("program").arg(whole).arg(ENTRY)).map_err(refused)?;
-        let program = rattle_ir::pkg::program(&json).map_err(|it| refused(it.to_string()))?;
+        let program =
+            rattle_ir::pkg::unproved_program(&json).map_err(|it| refused(it.to_string()))?;
         Ok((program, answers))
     }
 
@@ -65,7 +66,7 @@ impl Rattle {
         let (mir, whole) = (folder.join("fuzz.mir"), folder.join("whole"));
         let crates = self.library.join("crates");
         let mut rattle = Command::new(self.library.join("rattle"));
-        rattle.arg("mir").arg("--output").arg(&mir);
+        rattle.args(["mir", "--unproved", "--output"]).arg(&mir);
         rattle.args(["--crate-name", "fuzz"]);
         for name in stdlib::IMPLICIT {
             rattle

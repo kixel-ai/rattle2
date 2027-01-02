@@ -1,0 +1,56 @@
+//! Both JSON writers consume the same whole-program format. The outer kind alone
+//! isn't evidence. Rattle repeats it inside the checksummed file.
+
+use base::{IdVec, Name};
+use cli::header::{self, Kind};
+use cli::mir_file::{self, Assembly, Imports, MirFile, Settings};
+use codegen::Unit;
+use crate::json::{object, string};
+use file_header::Header;
+use limits::CompilationConfig;
+use link_versions::Versions;
+use mir_library::Bodies;
+use std::fs;
+
+// The compiler keeps this tuple private. Re-encode it with the pinned writer so
+// the target, ABI and embedded kind must all agree with the canonical header.
+type Attestation = ((Name, (Name, Name)), ((Settings, Name), (Imports, Assembly)));
+
+#[unconfined]
+pub fn read(path: &str) -> Result<(CompilationConfig, IdVec<(), Unit>, Vec<Bodies>, String), String> {
+    let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
+    let damaged = || format!("{path} has a damaged MIR header");
+    let (header, _) = Header::split(&bytes).ok_or_else(damaged)?;
+    let name = std::str::from_utf8(header.kind).map_err(|_| damaged())?;
+    let kind = match name {
+        "proved-mir" => Kind::ProvedMir,
+        "conditional-mir" => Kind::ConditionalMir,
+        "unproved-mir" => Kind::UnprovedMir,
+        _ => return Err(format!("{path} has unknown MIR kind {name}")),
+    };
+    let prefix = header::new(kind, Versions::none());
+    let payload = bytes.strip_prefix(prefix.as_slice()).ok_or_else(damaged)?;
+    let Ok(((limits, _), (crates, (hints, details)))) = encoding::from_bytes::<MirFile>(payload) else {
+        return Err(format!("{path} has a damaged MIR payload"));
+    };
+    let details = details.to_vec();
+    let Ok((_, ((settings, axioms), (imports, assembly)))) = encoding::from_payload::<Attestation>(&details) else {
+        return Err(format!("{path} has a damaged MIR attestation"));
+    };
+    let axioms = axioms.as_str();
+    if matches!(kind, Kind::ConditionalMir) && axioms.is_empty()
+        || !matches!(kind, Kind::ConditionalMir) && !imports.is_empty()
+        || matches!(kind, Kind::UnprovedMir) && !axioms.is_empty()
+        || mir_file::attestation(kind, settings, axioms, imports, assembly).to_vec() != details
+    {
+        return Err(format!("{path} has a MIR attestation inconsistent with {name}"));
+    }
+    let Ok(hints) = encoding::list_from_bytes::<Bodies>(hints.to_vec().as_slice()) else {
+        return Err(format!("the hints in {path} are damaged"));
+    };
+    let provenance = object(&[
+        (String::from("kind"), string(name)),
+        (String::from("axioms"), string(axioms)),
+    ])?;
+    Ok((limits, crates, hints, provenance))
+}

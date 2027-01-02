@@ -92,24 +92,47 @@ fn hosted_runner_uses_the_unified_builder() {
             .1
             .command
             .windows(2)
-            .any(|it| { it[0] == "proofs/snek_runner.mir" && it[1] == "snek_runner" })
+            .any(|it| { it[0] == "proofs/snek_runner.whole" && it[1] == "snek_runner" })
+    );
+    assert!(!hosted.1.command.iter().any(|it| it == "--unproved"));
+    for suffix in [HOSTED_JOINED, HOSTED_PROVEN] {
+        assert!(hosted.1.inputs.keys().any(|it| it.ends_with(suffix)));
+    }
+    let verdict = plan
+        .steps()
+        .find(|(_, it)| it.kind == Kind::Verdict)
+        .unwrap()
+        .1;
+    assert!(
+        verdict
+            .command
+            .windows(3)
+            .any(|it| it == ["--mir", "--axiom", "snek_runner"])
+    );
+    assert!(!verdict.command.iter().any(|it| it == "--image"));
+    assert_eq!(
+        verdict.outputs,
+        ["proofs/snek_runner.mir", "proofs/snek_runner.mir.axioms"]
     );
     let proof = &plan.aims()[0];
     assert!(matches!(
         proof.claim,
-        Claim::Conditional { axioms: None, .. }
+        Claim::Conditional {
+            axioms: Some(_),
+            ..
+        }
     ));
     let kinds: Vec<_> = proof
         .needs
         .iter()
         .map(|id| plan.step(*id).unwrap().kind)
         .collect();
-    assert!(kinds.contains(&Kind::Theorem) && kinds.contains(&Kind::Typing));
+    assert!(kinds.contains(&Kind::Theorem) && kinds.contains(&Kind::Verdict));
     assert!(!kinds.contains(&Kind::Build));
     assert!(
         !plan
             .steps()
-            .any(|(_, step)| matches!(step.kind, Kind::Image | Kind::Verdict))
+            .any(|(_, step)| matches!(step.kind, Kind::Image))
     );
 }
 
@@ -145,7 +168,7 @@ fn hosted_runner_plain_proof_does_not_build_an_executable() {
     );
 }
 
-/// Its image can't be linked there, so nothing claims a verdict or its axioms.
+/// A conditional MIR verdict needs no executable.
 #[test]
 fn a_hosted_plan_proves_a_foreign_program_and_builds_none() {
     let add = |executable| {
@@ -158,11 +181,16 @@ fn a_hosted_plan_proves_a_foreign_program_and_builds_none() {
     };
     let plan = add(None).unwrap();
     let kinds: Vec<_> = plan.steps().map(|(_, step)| step.kind).collect();
-    assert!(kinds.contains(&Kind::Theorem) && kinds.contains(&Kind::Typing));
-    let is_native = |it: &Kind| matches!(it, Kind::Image | Kind::Verdict | Kind::Build);
+    assert!(kinds.contains(&Kind::Theorem) && kinds.contains(&Kind::Verdict));
+    let is_native = |it: &Kind| matches!(it, Kind::Image | Kind::Build);
     assert!(!kinds.iter().any(is_native), "{kinds:?}");
     let claims: Vec<_> = plan.aims().iter().map(|it| &it.claim).collect();
-    let [Claim::Conditional { axioms: None, .. }] = claims[..] else {
+    let [
+        Claim::Conditional {
+            axioms: Some(_), ..
+        },
+    ] = claims[..]
+    else {
         panic!("{claims:?}");
     };
     let refused = add(Some(Level::Default)).unwrap_err().to_string();

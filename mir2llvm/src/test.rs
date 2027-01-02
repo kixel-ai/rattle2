@@ -151,9 +151,9 @@ fn a_fact_needs_a_proof() {
         assert!(error.contains("whose proof is at hand"), "{error}");
     }
     translate(&program, &request, facts(Facts::NONE)).unwrap();
-    let proof = JoinedProof::compare(b"a", b"a").unwrap();
-    translate(proof.of(&program), &request, facts(Facts::ALL)).unwrap();
-    assert!(JoinedProof::compare(b"a", b"b").is_err());
+    assert!(
+        JoinedProof::compare("t::f", b"a", b"a", b"a", rattle_ir::pkg::MirKind::ProvedMir).is_err()
+    );
 }
 
 #[test]

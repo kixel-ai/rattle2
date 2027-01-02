@@ -94,12 +94,16 @@ fn main() -> Result<(), String> {
     let jobs = std::thread::available_parallelism().map_err(|it| it.to_string())?;
     let bytes = std::fs::read(source).map_err(|it| format!("{source:?}: {it}"))?;
     let program = if plain {
-        rattle_ir::pkg::program(&bytes)?
+        rattle_ir::pkg::unproved_program(&bytes)?
     } else {
         rattle_ir::pkg::hosted(&bytes)?
     };
-    // `--facts` says so.
-    let program = UnprovedProgram::new(&program).assume_proven_for_testing();
+    // Only the explicit benchmark option may assume facts about a test program.
+    let program: mir2llvm::Input = if options.facts == Facts::NONE {
+        (&program).into()
+    } else {
+        UnprovedProgram::new(&program).assume_proven_for_testing().into()
+    };
     eprintln!("Translating {entry} in {count} units");
     let units = hosted::translate_units(program, entry, &options, count)?;
     let folder = tempfile::tempdir().map_err(|it| it.to_string())?;

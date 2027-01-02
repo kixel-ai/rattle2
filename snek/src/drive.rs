@@ -438,17 +438,18 @@ fn try_execute(
                 |digest: &Digest| Ok::<_, anyhow::Error>(fs::read(context.store.file(*digest)?)?);
             let compared =
                 |extension: &str| only(&resolved.inputs, extension)?.map(read).transpose();
-            let proof = hosted_llvm::check_proven(
-                entry,
-                compared(HOSTED_JOINED)?.as_deref(),
-                compared(HOSTED_PROVEN)?.as_deref(),
-                proven,
-            )?;
             let mut packages = resolved.inputs.iter().filter(|it| !is_compared(it.0));
             let (Some((_, package)), None) = (packages.next(), packages.next()) else {
                 bail!("a hosted build needs exactly one MIR package to compile")
             };
             let package = read(package)?;
+            let proof = hosted_llvm::check_proven(
+                entry,
+                &package,
+                compared(HOSTED_JOINED)?.as_deref(),
+                compared(HOSTED_PROVEN)?.as_deref(),
+                proven,
+            )?;
             let executable = hosted.build_with(
                 &package,
                 entry,

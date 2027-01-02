@@ -168,7 +168,7 @@ fn a_library_for_c_is_kept_and_not_run() {
 }
 
 #[test]
-fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs() -> Result<()> {
+fn a_hosted_proof_with_a_verdict_records_the_program_and_retires_its_outputs() -> Result<()> {
     let krate = |name: &str, root: &str, below: Vec<String>| Crate {
         folder: format!("rattle/{name}"),
         name: name.to_owned(),
@@ -187,7 +187,11 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
         &Tools::default(),
         None,
     )?;
-    assert!(plan.exports().is_empty());
+    assert!(
+        plan.exports()
+            .iter()
+            .any(|it| it.name == "snek_runner.mir.axioms")
+    );
     let programs: Vec<_> = plan
         .aims()
         .iter()
@@ -328,7 +332,7 @@ stack = 4096
         assert_eq!(is_partial, warns);
         let notes = outcome.notes.into_iter();
         let steps: Vec<_> = notes
-            .filter(|it| it.text.starts_with("its axioms aren't checked here"))
+            .filter(|it| it.text.starts_with("its foreign image is only checked"))
             .map(|it| it.step)
             .collect();
         assert_eq!(is_partial, !steps.is_empty());
@@ -534,5 +538,58 @@ fn hosted_steps_rest_on_the_runners_proofs_alone() -> Result<()> {
         assert!(others.remove(&key));
         assert!(only_reuses(&run(None), &others).is_err(), "{}", step.name());
     }
+    Ok(())
+}
+
+/// Both production loaders must refuse unproved MIR even with a valid package digest.
+#[cfg(all(feature = "rs", feature = "llvm"))]
+#[test]
+fn unproved_mir_cannot_supply_either_translator() -> Result<()> {
+    use rattle_ir::proof;
+    const CHILD: &str = "SNEK_UNPROVED_PACKAGE_TEST";
+    if let Some(folder) = std::env::var_os(CHILD) {
+        let folder = Path::new(&folder);
+        let error = mir2rs::load(folder).unwrap_err();
+        assert!(error.contains("UnprovedMir is not a verdict"), "{error}");
+        let options = mir2llvm::NativeOptions::new(mir2llvm::NativeTarget::LinuxX64);
+        let error = mir2llvm::library::module(folder, &mir2llvm::Binding::default(), &options)
+            .expect_err("an unproved library");
+        assert!(error.contains("UnprovedMir is not a verdict"), "{error}");
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let folder = root.path();
+    let store = folder.join("snek/mir");
+    fs::create_dir_all(&store)?;
+    fs::create_dir(folder.join("mir"))?;
+    let mut json: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../mir2llvm/src/mir2llvm_wide.rpkg.json"))?;
+    json["schema_version"] = rattle_ir::pkg::SCHEMA_VERSION.into();
+    json["provenance"] = serde_json::json!({"kind":"unproved-mir","axioms":""});
+    let bytes = serde_json::to_vec(&json)?;
+    rattle_ir::pkg::Package::read_unproved(&bytes).expect("valid unproved input");
+    let hash = proof::hash_of(&bytes);
+    fs::write(
+        store.join(proof::file_name(&hash)),
+        zstd::encode_all(bytes.as_slice(), 1)?,
+    )?;
+    fs::write(folder.join("mir/sources.sha256"), b"")?;
+    fs::write(
+        folder.join(proof::HASH),
+        format!(
+            "{hash}  rpkg.json\n{}  sources.sha256\n",
+            proof::hash_of(b"")
+        ),
+    )?;
+    assert_eq!(proof::json_from(&store, folder).unwrap(), bytes);
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "test::unproved_mir_cannot_supply_either_translator",
+        ])
+        .env(CHILD, folder)
+        .env("XDG_CACHE_HOME", folder)
+        .status()?;
+    assert!(status.success());
     Ok(())
 }

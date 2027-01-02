@@ -51,6 +51,8 @@ impl Program {
         if !Types::new(self).has_own_heap() || !Types::new(&more).has_own_heap() {
             return Err("can't join programs with a custom `#[global_allocator]`".into());
         }
+        // The resulting program is no longer the output of a single verdict.
+        self.provenance = Default::default();
         add(&mut self.functions, more.functions, |name, a, b| {
             // One without a translation only says where in the text that is, and whatever reaches it is refused.
             a == b

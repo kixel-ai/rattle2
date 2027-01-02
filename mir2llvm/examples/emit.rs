@@ -67,8 +67,13 @@ fn main() -> Result<(), String> {
         }
         let path = mir.as_ref().ok_or("--hosted needs --mir PROGRAM.json")?;
         let bytes = std::fs::read(path).map_err(|it| format!("{path}: {it}"))?;
-        let program = rattle_ir::pkg::program(&bytes)?;
-        let module = mir2llvm::hosted::translate(kit::proven(&program), &entry, &options)?;
+        let program = rattle_ir::pkg::unproved_program(&bytes)?;
+        let input: mir2llvm::Input = if options.facts == Facts::NONE {
+            (&program).into()
+        } else {
+            kit::proven(&program).into()
+        };
+        let module = mir2llvm::hosted::translate(input, &entry, &options)?;
         print!("{}", module.text);
         return Ok(());
     }

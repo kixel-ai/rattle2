@@ -18,6 +18,7 @@ fn refused(it: &Value, why: &str) {
 #[test]
 fn each_shim_is_there() {
     let program = pkg::hosted(whole().to_string().as_bytes()).expect("a program");
+    assert_eq!(program.provenance.kind, pkg::MirKind::UnprovedMir);
     assert_eq!(program.shims.len(), 21);
     let own = &program.shims["hosted_example::spill"];
     assert!(
@@ -55,7 +56,7 @@ fn neither_is_the_other() {
     );
     refused(
         &json!({ "hosted_version": HOSTED_VERSION + 1 }),
-        "this program has the hosted version 2, and this only reads 1",
+        "this program has the hosted version 3, and this only reads 2",
     );
     let mut without = whole();
     without.as_object_mut().expect("an object").remove("shims");

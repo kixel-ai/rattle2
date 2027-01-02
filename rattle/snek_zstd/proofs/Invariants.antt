@@ -6,7 +6,7 @@ from Rattle.snek_zstd.crate.given use
     decode-decode-given, encode-code-given, encode-encode-given,
     encode-impl-Encoder-pack_block-given, encode-impl-Encoder-write-given, encode-matched-given,
     fse-impl-Table-description-given, sequences-copy_overlap-given, sequences-copy_wild-given,
-    sequences-decode_sequences_fast-given, xxh-impl-Hash-finish-given
+    sequences-decode_sequences_fast-given, sequences-fill_wild-given, xxh-impl-Hash-finish-given
 
 abbrev pub decode-decode {𝓁} : decode-decode-given {𝓁, _}
 decode-decode = record {
@@ -76,10 +76,14 @@ sequences-decode_sequences_fast = record {
   lit_wild-measure = λ now. now.len - now.p;
   match_wild = λ _. ⊤;
   match_wild-measure = λ now. now.end - now.p;
-  rle_wild = λ _. ⊤;
-  rle_wild-measure = λ now. now.end - now.p;
   loop-k = λ _. ⊤;
   loop-k-measure = λ now. now.k-end - now.k;
+}
+
+abbrev pub sequences-fill_wild {𝓁} : sequences-fill_wild-given {𝓁, _}
+sequences-fill_wild = record {
+  rle_wild = λ _. ⊤;
+  rle_wild-measure = λ now. now.end - now.p;
 }
 
 abbrev pub xxh-impl-Hash-finish {𝓁} : xxh-impl-Hash-finish-given {𝓁, _}

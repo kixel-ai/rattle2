@@ -233,17 +233,10 @@ fn decode_sequences_fast(
             }
         } else if distance == 1 {
             let b = dst[start];
-            let rep = [b; 8];
-            *chunk_at_mut(dst, after_lit) = rep;
-            if run > 8 {
-                let mut p = after_lit + 8;
-                'rle_wild: while p < end {
-                    if p > dst_lim {
-                        break;
-                    }
-                    *chunk_at_mut(dst, p) = rep;
-                    p += 8;
-                }
+            if run <= 8 {
+                *chunk_at_mut(dst, after_lit) = [b; 8];
+            } else {
+                fill_wild(dst, b, after_lit, end);
             }
         } else {
             for k in 0..run {
@@ -485,6 +478,22 @@ pub fn append(dst: &mut [u8], at: usize, data: &[u8]) -> Result<usize, Error> {
     let end = at + data.len();
     dst[at..end].copy_from_slice(data);
     Ok(end)
+}
+
+#[inline(always)]
+fn fill_wild(dst: &mut [u8], b: u8, mut p: usize, end: usize) {
+    if dst.len() < 8 {
+        return;
+    }
+    let lim = dst.len() - 8;
+    let rep = [b; 8];
+    'rle_wild: while p < end {
+        if p > lim {
+            break;
+        }
+        *chunk_at_mut(dst, p) = rep;
+        p += 8;
+    }
 }
 
 #[inline(always)]

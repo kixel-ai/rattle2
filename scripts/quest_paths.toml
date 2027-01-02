@@ -281,7 +281,13 @@ glue = ["c"]
 files = ["rattle/**/mir/**", "rattle/**/snek.toml"]
 
 [manifest-corpus]
-files = ["**/Cargo.toml", "**/snek.toml", "Cargo.toml", "snek.toml"]
+files = [
+  "**/Cargo.toml",
+  "**/snek.toml",
+  "Cargo.toml",
+  "snek.toml",
+  "snek/src/repo/settings.rs",
+]
 
 [crates]
 files = [

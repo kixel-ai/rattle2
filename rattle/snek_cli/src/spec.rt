@@ -1,0 +1,225 @@
+//! Definitions are borrowed. The caller owns argv and supplies the environment.
+#[derive(Clone, Copy)]
+pub enum Kind<'a> {
+    Switch,
+    Text,
+    NonEmpty,
+    Choice(&'a [&'a str]),
+    Uint { min: u64, max: u64 },
+}
+
+#[derive(Clone, Copy)]
+pub struct Arg<'a> {
+    pub name: &'a str,
+    pub short: Option<char>,
+    pub kind: Kind<'a>,
+    pub value_name: &'a str,
+    pub positional: bool,
+    /// A separate final positional introduced by `--`.
+    pub last: bool,
+    pub required: bool,
+    pub required_unless: Option<&'a str>,
+    pub repeat: bool,
+    /// Each occurrence takes one or more words up to the next option.
+    pub multiple: bool,
+    pub comma: bool,
+    pub env: Option<&'a str>,
+    pub default: Option<&'a str>,
+    pub group: Option<&'a str>,
+    pub conflicts: &'a [&'a str],
+    pub needs: &'a [&'a str],
+    pub help: &'a str,
+}
+
+impl<'a> Arg<'a> {
+    pub const fn new(name: &'a str, kind: Kind<'a>) -> Self {
+        Self {
+            name,
+            kind,
+            short: None,
+            value_name: "VALUE",
+            positional: false,
+            last: false,
+            required: false,
+            required_unless: None,
+            repeat: false,
+            multiple: false,
+            comma: false,
+            env: None,
+            default: None,
+            group: None,
+            conflicts: &[],
+            needs: &[],
+            help: "",
+        }
+    }
+}
+
+/// The empty path is the root. Child paths are space-separated, e.g. "rs emit".
+#[derive(Clone, Copy)]
+pub struct Command<'a> {
+    pub path: &'a str,
+    pub about: &'a str,
+    pub args: &'a [Arg<'a>],
+}
+
+#[derive(Clone, Copy)]
+pub struct Cli<'a> {
+    pub name: &'a str,
+    pub version: Option<&'a str>,
+    pub global: &'a [Arg<'a>],
+    pub commands: &'a [Command<'a>],
+}
+
+#[derive(Drop)]
+pub struct Error {
+    pub kind: &'static str,
+    pub name: String,
+    pub other: String,
+}
+
+pub(crate) fn error(kind: &'static str, name: &str, other: &str) -> Error {
+    Error {
+        kind,
+        name: String::from(name),
+        other: String::from(other),
+    }
+}
+
+impl<'a> Cli<'a> {
+    pub(crate) fn command(&self, path: &str) -> Result<Command<'a>, Error> {
+        for &cmd in self.commands {
+            if cmd.path == path {
+                return Ok(cmd);
+            }
+        }
+        Err(error("unknown command", path, ""))
+    }
+
+    pub(crate) fn children(&self, path: &str) -> bool {
+        for cmd in self.commands {
+            if !cmd.path.is_empty() && parent(cmd.path).0 == path {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn specs(&self, cmd: Command<'a>) -> Vec<Arg<'a>> {
+        let mut args = self.global.to_vec();
+        // Keep ancestor options and their constraints active when descending.
+        for parent in self.commands {
+            if parent.path.is_empty() || parent.path == cmd.path {
+                args.extend_from_copies(parent.args);
+            } else if let Some(rest) = cmd.path.strip_prefix(parent.path) {
+                if rest.starts_with(' ') {
+                    args.extend_from_copies(parent.args);
+                }
+            }
+        }
+        args
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.command("")?;
+        let mut paths = std::collections::BTreeSet::new();
+        for &cmd in self.commands {
+            if !paths.insert(String::from(cmd.path)) {
+                return Err(error("duplicate command", cmd.path, ""));
+            }
+            if !cmd.path.is_empty() {
+                let (group, name) = parent(cmd.path);
+                self.command(group)?;
+                if name.is_empty()
+                    || name.starts_with('-')
+                    || cmd.path.starts_with(' ')
+                    || name == "help"
+                {
+                    return Err(error("invalid command", cmd.path, ""));
+                }
+            }
+            let args = self.specs(cmd);
+            let mut variadic = false;
+            let mut last = false;
+            let version = cmd.path.is_empty() && self.version.is_some();
+            let mut names = std::collections::BTreeSet::new();
+            let mut shorts = std::collections::BTreeSet::new();
+            for arg in &args {
+                if arg.name.is_empty()
+                    || arg.name.starts_with('-')
+                    || arg.name.contains('=')
+                    || arg.name.contains(' ')
+                    || arg.name == "help"
+                    || (version && arg.name == "version")
+                    || !names.insert(String::from(arg.name))
+                {
+                    return Err(error("invalid argument", arg.name, ""));
+                }
+                if let Some(short) = arg.short {
+                    if short == 'h'
+                        || short == '-'
+                        || (short == 'V' && version)
+                        || !shorts.insert(short)
+                    {
+                        return Err(error("invalid short", arg.name, ""));
+                    }
+                }
+                if let Kind::Uint { min, max } = arg.kind {
+                    if min > max {
+                        return Err(error("invalid range", arg.name, ""));
+                    }
+                }
+                if let Kind::Choice(options) = arg.kind {
+                    if options.is_empty() {
+                        return Err(error("empty choices", arg.name, ""));
+                    }
+                }
+                if arg.positional {
+                    if last
+                        || (variadic && !arg.last)
+                        || arg.short.is_some()
+                        || self.children(cmd.path)
+                        || matches!(arg.kind, Kind::Switch)
+                    {
+                        return Err(error("invalid positional", arg.name, ""));
+                    }
+                    variadic = arg.repeat;
+                    last = arg.last;
+                } else if arg.last {
+                    return Err(error("invalid positional", arg.name, ""));
+                }
+                if arg.multiple && (arg.positional || matches!(arg.kind, Kind::Switch)) {
+                    return Err(error("invalid arity", arg.name, ""));
+                }
+                if arg.comma && matches!(arg.kind, Kind::Switch) {
+                    return Err(error("invalid list", arg.name, ""));
+                }
+            }
+            for arg in &args {
+                if let Some(group) = arg.group {
+                    if group.is_empty() || names.contains(group) {
+                        return Err(error("invalid group", arg.name, group));
+                    }
+                }
+                for rules in [arg.needs, arg.conflicts, arg.required_unless.as_slice()] {
+                    for &rule in rules {
+                        let mut known = false;
+                        for other in &args {
+                            if other.name == rule || other.group == Some(rule) {
+                                known = true;
+                            }
+                        }
+                        if !known {
+                            return Err(error("unknown rule", arg.name, rule));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn parent(path: &str) -> (&str, &str) {
+    path.rsplit_once(' ').unwrap_or(("", path))
+}

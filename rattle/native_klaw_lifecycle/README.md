@@ -1,9 +1,9 @@
 # Native `klaw` lifecycle model
 
-<!-- proven: lockdown klaw -->
+<!-- proven: lockdown -->
 | Claim | How we know |
 |---|---|
-| [`native_klaw_lifecycle`](#native-klaw-lifecycle-model), the relay shard, `lockdown` and the in-tree [`rattle/klaw`](../klaw) BFS and Tarjan searches are memory-safe and free of panics | **Proven** by Rattle for their 64-bit MIR |
+| [`native_klaw_lifecycle`](#native-klaw-lifecycle-model), the relay shard, `lockdown` and the external [`klaw`](https://github.com/kixel-ai/klaw/tree/95821e8ade1e56f677495fe302590a7c8f5448a1/rattle/klaw) BFS and Tarjan searches are memory-safe and free of panics | **Proven** by Rattle for their 64-bit MIR |
 | Lockdown refusal ends the model without serving either peer. After success, weak fairness leads to both peers closing. Without socket fairness the timer can starve them | **Tested** by the native executable over 896 bounded states |
 <!-- /proven -->
 

@@ -1,0 +1,430 @@
+//! The parser patterns used by snek. No process or environment access.
+use crate::{Arg, Cli, Command, Error, Kind, Matches, parse};
+
+const FLAG: Arg<'static> = Arg::new("", Kind::Switch);
+const TEXT: Arg<'static> = Arg::new("", Kind::NonEmpty);
+const CRATES: Arg<'static> = Arg {
+    name: "crates",
+    positional: true,
+    repeat: true,
+    value_name: "CRATE",
+    ..TEXT
+};
+const JSON: Arg<'static> = Arg {
+    name: "json",
+    short: Some('j'),
+    help: "Print JSON",
+    ..FLAG
+};
+const RAW: Arg<'static> = Arg {
+    name: "raw",
+    conflicts: &["json"],
+    ..FLAG
+};
+const MODE: Arg<'static> = Arg {
+    group: Some("mode"),
+    ..FLAG
+};
+const NOT_WRITE: &[&str] = &[
+    "check",
+    "executable",
+    "o3",
+    "tests",
+    "unproved",
+    "foreign",
+    "image",
+];
+
+const GLOBAL: &[Arg<'static>] = &[
+    Arg {
+        name: "jobs",
+        short: Some('J'),
+        env: Some("SNEK_JOBS"),
+        value_name: "N",
+        kind: Kind::Uint {
+            min: 1,
+            max: u64::MAX,
+        },
+        ..FLAG
+    },
+    Arg {
+        name: "cache-days",
+        env: Some("SNEK_CACHE_DAYS"),
+        default: Some("30"),
+        value_name: "DAYS",
+        kind: Kind::Uint {
+            min: 0,
+            max: 4294967295,
+        },
+        ..FLAG
+    },
+    Arg {
+        name: "cache-gb",
+        env: Some("SNEK_CACHE_GB"),
+        default: Some("20"),
+        value_name: "GB",
+        kind: Kind::Uint {
+            min: 0,
+            max: 4294967295,
+        },
+        ..FLAG
+    },
+];
+
+const PROVE: &[Arg<'static>] = &[
+    CRATES,
+    JSON,
+    RAW,
+    Arg {
+        name: "no-cache",
+        ..FLAG
+    },
+    Arg {
+        name: "recheck",
+        env: Some("SNEK_NO_CACHE"),
+        ..FLAG
+    },
+    Arg {
+        name: "write",
+        ..MODE
+    },
+    Arg {
+        name: "check",
+        ..MODE
+    },
+    Arg {
+        name: "executable",
+        ..MODE
+    },
+    Arg { name: "o3", ..MODE },
+    Arg {
+        name: "tests",
+        ..MODE
+    },
+    Arg {
+        name: "unproved",
+        ..MODE
+    },
+    Arg {
+        name: "foreign",
+        ..MODE
+    },
+    Arg {
+        name: "bootstrap-cases",
+        needs: &["write", "crates"],
+        conflicts: &["upload", "affected", "stale"],
+        ..FLAG
+    },
+    Arg {
+        name: "affected",
+        needs: &["write"],
+        conflicts: NOT_WRITE,
+        ..FLAG
+    },
+    Arg {
+        name: "stale",
+        needs: &["write"],
+        conflicts: &[
+            "crates",
+            "affected",
+            "check",
+            "executable",
+            "o3",
+            "tests",
+            "unproved",
+            "foreign",
+            "image",
+        ],
+        ..FLAG
+    },
+    Arg {
+        name: "upload",
+        needs: &["write"],
+        conflicts: &["json", "raw"],
+        ..FLAG
+    },
+    Arg {
+        name: "hosted",
+        needs: &["mode"],
+        conflicts: &["foreign", "image"],
+        ..FLAG
+    },
+    Arg {
+        name: "notes",
+        needs: &["o3"],
+        ..FLAG
+    },
+    Arg {
+        name: "no-fallback",
+        needs: &["o3"],
+        ..FLAG
+    },
+    Arg {
+        name: "image",
+        conflicts: &["write", "check", "executable", "o3", "tests", "foreign"],
+        ..TEXT
+    },
+    Arg {
+        name: "axiom",
+        needs: &["image"],
+        conflicts: &["unproved"],
+        repeat: true,
+        ..TEXT
+    },
+    Arg {
+        name: "out",
+        ..TEXT
+    },
+];
+
+const COMMANDS: &[Command<'static>] = &[
+    Command {
+        path: "",
+        about: "Checks and proves crates",
+        args: &[],
+    },
+    Command {
+        path: "check",
+        about: "Try proofs",
+        args: &[
+            CRATES,
+            JSON,
+            RAW,
+            Arg {
+                name: "only",
+                short: Some('o'),
+                value_name: "PREFIX",
+                comma: true,
+                repeat: true,
+                ..TEXT
+            },
+        ],
+    },
+    Command {
+        path: "prove",
+        about: "Prove crates",
+        args: PROVE,
+    },
+    Command {
+        path: "status",
+        about: "Inspect crates",
+        args: &[
+            CRATES,
+            JSON,
+            Arg {
+                name: "target",
+                kind: Kind::Choice(&["mir", "x86_64-linux", "mir2llvm-hosted", "trial"]),
+                ..FLAG
+            },
+        ],
+    },
+    Command {
+        path: "lines",
+        about: "Map lines",
+        args: &[Arg {
+            required: true,
+            ..CRATES
+        }],
+    },
+    Command {
+        path: "list",
+        about: "List crates",
+        args: &[
+            Arg {
+                name: "program",
+                positional: true,
+                ..TEXT
+            },
+            Arg {
+                name: "stale",
+                conflicts: &["program"],
+                ..FLAG
+            },
+        ],
+    },
+    Command {
+        path: "toolchain",
+        about: "Get the toolchain",
+        args: &[
+            Arg {
+                name: "can-prove",
+                ..FLAG
+            },
+            Arg {
+                name: "unsafe-rust-runner",
+                conflicts: &["runner"],
+                ..FLAG
+            },
+            Arg {
+                name: "runner",
+                ..TEXT
+            },
+            Arg {
+                name: "llvm",
+                conflicts: &["can-prove", "unsafe-rust-runner", "runner"],
+                ..FLAG
+            },
+            Arg {
+                name: "all",
+                conflicts: &["can-prove", "llvm"],
+                ..FLAG
+            },
+        ],
+    },
+    Command {
+        path: "fmt",
+        about: "Format files",
+        args: &[
+            Arg {
+                name: "paths",
+                value_name: "PATH",
+                ..CRATES
+            },
+            Arg {
+                name: "base",
+                default: Some("origin/main"),
+                conflicts: &["paths"],
+                ..TEXT
+            },
+            Arg {
+                name: "check",
+                ..FLAG
+            },
+            JSON,
+        ],
+    },
+    Command {
+        path: "ffi",
+        about: "Write bindings",
+        args: &[
+            Arg {
+                name: "programs",
+                required: true,
+                ..CRATES
+            },
+            Arg {
+                name: "version",
+                value_name: "VER",
+                ..TEXT
+            },
+            Arg {
+                name: "lang",
+                comma: true,
+                repeat: true,
+                ..TEXT
+            },
+        ],
+    },
+    Command {
+        path: "test",
+        about: "Test packages",
+        args: &[
+            CRATES,
+            Arg {
+                name: "cargo",
+                value_name: "CARGO_ARGUMENT",
+                last: true,
+                kind: Kind::Text,
+                conflicts: &["crates"],
+                ..CRATES
+            },
+            Arg {
+                name: "target",
+                repeat: true,
+                comma: true,
+                ..TEXT
+            },
+            Arg {
+                name: "miri-budget",
+                conflicts: &["crates", "cargo", "target"],
+                ..FLAG
+            },
+        ],
+    },
+    Command {
+        path: "lookup",
+        about: "Find lemmas",
+        args: &[
+            Arg {
+                name: "words",
+                value_name: "WORD",
+                required_unless: Some("rulesets"),
+                ..CRATES
+            },
+            Arg {
+                name: "rulesets",
+                ..FLAG
+            },
+            Arg {
+                name: "crate",
+                conflicts: &["workspace"],
+                ..TEXT
+            },
+            Arg {
+                name: "workspace",
+                ..FLAG
+            },
+            JSON,
+        ],
+    },
+    Command {
+        path: "rs",
+        about: "Rust bindings",
+        args: &[],
+    },
+    Command {
+        path: "rs emit",
+        about: "Emit Rust",
+        args: &[
+            Arg {
+                name: "program",
+                repeat: false,
+                required_unless: Some("entries"),
+                ..CRATES
+            },
+            Arg {
+                name: "out",
+                value_name: "FOLDER",
+                needs: &["program"],
+                ..TEXT
+            },
+            Arg {
+                name: "export",
+                value_name: "PATH",
+                repeat: true,
+                needs: &["program"],
+                ..TEXT
+            },
+            Arg {
+                name: "size",
+                needs: &["program"],
+                ..FLAG
+            },
+            Arg {
+                name: "allow-stale-mir",
+                ..FLAG
+            },
+            Arg {
+                name: "entries",
+                value_name: "PATH",
+                repeat: true,
+                multiple: true,
+                conflicts: &["program"],
+                ..TEXT
+            },
+        ],
+    },
+];
+
+pub(crate) fn run(argv: &[&str], env: &[(&str, &str)]) -> Result<Matches, Error> {
+    parse(
+        &Cli {
+            name: "snek",
+            version: Some("1.0"),
+            global: GLOBAL,
+            commands: COMMANDS,
+        },
+        argv,
+        env,
+    )
+}

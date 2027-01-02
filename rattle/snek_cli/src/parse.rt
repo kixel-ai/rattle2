@@ -1,0 +1,320 @@
+use crate::spec::{Arg, Cli, Error, Kind, error};
+use std::collections::BTreeMap;
+
+#[derive(Drop)]
+pub enum Value {
+    Switch(bool),
+    Text(String),
+    Uint(u64),
+}
+
+#[derive(Drop)]
+pub struct Matches {
+    pub command: String,
+    pub values: BTreeMap<String, Vec<Value>>,
+    /// Help and version are successful early exits. The caller prints this text.
+    pub display: Option<String>,
+}
+
+impl Matches {
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.values.get(key)?.first()
+    }
+
+    pub fn enabled(&self, key: &str) -> bool {
+        !matches!(self.get(key), None | Some(Value::Switch(false)))
+    }
+
+    fn push(&mut self, arg: Arg<'_>, text: &str) -> Result<(), Error> {
+        let mut batch = Vec::new();
+        if arg.comma {
+            for item in text.split(',') {
+                batch.push(arg.value(item)?);
+            }
+        } else {
+            batch.push(arg.value(text)?);
+        }
+        if let Some(previous) = self.values.get_mut(arg.name) {
+            if !arg.repeat {
+                return Err(error("duplicate", arg.name, ""));
+            }
+            for value in batch {
+                previous.push(value);
+            }
+        } else {
+            self.values.insert(String::from(arg.name), batch);
+        }
+        Ok(())
+    }
+
+    fn selected<'a>(&self, args: &[Arg<'a>], key: &str) -> Option<&'a str> {
+        for arg in args {
+            if (arg.name == key || arg.group == Some(key)) && self.enabled(arg.name) {
+                return Some(arg.name);
+            }
+        }
+        None
+    }
+
+    fn finish(&mut self, args: &[Arg<'_>], env: &[(&str, &str)]) -> Result<(), Error> {
+        for &arg in args {
+            if self.get(arg.name).is_some() {
+                continue;
+            }
+            if let Some(key) = arg.env {
+                for &(name, value) in env {
+                    if name == key {
+                        self.push(arg, value)?;
+                        break;
+                    }
+                }
+            }
+        }
+        for arg in args {
+            if !self.enabled(arg.name) {
+                continue;
+            }
+            if let Some(group) = arg.group {
+                if let Some(other) = self.selected(args, group) {
+                    if other != arg.name {
+                        return Err(error("conflict", other, arg.name));
+                    }
+                }
+            }
+            for &rule in arg.conflicts {
+                if let Some(other) = self.selected(args, rule) {
+                    return Err(error("conflict", arg.name, other));
+                }
+            }
+        }
+        for arg in args {
+            if !self.enabled(arg.name) {
+                if arg.required {
+                    return Err(error("required", arg.name, ""));
+                }
+                if let Some(other) = arg.required_unless {
+                    if self.selected(args, other).is_none() {
+                        return Err(error("required", arg.name, other));
+                    }
+                }
+                continue;
+            }
+            for &rule in arg.needs {
+                if self.selected(args, rule).is_none() {
+                    return Err(error("requires", arg.name, rule));
+                }
+            }
+        }
+        // Defaults appear in results but never select groups or participate in rules.
+        for &arg in args {
+            if let Some(value) = arg.default {
+                if self.get(arg.name).is_none() {
+                    self.push(arg, value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Arg<'_> {
+    fn value(&self, text: &str) -> Result<Value, Error> {
+        match self.kind {
+            Kind::Switch => {
+                for no in ["", "n", "no", "f", "false", "off", "0"] {
+                    if text.eq_ignore_ascii_case(no) {
+                        return Ok(Value::Switch(false));
+                    }
+                }
+                return Ok(Value::Switch(true));
+            }
+            Kind::Text => return Ok(Value::Text(String::from(text))),
+            Kind::NonEmpty => {
+                if !text.is_empty() {
+                    return Ok(Value::Text(String::from(text)));
+                }
+            }
+            Kind::Choice(options) => {
+                if options.contains(&text) {
+                    return Ok(Value::Text(String::from(text)));
+                }
+            }
+            Kind::Uint { min, max } => {
+                if let Ok(n) = text.parse::<u64>() {
+                    if n >= min && n <= max {
+                        return Ok(Value::Uint(n));
+                    }
+                }
+            }
+        }
+        Err(error("invalid value", self.name, text))
+    }
+}
+
+fn positional<'a>(
+    args: &[Arg<'a>],
+    parsed: &Matches,
+    token: &str,
+    last: bool,
+) -> Result<Arg<'a>, Error> {
+    for &arg in args {
+        if arg.positional && arg.last == last && (arg.repeat || parsed.get(arg.name).is_none()) {
+            return Ok(arg);
+        }
+    }
+    Err(error("unexpected", token, ""))
+}
+
+fn option<'a>(args: &[Arg<'a>], key: &str, short: bool) -> Result<Arg<'a>, Error> {
+    for &arg in args {
+        if arg.positional {
+            continue;
+        }
+        if short {
+            if arg.short.is_some() && arg.short == key.chars().next() {
+                return Ok(arg);
+            }
+        } else if arg.name == key {
+            return Ok(arg);
+        }
+    }
+    Err(error("unknown option", key, ""))
+}
+
+fn subcommand(path: &str, token: &str) -> Result<String, Error> {
+    if token.is_empty() || token.contains(' ') {
+        return Err(error("unknown command", token, ""));
+    }
+    let mut name = String::from(path);
+    if !path.is_empty() {
+        name.push(' ');
+    }
+    name.push_str(token);
+    Ok(name)
+}
+
+/// argv omits the executable name. Global options may precede or follow a command.
+pub fn parse(cli: &Cli<'_>, argv: &[&str], env: &[(&str, &str)]) -> Result<Matches, Error> {
+    cli.validate()?;
+    let mut cmd = cli.command("")?;
+    let mut args = cli.specs(cmd);
+    let mut parsed = Matches {
+        command: String::new(),
+        values: BTreeMap::new(),
+        display: None,
+    };
+    let mut literal = false;
+    let mut last = false;
+    let mut words = argv.iter().peekable();
+    while let Some(&token) = words.next() {
+        if !literal && token == "--" {
+            literal = true;
+            for arg in &args {
+                if arg.last {
+                    last = true;
+                }
+            }
+            continue;
+        }
+        if !literal && token == "help" && cli.children(cmd.path) {
+            for &next in words {
+                cmd = cli.command(&subcommand(cmd.path, next)?)?;
+            }
+            parsed.display = Some(cli.help(cmd));
+            parsed.command = String::from(cmd.path);
+            return Ok(parsed);
+        }
+        if !literal && token.starts_with('-') && token != "-" {
+            let long = token.starts_with("--");
+            let mut rest = token
+                .strip_prefix(if long { "--" } else { "-" })
+                .ok_or(error("unknown option", token, ""))?;
+            loop {
+                let (key, inline) = if long {
+                    match rest.split_once('=') {
+                        Some((key, value)) => (key, Some(value)),
+                        None => (rest, None),
+                    }
+                } else {
+                    let c = rest
+                        .chars()
+                        .next()
+                        .ok_or(error("unknown option", token, ""))?;
+                    let (key, tail) = rest
+                        .split_at_checked(c.len_utf8())
+                        .ok_or(error("unknown option", token, ""))?;
+                    rest = tail;
+                    (key, None)
+                };
+                if inline.is_none() {
+                    if key == (if long { "help" } else { "h" }) {
+                        parsed.display = Some(cli.help(cmd));
+                        return Ok(parsed);
+                    }
+                    if cmd.path.is_empty() && key == (if long { "version" } else { "V" }) {
+                        if let Some(version) = cli.version {
+                            let mut text = String::from(cli.name);
+                            text.push(' ');
+                            text.push_str(version);
+                            text.push('\n');
+                            parsed.display = Some(text);
+                            return Ok(parsed);
+                        }
+                    }
+                }
+                let arg = option(&args, key, !long)?;
+                if matches!(arg.kind, Kind::Switch) {
+                    if inline.is_some() {
+                        return Err(error("unexpected value", arg.name, ""));
+                    }
+                    parsed.push(arg, "true")?;
+                    if !long && !rest.is_empty() {
+                        continue;
+                    }
+                } else {
+                    let separate = inline.is_none() && (long || rest.is_empty());
+                    let value = if let Some(value) = inline {
+                        value
+                    } else if !long && !rest.is_empty() {
+                        rest.strip_prefix('=').unwrap_or(rest)
+                    } else {
+                        let &next = words.next().ok_or(error("missing value", arg.name, ""))?;
+                        if next.starts_with('-') && next != "-" {
+                            return Err(error("missing value", arg.name, ""));
+                        }
+                        next
+                    };
+                    parsed.push(arg, value)?;
+                    if arg.multiple && separate {
+                        while let Some(&&next) = words.peek() {
+                            if next.starts_with('-') && next != "-" {
+                                break;
+                            }
+                            parsed.push(
+                                Arg {
+                                    repeat: true,
+                                    ..arg
+                                },
+                                next,
+                            )?;
+                            words.next();
+                        }
+                    }
+                }
+                break;
+            }
+        } else if !literal && cli.children(cmd.path) {
+            cmd = cli.command(&subcommand(cmd.path, token)?)?;
+            parsed.command = String::from(cmd.path);
+            args = cli.specs(cmd);
+        } else {
+            let arg = positional(&args, &parsed, token, last)?;
+            parsed.push(arg, token)?;
+        }
+    }
+    if cli.children(cmd.path) {
+        return Err(error("missing command", cmd.path, ""));
+    }
+    parsed.finish(&args, env)?;
+    Ok(parsed)
+}

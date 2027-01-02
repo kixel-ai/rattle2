@@ -30,7 +30,6 @@ Implementation steps:
 
 ## Required
 
-- [Port snek-manifest and build proven snek_cli parser in native Rattle](/quest/m24/rattle-snek-manifest-and-cli-core.md) - provides `rattle/snek_manifest` and `rattle/snek_cli`
 - [Port mir2llvm tool, ThinLTO, and hosted build driver to native Rattle](/quest/m24/rattle-mir2llvm-driver.md) - provides hosted `mir2llvm` building so `snek toolchain` can bootstrap and link ARM64 Linux and macOS `snek_runner` binaries on an empty runner cache
 - [Expand mir2llvm hosted runtime syscall parity and portable Command on Linux and macOS](/quest/m24/hosted-syscall-parity-and-portable-command.md) - provides portable `std::fs` (`flock`, `chmod`, `symlink`), `std::env`, `std::signal`, and `std::process::Command`
 - [Add standalone snek audit for compiler weak-contract checks and spec-freeze diffs](/quest/m12/snek-audit-compiler-contracts.md) - establishes the compiler-backed `snek audit` (`--weak-contracts`/`contract-list`) contract ported here

@@ -42,6 +42,10 @@ impl Scalar {
         matches!(self.kind, Kind::Float(_))
     }
 
+    pub fn is_pointer(self) -> bool {
+        matches!(self.kind, Kind::Pointer | Kind::NonNull)
+    }
+
     /// The register of LLVM's for it.
     pub fn register(self) -> Ty {
         match self.kind {
@@ -260,5 +264,45 @@ impl Module<'_> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Whether any variant of `id` has a pointer scalar at byte offset `target`.
+    pub fn has_pointer_at(&mut self, id: Id, target: u64) -> Result<bool> {
+        if target >= self.shape(id)?.size {
+            return Ok(false);
+        }
+        match self.types.get(id).clone() {
+            Type::RawPointer | Type::NonNull => Ok(target == 0),
+            Type::MaybeUninit(inner) => self.has_pointer_at(inner, target),
+            Type::Array(element, count) => {
+                let size = self.shape(element)?.size;
+                if size == 0 || target / size >= count {
+                    return Ok(false);
+                }
+                self.has_pointer_at(element, target % size)
+            }
+            Type::Named(path, arguments) => {
+                let shape = self.shape(id)?;
+                let variants = self.types.variants(&path, &arguments)?;
+                for (fields, offsets) in variants.iter().zip(&shape.offsets) {
+                    for (&field, &at) in fields.iter().zip(offsets) {
+                        if target >= at && self.has_pointer_at(field, target - at)? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// All byte offsets where any variant of `id` has a pointer scalar.
+    pub fn pointer_offsets(&mut self, id: Id) -> Result<Vec<u64>> {
+        let mut offsets = Vec::new();
+        self.add_pointers(id, 0, &mut offsets)?;
+        offsets.sort_unstable();
+        offsets.dedup();
+        Ok(offsets)
     }
 }

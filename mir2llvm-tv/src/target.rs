@@ -1449,7 +1449,7 @@ impl<'p> Walk<'_, 'p> {
         state: &mut State,
         argument: &Argument,
         size: T,
-        expected: Option<T>,
+        expected: Option<Option<Provenance>>,
     ) -> Step<T> {
         let Reg::Pointer(address, provenance) =
             self.operand(state, &Ty::Pointer, &argument.value.1)?
@@ -1464,17 +1464,26 @@ impl<'p> Walk<'_, 'p> {
         let zero = terms.zero();
         let empty = terms.equal(size, zero);
         let goal = if let Some(p) = provenance {
-            let origin = terms.split_address(p.origin).0;
             let allowed = if let Some(own) = expected {
-                terms.origin_matches(own, origin, true)
+                match own {
+                    Some(mir) => {
+                        let same = terms.origin_matches(mir.origin, p.origin);
+                        terms.and(mir.valid, same)
+                    }
+                    None => terms.bit(false),
+                }
             } else {
                 let mut any = terms.bit(false);
                 for region in state.regions.iter().rev() {
+                    let Some(mir) = region.provenance else {
+                        continue;
+                    };
                     let same = terms.equal(address, region.address);
                     let fits = terms.at_most(false, size, region.size);
                     let both = terms.and(same, fits);
-                    let matches = terms.origin_matches(region.address, origin, true);
-                    let allowed = terms.and(both, matches);
+                    let matches = terms.origin_matches(mir.origin, p.origin);
+                    let valid = terms.and(mir.valid, matches);
+                    let allowed = terms.and(both, valid);
                     any = terms.or(any, allowed);
                     if terms.is_true(any) {
                         break;

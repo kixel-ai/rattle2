@@ -49,6 +49,8 @@ pub fn failed<A>(why: impl Into<String>) -> Step<A> {
 pub enum Value {
     /// A `bool` has one bit.
     Scalar(T),
+    /// A pointer with its explicit MIR provenance.
+    Pointer(T, Option<Provenance>),
     Lanes(Vec<T>),
     /// Any other, by its bytes. Those that belong to no part of it are holes.
     Bytes(Rope),
@@ -104,6 +106,7 @@ pub struct Object {
 pub struct Region {
     pub space: Option<Space>,
     pub address: T,
+    pub provenance: Option<Provenance>,
     pub size: T,
 }
 
@@ -133,6 +136,9 @@ pub struct State {
     /// An integer can recover an origin only if every path exposed that
     /// exact address with the same origin.
     pub exposed_origins: HashMap<T, Option<Provenance>>,
+    /// The same exposed-provenance map on the MIR side, tracked independently
+    /// of LLVM so LLVM cannot substitute another pointer's provenance.
+    pub mir_exposed_origins: HashMap<T, Option<Provenance>>,
     pub locals: Vec<Option<Value>>,
     pub objects: Vec<Object>,
     /// During learning, objects fully overwritten on this path since each loop header.
@@ -274,7 +280,7 @@ impl Notes {
     pub fn pointer_count(&self) -> usize {
         self.loops
             .values()
-            .map(|it| it.pointers.len() + it.nullable.len())
+            .map(|it| it.pointers.len() + it.nullable.len() + it.carried.len())
             .sum()
     }
 
@@ -344,6 +350,7 @@ impl<'p> Walk<'_, 'p> {
             space,
             regions: Vec::new(),
             exposed_origins: HashMap::new(),
+            mir_exposed_origins: HashMap::new(),
             locals: Vec::new(),
             objects: Vec::new(),
             overwritten: HashMap::new(),
@@ -822,12 +829,14 @@ impl<'p> Walk<'_, 'p> {
         state: &mut State,
         space: Option<Space>,
         address: T,
+        provenance: Option<Provenance>,
         size: u64,
     ) -> Step<()> {
         let size = self.m.terms.number(size)?;
         let region = Region {
             space,
             address,
+            provenance,
             size,
         };
         if !state.regions.contains(&region) {
@@ -846,37 +855,54 @@ impl<'p> Walk<'_, 'p> {
         origin: Option<T>,
     ) -> Step<Option<Space>> {
         let (base, offset) = self.m.terms.split_address(address);
-        let origin = origin.map(|it| self.m.terms.split_address(it).0);
         let mut all = state.regions.clone();
         for it in &state.live {
             let size = self.m.terms.number(it.size)?;
+            let provenance = Some(Provenance::new(&mut self.m.terms, it.address));
             all.push(Region {
                 space: None,
                 address: it.address,
+                provenance,
                 size,
             });
         }
         // The last are the likeliest.
         for it in all.iter().rev() {
             let (own, start) = self.m.terms.split_address(it.address);
-            if let Some(origin) = origin {
-                let matches = self.m.terms.origin_matches(it.address, origin, true);
-                if !self.m.terms.is_true(matches) {
-                    continue;
-                }
-            }
             let Some(room) = self.m.terms.known(it.size) else {
                 continue;
             };
             // Addresses wrap around at their own width.
             let inside = i128::from(offset) - i128::from(start);
             let inside = inside as u128 & mask(self.m.terms.word());
-            if own == base && inside + u128::from(size) <= room {
-                if is_write && it.space.is_some() {
-                    return failed("LLVM writes to what never changes");
-                }
-                return Ok(it.space);
+            if own != base || inside + u128::from(size) > room {
+                continue;
             }
+            if let Some(origin) = origin {
+                let Some(mir) = it.provenance else {
+                    continue;
+                };
+                let matches = self.m.terms.origin_matches(mir.origin, origin);
+                let allowed = self.m.terms.and(mir.valid, matches);
+                if !self.m.terms.is_true(allowed) {
+                    if it.space.is_some() && !self.m.terms.is_false(allowed) {
+                        if is_write {
+                            return failed("LLVM writes to what never changes");
+                        }
+                        self.must(state, allowed, &|| {
+                            format!(
+                                "LLVM touches {size} bytes where MIR touches nothing with that provenance"
+                            )
+                        });
+                        return Ok(it.space);
+                    }
+                    continue;
+                }
+            }
+            if is_write && it.space.is_some() {
+                return failed("LLVM writes to what never changes");
+            }
+            return Ok(it.space);
         }
         if self.is_learning {
             return Ok(None);
@@ -889,9 +915,13 @@ impl<'p> Walk<'_, 'p> {
             let room = self.m.terms.sub(it.size, needed);
             let is_inside = self.m.terms.at_most(false, inside, room);
             let both = self.m.terms.and(fits, is_inside);
-            let matches = match origin {
-                Some(origin) => self.m.terms.origin_matches(it.address, origin, true),
-                None => self.m.terms.bit(true),
+            let matches = match (origin, it.provenance) {
+                (Some(origin), Some(mir)) => {
+                    let same = self.m.terms.origin_matches(mir.origin, origin);
+                    self.m.terms.and(mir.valid, same)
+                }
+                (Some(_), None) => self.m.terms.bit(false),
+                (None, _) => self.m.terms.bit(true),
             };
             let allowed = self.m.terms.and(matches, both);
             goal = self.m.terms.or(goal, allowed);

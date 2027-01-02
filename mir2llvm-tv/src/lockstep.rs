@@ -11,7 +11,7 @@ use crate::llvm::{
     Instruction, Line, Operand as Llvm, Order as Ordering, Target, Ty as Type_, Update,
 };
 use crate::module::{Module, Purpose, Symbol, Table, Way};
-use crate::rope::{Piece, Rope};
+use crate::rope::{Piece, Provenance, Rope};
 use crate::source::{Address, Witness};
 use crate::term::{T, mask, signed};
 use crate::walk::{
@@ -105,10 +105,12 @@ pub fn check<'p>(
             // It didn't see all that sets each local.
             notes.pairs.clear();
         } else if guesses.is_empty() || notes.pairs.len() == known {
+            let before = notes.pairs.len();
             notes.pairs.extend(guesses);
-            // A newly discovered header slot can propagate through copies
-            // to other slots. Each extra pass must add a slot or a guard.
-            is_learning = notes.pointer_count() > slots;
+            // A newly paired local or header slot can propagate through copies
+            // and enum payloads to other slots. Each extra pass must add a pair,
+            // a pointer slot, a carried object, or a guard.
+            is_learning = notes.pairs.len() > before || notes.pointer_count() > slots;
         }
         notes.forgets();
     }
@@ -310,7 +312,7 @@ impl<'m, 'p> Walk<'m, 'p> {
         if self.is_learning {
             let key = self.keys[local];
             let ty = self.types[local];
-            let bytes = self.encode(ty, &value)?;
+            let bytes = self.encode(ty, &value)?.for_pairing(&self.m.terms);
             self.notes.types.insert(key, ty);
             *self.notes.counts.entry(key).or_default() += 1;
             let sets = self.notes.sets.entry(key).or_default();
@@ -394,7 +396,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                 let ty = self.types[*local];
                 let it = match self.generic(&state, witness)? {
                     Witness::Known(it) => self.read_constant(&mut state, it, trait_name, *index)?,
-                    Witness::Table(table, part) => {
+                    Witness::Table(table, _, part) => {
                         let purpose = Purpose::Constant(*index, ty);
                         let symbol = Symbol::Dispatch(trait_name.clone(), part, purpose);
                         self.calls(&mut state, Err(symbol), Some(table), &[], ty)?
@@ -641,6 +643,10 @@ impl<'m, 'p> Walk<'m, 'p> {
             rest.iter()
                 .all(|way| way.exposed_origins.get(address) == Some(origin))
         });
+        state.mir_exposed_origins.retain(|address, origin| {
+            rest.iter()
+                .all(|way| way.mir_exposed_origins.get(address) == Some(origin))
+        });
         if self.is_learning {
             // A header value can reach a read after exiting its loop.
             // Intersect writes only over paths that visited that header.
@@ -676,7 +682,7 @@ impl<'m, 'p> Walk<'m, 'p> {
         let locals: BTreeSet<usize> = (0..state.locals.len()).filter(varies).collect();
         let pairs = self.renews(&mut state, ways, &locals, &objects)?;
         objects.extend(pairs.iter().flat_map(|(_, pair)| pair));
-        self.join_pointers(&mut state, ways, &objects, &locals)?;
+        self.join_pointers(&mut state, ways, &objects, &locals, &pairs)?;
         Ok(state)
     }
 
@@ -1106,8 +1112,8 @@ impl<'m, 'p> Walk<'m, 'p> {
     /// LLVM tells the tables apart by their numbers, and has the body once for each.
     fn with_witness(&mut self, state: State, opened: &'p Opened) -> Step<Option<State>> {
         let mut state = state;
-        let table = self.word(&state, &opened.table)?;
-        let number = self.table_field(&mut state, table, 0, 4)?;
+        let (table, table_prov) = self.pointer(&state, &opened.table)?;
+        let number = self.table_field(&mut state, table, table_prov, 0, 4)?;
         let line = self.next(&mut state)?;
         let Instruction::Switch((ty, own), other, cases) = &line.does else {
             return self.differs(line, "a switch on a table");
@@ -1229,7 +1235,8 @@ impl<'m, 'p> Walk<'m, 'p> {
         self.given_aligned(&mut state, address, shape.align)?;
         self.given_not_zero(&mut state, address)?;
         self.given_in_space(&mut state, address, shape.size)?;
-        self.set(&mut state, local, Value::Scalar(address))?;
+        let prov = Some(Provenance::new(&mut self.m.terms, address));
+        self.set(&mut state, local, Value::Pointer(address, prov))?;
         let Some(mut state) = self.statements(state, body)? else {
             return Ok(None);
         };
@@ -1349,8 +1356,13 @@ impl<'m, 'p> Walk<'m, 'p> {
         let [first, second, size] = operands else {
             return Err("a bulk operation without three operands".into());
         };
-        let first = self.word(state, first)?;
-        let second = self.word(state, second)?;
+        let (first, first_prov) = self.pointer(state, first)?;
+        let (second, second_prov) = if bulk == Bulk::Fill {
+            (self.word(state, second)?, None)
+        } else {
+            let (addr, prov) = self.pointer(state, second)?;
+            (addr, Some(prov))
+        };
         let size = self.word(state, size)?;
         if !self.exclusive.is_empty() {
             let never = self.m.terms.bit(false);
@@ -1358,14 +1370,15 @@ impl<'m, 'p> Walk<'m, 'p> {
                 "`noalias` in a function that copies or compares".into()
             });
         }
-        let mut touched = vec![first];
-        if bulk != Bulk::Fill {
-            touched.push(second);
+        let mut touched = vec![(first, first_prov)];
+        if let Some(prov) = second_prov {
+            touched.push((second, prov));
         }
-        for address in touched {
+        for (address, provenance) in touched {
             let region = crate::walk::Region {
                 space: None,
                 address,
+                provenance,
                 size,
             };
             if !state.regions.contains(&region) {
@@ -1411,9 +1424,14 @@ impl<'m, 'p> Walk<'m, 'p> {
         {
             return self.differs(line, "a bulk operation");
         }
-        for (own, it) in [first, second, size].into_iter().zip(arguments) {
+        let expected_args = [
+            (first, Some(first_prov)),
+            (second, second_prov),
+            (size, None),
+        ];
+        for ((own, own_prov), it) in expected_args.into_iter().zip(arguments) {
             let it = if it.value.0 == Type_::Pointer {
-                self.run_pointer(state, it, size, Some(own))?
+                self.run_pointer(state, it, size, own_prov)?
             } else {
                 self.number(state, &it.value.0, &it.value.1)?
             };
@@ -1432,9 +1450,9 @@ impl<'m, 'p> Walk<'m, 'p> {
         state: &State,
         callee: &Callee,
         purpose: impl FnOnce(usize, Vec<Id>) -> Purpose,
-    ) -> Step<(Result<T, Symbol>, Option<T>)> {
+    ) -> Step<(Result<(T, Option<Provenance>), Symbol>, Option<T>)> {
         Ok(match callee {
-            Callee::Indirect(it, _) => (Ok(self.word(state, it)?), None),
+            Callee::Indirect(it, _) => (Ok(self.pointer(state, it)?), None),
             Callee::Function(path, arguments, _) => {
                 let arguments = self.known(arguments)?;
                 (Err(Symbol::Function(path.clone(), arguments)), None)
@@ -1447,7 +1465,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                             self.m.types.method(it, trait_name, *index, &more)?;
                         (Err(Symbol::Function(path, arguments)), None)
                     }
-                    Witness::Table(table, part) => {
+                    Witness::Table(table, _, part) => {
                         let symbol =
                             Symbol::Dispatch(trait_name.clone(), part, purpose(*index, more));
                         (Err(symbol), Some(table))
@@ -1467,16 +1485,18 @@ impl<'m, 'p> Walk<'m, 'p> {
         let types: Vec<Id> = values.iter().map(|it| it.1).collect();
         let purpose = |index, more| Purpose::Call(index, more, types, result);
         let (callee, table) = self.callee(state, callee, purpose)?;
-        self.calls(state, callee, table, values, result)
+        self.calls(state, callee.map(|(it, _)| it), table, values, result)
     }
 
     fn function_pointer(&mut self, state: &mut State, callee: &Callee) -> Step<Value> {
         let (callee, table) = self.callee(state, callee, Purpose::Pointer)?;
         Ok(match (callee, table) {
-            (Ok(it), _) => Value::Scalar(it),
+            (Ok((it, prov)), _) => Value::Pointer(it, prov),
             (Err(symbol), None) => {
                 self.m.points_to(&symbol);
-                Value::Scalar(self.symbol(symbol))
+                let it = self.symbol(symbol);
+                let prov = Some(Provenance::new(&mut self.m.terms, it));
+                Value::Pointer(it, prov)
             }
             (Err(symbol), Some(table)) => {
                 let pointer = self.m.types.intern(Type::RawPointer);
@@ -1737,7 +1757,8 @@ impl<'m, 'p> Walk<'m, 'p> {
                     Type_::Int(1) => Type_::Int(8),
                     it => it,
                 };
-                let (at, _) = *all.first().ok_or("an atomic without an address")?;
+                let first = operands.first().ok_or("an atomic without an address")?;
+                let (at, at_prov) = self.pointer(state, first)?;
                 let mut own = Vec::new();
                 for (it, given) in &all[1..] {
                     if !self.m.are_same(*given, operand) {
@@ -1748,7 +1769,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                     own.push(self.m.terms.zero_extend(*it, 8 * scalar.bytes as u32));
                 }
                 self.given_aligned(state, at, scalar.bytes)?;
-                self.touches(state, None, at, scalar.bytes)?;
+                self.touches(state, None, at, at_prov, scalar.bytes)?;
                 // Only the ones that MIR asks for, or stronger ones, would do. LLVM's are the same.
                 let (to, given, orders, align) = match (&line.does, intrinsic) {
                     (
@@ -1842,7 +1863,7 @@ impl<'m, 'p> Walk<'m, 'p> {
                 self.m.types.get(ty) == &Type::RawPointer
             }
         {
-            let Some(Value::Scalar(old)) = result else {
+            let Some(Value::Pointer(old, _)) = result else {
                 return failed("a pointer fetch without an old address");
             };
             self.pointer_cast(state, crate::llvm::Cast::IntToPtr, old)?;

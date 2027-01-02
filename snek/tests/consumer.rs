@@ -671,7 +671,7 @@ fn moq_auth_is_the_same_in_a_checkout_and_in_a_package() {
         "wire_cases",
         "lease_cases",
     ];
-    let uses = ["kio", "paths", "kixel_net", "record"];
+    let uses = ["kixel_net", "record"];
     Consumer::new("moq_auth", &uses, &functions).both_ways();
 }
 

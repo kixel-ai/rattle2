@@ -41,7 +41,6 @@ shadow-exempt = [
   "rattle/moq_wire_node",
   "rattle/moq_wire_py",
   "rattle/qmux",
-  "rattle/rangemap",
   "rattle/sessions_c",
   "rattle/snek_moq_c",
   "rattle/snek_moq_kt",

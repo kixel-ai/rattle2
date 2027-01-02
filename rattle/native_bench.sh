@@ -13,7 +13,12 @@ sim | bench) ;;
 	exit 2
 	;;
 esac
-crates=(rattle/{history,kio,kuic_varint,kuic_fields,kuic_packet,kuic_seal,kuic_keys,native_crypto,native_udp,native_bench})
+rattle/snek.sh fetch --sources
+external_kio=$(python3 -I rattle/kuic_packets_script/crates.py --bindings | awk -F '\t' '$1 == "kio" { print $2 }')
+[ -n "$external_kio" ] || {
+	echo "the pinned external kio is absent" >&2; exit 1
+}
+crates=("$external_kio" rattle/{history,kuic_varint,kuic_fields,kuic_packet,kuic_seal,kuic_keys,native_crypto,native_udp,native_bench})
 rattle/snek.sh prove --foreign "${crates[@]}"
 env -u LIBURING_INCLUDE -u LIBURING_LIB rattle/native_cargo.sh bench cargo build --release -p native-bench-image
 rattle/snek.sh prove --unproved --image .tmp/native/bench/target/release/libnative_bench_image.so "${crates[@]}"

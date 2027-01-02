@@ -14,7 +14,7 @@ This library stays here as an internal dependency of `kuic_*` and [`webrtc_rate`
 | Every function in it ends, except `clone_box`, which copies a controller behind a `dyn` | **Proven** |
 | BBR3's window is never below 4 datagrams, nor CUBIC's below 2. BBR3's send quantum is 1,200 bytes to 64 KiB | **Proven** |
 | A bucket never holds more than its burst, and holds no credit while it is in debt. At a given rate, a packet only leaves once all before it are paid for. The time to earn some bytes is rounded up, by less than a nanosecond | **Proven** |
-| [`kio::clock::Instant`](../kio) and [`rand_pcg`](../rand_pcg) stand in for the real crates | **Tested** against them on [557 calls](../../parity/stand_ins.txt). Three planted mistakes all fail that test |
+| The pinned external [`kio::clock::Instant`](https://github.com/moq-dev/moq/tree/9dd3241656edb30e1981e8c5eaa56519959e6092/rattle/kio) and local [`rand_pcg`](../rand_pcg) stand in for the real crates | **Tested** against them on [557 calls](../../parity/stand_ins.txt). Three planted mistakes all fail that test |
 | BBR3 and CUBIC are good congestion controllers | Neither |
 
 A few things differ from moq's code. The struct that holds each bandwidth, gain or time also states how large it can be, which is what rules out a NaN. Many counters saturate where moq's would panic in a debug build. CUBIC takes an MTU of 0 as 1. Its cube root is the nearest float, where Rust's depends on the platform. `lab`'s controllers aren't ported. Unlike moq's code, the port keeps what several packets or ACKs would work out again: the pacing rate in whole bytes, the burst, the bytes a delayed ACK may hold back, and CUBIC's curves.

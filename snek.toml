@@ -58,7 +58,6 @@ mux = "ed17f7d78b3229b9f5ecf359b1d1b74a91225427"
 # and its tracks. `wire` has its sessions.
 net = "1331ffec0200ceedb86f5d3b18cac7afc527f69e"
 origin = "2c067cc4821e546c96d6683da7357dbd63a26d1c"
-paths = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
 priority = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 qmux = "4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0"
 quic-assembler = "8c6d16d6522c4128c6835174b9a6ac52c4a9b2f8"
@@ -84,6 +83,21 @@ syntax = "17f1035e79815a7bc54e1acd9493c00362af6ce7"
 
 # kodecs' own H.265 parser and the reader of bits that H.264, AV1 and the muxers share. Both pins are one commit, as `rbsp` is below
 # both.
+[external.kio]
+git = "https://github.com/moq-dev/moq"
+rev = "9dd3241656edb30e1981e8c5eaa56519959e6092"
+path = "rattle/kio"
+
+[external.paths]
+git = "https://github.com/moq-dev/moq"
+rev = "9dd3241656edb30e1981e8c5eaa56519959e6092"
+path = "rattle/paths"
+
+[external.rangemap]
+git = "https://github.com/moq-dev/moq"
+rev = "9dd3241656edb30e1981e8c5eaa56519959e6092"
+path = "rattle/rangemap"
+
 [external.kodecs_h265]
 git = "https://github.com/moq-dev/kodecs"
 rev = "b1bdd46b74bd151ac62ec91a73fdcd7dbb747470"

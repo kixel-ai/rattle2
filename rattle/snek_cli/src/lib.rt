@@ -1,0 +1,13 @@
+#![never_panics]
+
+mod spec;
+mod parse;
+mod help;
+
+pub use spec::{Arg, Cli, Command, Error, Kind};
+pub use parse::{Matches, Value, parse};
+
+#[cfg(test)]
+mod fixture;
+#[cfg(test)]
+mod test;

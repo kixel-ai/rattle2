@@ -1,0 +1,498 @@
+//! Each field lists the TOML spelling, native type and (only for optional fields)
+//! its default. Fields in brackets are caller metadata with no TOML key.
+//! The same declaration supplies the exhaustive key check.
+use crate::decode::{Decode, Digest, Error, bad, string};
+use crate::validate;
+use crate::Aliases;
+use snek_toml::{Document, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+macro_rules! record {
+    ($name:ident $(=> $check:ident)? { $($field:ident : $ty:ty => $key:literal $(= $default:expr)?,)* }
+        $([$local:ident : $local_type:ty = $init:expr])?) => {
+        #[derive(Drop)]
+        pub struct $name { $(pub $field: $ty,)* $(pub $local: $local_type,)? }
+
+        impl $name {
+            pub(crate) const KEYS: &'static [&'static str] = &[$($key,)*];
+        }
+
+        impl Decode for $name {
+            fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+                let table = doc.table(id)?;
+                table.only(Self::KEYS)?;
+                Self::fields(doc, table)
+            }
+        }
+
+        impl $name {
+            fn fields(doc: &Document, table: &snek_toml::Table) -> Result<Self, Error> {
+                let mut result = Self {
+                    $($field: record!(@get doc, table, $key $(, $default)?),)*
+                    $($local: $init,)?
+                };
+                $(validate::$check(&mut result)?;)?
+                Ok(result)
+            }
+        }
+    };
+    (@get $doc:ident, $table:ident, $key:literal) => {
+        Decode::decode($doc, $table.require($key)?)?
+    };
+    (@get $doc:ident, $table:ident, $key:literal, $default:expr) => {
+        match $table.get($key) {
+            Some(index) => Decode::decode($doc, index)?,
+            None => $default,
+        }
+    };
+}
+
+macro_rules! choices {
+    ($name:ident { $($case:ident => $key:literal,)* }) => {
+        #[derive(Clone, Copy)]
+        pub enum $name { $($case,)* }
+
+        impl $name {
+            pub fn parse(word: &str) -> Result<Self, Error> {
+                $(if word == $key { return Ok(Self::$case); })*
+                Err(bad("variant", word))
+            }
+
+            pub fn word(self) -> &'static str {
+                match self { $(Self::$case => $key,)* }
+            }
+        }
+
+        impl Decode for $name {
+            fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+                Self::parse(string(doc, id)?)
+            }
+        }
+    };
+}
+
+choices!(Runner { Host => "host", Asan => "asan", Tsan => "tsan", Wasm32 => "wasm32", Armv7 => "armv7", Simd => "simd", });
+choices!(Host { Arm64Darwin => "aarch64-darwin", Arm64Linux => "aarch64-linux", X64Linux => "x86_64-linux", });
+choices!(ToolHost { Arm64Darwin => "aarch64-darwin", Arm64Linux => "aarch64-linux", X64Linux => "x86_64-linux", X64Windows => "x86_64-windows", });
+choices!(Glue { C => "c", Python => "python", Node => "node", Kotlin => "kotlin", });
+choices!(Passes { Alone => "alone", One => "one", Fast => "fast", });
+choices!(Ceiling { Fix => "fix", Additive => "additive", Breaking => "breaking", });
+
+#[derive(Clone, Copy)]
+pub enum Avx2 {
+    Off,
+    Exports,
+    Leaves,
+}
+
+impl Decode for Avx2 {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        match doc.value(id)? {
+            Value::Boolean(false) => return Ok(Self::Off),
+            Value::Boolean(true) => return Ok(Self::Exports),
+            Value::String(s) => {
+                if s.as_str() == "leaves" {
+                    return Ok(Self::Leaves);
+                }
+            }
+            _ => {}
+        }
+        Err(bad("avx2", ""))
+    }
+}
+
+#[derive(Drop)]
+pub enum Targets {
+    External,
+    Workspace(Vec<Runner>),
+}
+
+impl Decode for Targets {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        if let Value::String(s) = doc.value(id)? {
+            if s.as_str() == "external" {
+                return Ok(Self::External);
+            }
+            return Err(bad("variant", s));
+        }
+        Ok(Self::Workspace(Vec::decode(doc, id)?))
+    }
+}
+
+impl Root {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        Self::read(&Document::parse(text)?)
+    }
+
+    pub(crate) fn read(doc: &Document) -> Result<Self, Error> {
+        Self::decode(doc, 0)
+    }
+}
+
+impl Entry {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        Self::read(&Document::parse(text)?)
+    }
+
+    pub(crate) fn read(doc: &Document) -> Result<Self, Error> {
+        Self::decode(doc, 0)
+    }
+}
+
+record! {
+    Root {
+        crates: Vec<String> => "crates" = vec![String::from("rattle/*")],
+        skipped: BTreeSet<String> => "skipped" = BTreeSet::new(),
+        targets: Vec<Runner> => "targets" = vec![Runner::Host],
+        repository: Option<String> => "repository" = None,
+        release: Option<Release> => "release" = None,
+        mir_url: Option<String> => "mir-url" = None,
+        rattle: Option<Rattle> => "rattle" = None,
+        tools: Option<Tools> => "tools" = None,
+        upstream: BTreeMap<String, Upstream> => "upstream" = BTreeMap::new(),
+        external: BTreeMap<String, External> => "external" = BTreeMap::new(),
+    }
+}
+
+record! {
+    External {
+        git: String => "git",
+        rev: String => "rev",
+        path: String => "path",
+    }
+}
+
+record! {
+    Rattle => rattle {
+        commit: String => "commit",
+        url: Option<String> => "url" = None,
+        hosts: BTreeMap<String, Binaries> => "hosts",
+    }
+}
+
+record! {
+    Binaries {
+        compiler: Digest => "compiler",
+        stdlib: Digest => "stdlib",
+        manifest: Option<Digest> => "manifest" = None,
+    }
+}
+
+record! {
+    Tools => tools {
+        url: Option<String> => "url" = None,
+        hosts: Option<BTreeMap<String, Bundle>> => "hosts" = None,
+    }
+}
+
+record! {
+    Bundle {
+        sha256: Digest => "sha256",
+        url: Option<String> => "url" = None,
+    }
+}
+
+record! {
+    Upstream {
+        url: String => "url",
+        pins: BTreeMap<String, String> => "pins",
+    }
+}
+
+// Only the caller can mark an entry as bundled. It is never a TOML key.
+record! {
+    Entry {
+        hosted: bool => "hosted" = false,
+        deps: Vec<String> => "deps" = Vec::new(),
+        program_deps: Vec<String> => "program-deps" = Vec::new(),
+        model_only: bool => "model-only" = false,
+        aliases: Aliases => "aliases" = Aliases::empty(),
+        rs: Option<Rs> => "rs" = None,
+        c: Option<C> => "c" = None,
+        js: Option<Js> => "js" = None,
+        ffi: Option<Ffi> => "ffi" = None,
+        foreign: Option<Foreign> => "foreign" = None,
+        oracle: Option<Oracle> => "oracle" = None,
+        generated: Option<Generated> => "generated" = None,
+    } [is_brought: bool = false]
+}
+
+record! {
+    Generated {
+        from: String => "from",
+        lang: Glue => "lang",
+    }
+}
+
+record! {
+    Oracle {
+        files: BTreeMap<String, BTreeMap<String, String>> => "files" = BTreeMap::new(),
+        harness: Option<String> => "harness" = None,
+        checkout: Option<String> => "checkout" = None,
+        ported: Vec<String> => "ported" = Vec::new(),
+        answers: Option<String> => "answers" = None,
+        count: Option<u64> => "count" = None,
+        profile: Option<String> => "profile" = None,
+        test: Option<String> => "test" = None,
+    }
+}
+
+record! {
+    Foreign {
+        image: String => "image",
+        sources: Vec<String> => "sources",
+        axioms: String => "axioms",
+        stack: u32 => "stack",
+    }
+}
+
+record! {
+    Rs => types {
+        package: Option<String> => "package" = None,
+        exports: Vec<String> => "exports",
+        interpreted: Vec<String> => "interpreted" = Vec::new(),
+        no_interp_reason: Option<String> => "no-interp-reason" = None,
+        calls: Option<String> => "calls" = None,
+        shown: Vec<String> => "shown" = Vec::new(),
+        stand_ins: BTreeMap<String, String> => "stand-ins" = BTreeMap::new(),
+        types: BTreeMap<String, String> => "types" = BTreeMap::new(),
+        avx2: Avx2 => "avx2" = Avx2::Off,
+        avx2_roots: Vec<String> => "avx2-roots" = Vec::new(),
+        zeroed: Vec<String> => "zeroed" = Vec::new(),
+        no_boundary_alloc: bool => "no-boundary-alloc" = false,
+        targets: Option<Targets> => "targets" = None,
+        test_32bit: bool => "test-32bit" = false,
+        wrappers: BTreeMap<String, Vec<Runner>> => "wrappers" = BTreeMap::new(),
+        benches: Vec<Bench> => "benches" = Vec::new(),
+    }
+}
+
+record! {
+    C {
+        drivers: Vec<String> => "drivers" = Vec::new(),
+        jni: bool => "jni" = false,
+        exports: BTreeMap<String, String> => "exports",
+        imports: BTreeMap<String, String> => "imports" = BTreeMap::new(),
+        opaque: BTreeSet<String> => "opaque" = BTreeSet::new(),
+        handles: BTreeSet<String> => "handles" = BTreeSet::new(),
+        pointers: BTreeSet<String> => "pointers" = BTreeSet::new(),
+        borrows: BTreeSet<String> => "borrows" = BTreeSet::new(),
+        values: BTreeMap<String, String> => "values" = BTreeMap::new(),
+        sources: Vec<String> => "sources" = Vec::new(),
+        host: BTreeSet<String> => "host" = BTreeSet::new(),
+        python: Option<Extension> => "python" = None,
+        node: Option<Addon> => "node" = None,
+        interpreted: Vec<String> => "interpreted" = Vec::new(),
+        no_interp_reason: Option<String> => "no-interp-reason" = None,
+        calls: Option<String> => "calls" = None,
+        shown: Vec<String> => "shown" = Vec::new(),
+    }
+}
+
+record! {
+    Bench {
+        package: String => "package",
+        name: String => "name" = String::from("cases"),
+        harness: Option<String> => "harness" = None,
+        checkout: Option<String> => "checkout" = None,
+        pairs: Vec<[String; 2]> => "pairs" = Vec::new(),
+        threads: Vec<[String; 2]> => "threads" = Vec::new(),
+    }
+}
+
+record! {
+    Ffi {
+        exports: Vec<String> => "exports" = Vec::new(),
+        poll: Option<[String; 2]> => "poll" = None,
+        refused: Vec<String> => "refused" = Vec::new(),
+        refused_by_python: Vec<String> => "refused-by-python" = Vec::new(),
+        parts: BTreeMap<String, String> => "parts" = BTreeMap::new(),
+        may_panic: bool => "may-panic" = false,
+        async_functions: Vec<String> => "async-functions" = Vec::new(),
+    }
+}
+
+record! {
+    Js {
+        exports: BTreeMap<String, String> => "exports" = BTreeMap::new(),
+        calls: Option<String> => "calls" = None,
+    }
+}
+
+record! {
+    Extension {
+        name: String => "name",
+        docs: String => "docs" = String::new(),
+        execute: Option<String> => "execute" = None,
+        end: Option<String> => "end" = None,
+        buffer: Option<String> => "buffer" = None,
+        release: Option<String> => "release" = None,
+        functions: Vec<Method> => "functions" = Vec::new(),
+        classes: Vec<Class> => "classes" = Vec::new(),
+        attached: Vec<Method> => "attached" = Vec::new(),
+        exceptions: Vec<Exception> => "exceptions" = Vec::new(),
+    }
+}
+
+record! {
+    Method {
+        name: String => "name",
+        docs: String => "docs" = String::new(),
+        path: String => "path",
+        passes: Passes => "passes",
+        is_static: bool => "is_static" = false,
+    }
+}
+
+record! {
+    Class {
+        name: String => "name",
+        docs: String => "docs" = String::new(),
+        is_base: bool => "is_base" = false,
+        has_buffer: bool => "has_buffer" = false,
+        methods: Vec<Method> => "methods" = Vec::new(),
+        repr: Option<String> => "repr" = None,
+        compare: Option<String> => "compare" = None,
+        hash: Option<String> => "hash" = None,
+        len: Option<String> => "len" = None,
+    }
+}
+
+record! {
+    Exception {
+        name: String => "name",
+        docs: String => "docs" = String::new(),
+    }
+}
+
+record! {
+    Addon {
+        end: Option<String> => "end" = None,
+        functions: BTreeMap<String, String> => "functions" = BTreeMap::new(),
+        tasks: Option<Tasks> => "tasks" = None,
+    }
+}
+
+record! {
+    Tasks {
+        run: String => "run",
+        skip: String => "skip",
+        deliver: String => "deliver",
+        lose: String => "lose",
+    }
+}
+
+record! {
+    Release {
+        crates: BTreeMap<String, CrateRelease> => "crates" = BTreeMap::new(),
+        groups: BTreeMap<String, Vec<String>> => "groups" = BTreeMap::new(),
+        post_bump: Option<Vec<String>> => "post-bump" = None,
+        check: Option<Vec<String>> => "check" = None,
+        policy: BTreeMap<String, Ceiling> => "policy" = BTreeMap::new(),
+        ffi: BTreeMap<String, LibraryRelease> => "ffi" = BTreeMap::new(),
+    } [repository: Option<String> = None]
+}
+
+record! {
+    CrateRelease => features {
+        release: Option<bool> => "release" = None,
+        features: Option<Vec<Vec<String>>> => "features" = None,
+    }
+}
+
+record! {
+    LibraryRelease {
+        maven_group: Option<String> => "maven_group" = None,
+        maven_url: Option<String> => "maven_url" = None,
+        swift_repo: Option<String> => "swift_repo" = None,
+        go_repo: Option<String> => "go_repo" = None,
+    }
+}
+
+/// Classify a candidate repository root, validating either kind of file fully.
+pub fn parse(text: &str) -> Result<Option<Root>, Error> {
+    let doc = snek_toml::Document::parse(text)?;
+    for key in doc.root()?.fields().keys() {
+        if Entry::KEYS.contains(&key.as_str()) {
+            Entry::read(&doc)?;
+            return Ok(None);
+        }
+    }
+    Ok(Some(Root::read(&doc)?))
+}
+
+impl Root {
+    /// Only the historical Git reader accepts legacy directory keys. Current
+    /// manifests always go through parse and reject both spellings.
+    pub fn historical(text: &str) -> Result<Self, Error> {
+        let doc = Document::parse(text)?;
+        let table = doc.root()?;
+        let legacy = match (table.get("crates-dir"), table.get("crates_dir")) {
+            (Some(_), Some(_)) => return Err(bad("both legacy", "")),
+            (None, None) => {
+                if table.get("crates").is_some() {
+                    return Self::read(&doc);
+                }
+                "rattle"
+            }
+            (Some(id), None) | (None, Some(id)) => {
+                if table.get("crates").is_some() {
+                    return Err(bad("mixed crates", ""));
+                }
+                string(&doc, id)?
+            }
+        };
+        for key in table.fields().keys() {
+            if !Self::KEYS.contains(&key.as_str())
+                && key.as_str() != "crates-dir"
+                && key.as_str() != "crates_dir"
+            {
+                return Err(bad("unknown", key));
+            }
+        }
+        let mut root = Self::fields(&doc, table)?;
+        if legacy == "." {
+            root.crates = vec![String::from("*")];
+        } else {
+            if !matches!(crate::CratePattern::parse(legacy)?, crate::CratePattern::Exact(_)) {
+                return Err(bad("legacy dir", legacy));
+            }
+            let prefix = crate::discovery::word(&[legacy, "/"]);
+            root.crates = vec![crate::discovery::word(&[&prefix,"*"])];
+            let mut skipped = BTreeSet::new();
+            for path in root.skipped {
+                if path.starts_with(prefix.as_str()) {
+                    skipped.insert(path);
+                } else {
+                    skipped.insert(crate::discovery::word(&[&prefix, &path]));
+                }
+            }
+            root.skipped = skipped;
+        }
+        Ok(root)
+    }
+}
+
+impl Host {
+    pub fn of(arch: &str, os: &str) -> Option<Self> {
+        if arch == "aarch64" && os == "macos" {
+            return Some(Self::Arm64Darwin);
+        }
+        if arch == "aarch64" && os == "linux" {
+            return Some(Self::Arm64Linux);
+        }
+        if arch == "x86_64" && os == "linux" {
+            return Some(Self::X64Linux);
+        }
+        None
+    }
+}
+
+impl ToolHost {
+    pub fn of(arch: &str, os: &str) -> Option<Self> {
+        if arch == "x86_64" && os == "windows" {
+            return Some(Self::X64Windows);
+        }
+        Self::parse(Host::of(arch, os)?.word()).ok()
+    }
+}

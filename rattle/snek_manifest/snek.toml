@@ -1,0 +1,8 @@
+# permanent: toolchain
+deps = ["snek_toml", "sha256"]
+
+[rs]
+targets = ["host"]
+exports = ["snek_manifest::replay", "snek_manifest::replayed"]
+interpreted = ["snek_manifest::replayed"]
+no-interp-reason = "replayed runs replay and hashes its variable-length output for the interpreter."

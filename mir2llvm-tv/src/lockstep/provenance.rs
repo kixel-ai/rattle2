@@ -413,32 +413,87 @@ enum Validity {
     Never,
 }
 
+/// Recursive predicate for whether a pointer slot within an aggregate is active.
+/// Covers arbitrary nesting of structs, arrays, `MaybeUninit`, explicitly tagged
+/// enums, and niche (`untagged`) enums.
+#[derive(Clone)]
+enum PayloadCond {
+    Always,
+    Never,
+    Switch {
+        tag: (u64, u64),
+        /// `(tag_value, inner)` for tagged/guest variants that hold a pointer at this slot.
+        tagged: Vec<(u128, PayloadCond)>,
+        /// `(all_guest_tags, inner)` for a niche enum's untagged host variant.
+        host: Option<(Vec<u128>, Box<PayloadCond>)>,
+    },
+}
+
+impl PayloadCond {
+    /// Returns `Ok(None)` if an active tag byte is a hole (uninitialized),
+    /// short-circuiting inner enum tags when an outer guard is already `false`.
+    fn eval(&self, terms: &mut Terms, bytes: &Rope) -> Step<Option<T>> {
+        match self {
+            PayloadCond::Always => Ok(Some(terms.bit(true))),
+            PayloadCond::Never => Ok(Some(terms.bit(false))),
+            PayloadCond::Switch {
+                tag: (at, len),
+                tagged,
+                host,
+            } => {
+                let (tag, holes) = bytes.part(terms, *at, *len)?.whole(terms)?;
+                if !holes.is_empty() {
+                    return Ok(None);
+                }
+                let mut active = terms.bit(false);
+                for (number, inner) in tagged {
+                    let value = terms.constant(*number, terms.width(tag));
+                    let matches = terms.equal(tag, value);
+                    if !terms.is_false(matches) {
+                        let Some(inner_active) = inner.eval(terms, bytes)? else {
+                            return Ok(None);
+                        };
+                        let branch = terms.and(matches, inner_active);
+                        active = terms.or(active, branch);
+                    }
+                }
+                if let Some((guests, inner)) = host {
+                    let mut is_host = terms.bit(true);
+                    for &guest in guests {
+                        let value = terms.constant(guest, terms.width(tag));
+                        let same = terms.equal(tag, value);
+                        let other = terms.not(same);
+                        is_host = terms.and(is_host, other);
+                    }
+                    if !terms.is_false(is_host) {
+                        let Some(inner_active) = inner.eval(terms, bytes)? else {
+                            return Ok(None);
+                        };
+                        let branch = terms.and(is_host, inner_active);
+                        active = terms.or(active, branch);
+                    }
+                }
+                Ok(Some(active))
+            }
+        }
+    }
+}
+
 /// An enum payload only needs permission on variants containing a pointer in the slot.
 /// Re-evaluate the tag in each incoming state, including the back edge.
 #[derive(Clone)]
 struct Payload {
     local: usize,
-    tag: (u64, u64),
-    variants: Vec<u128>,
+    cond: PayloadCond,
 }
 
 impl Payload {
-    fn active(&self, terms: &mut Terms, state: &State) -> Step<T> {
+    /// Returns `Ok(None)` when the local is unset or an active tag byte is a hole.
+    fn active(&self, terms: &mut Terms, state: &State) -> Step<Option<T>> {
         let Some(Value::Bytes(bytes)) = &state.locals[self.local] else {
-            return Err("a loop loses its enum payload".into());
+            return Ok(None);
         };
-        let (at, len) = self.tag;
-        let (tag, holes) = bytes.part(terms, at, len)?.whole(terms)?;
-        if !holes.is_empty() {
-            return Err("a loop loses its enum tag".into());
-        }
-        let mut active = terms.bit(false);
-        for &number in &self.variants {
-            let value = terms.constant(number, terms.width(tag));
-            let matches = terms.equal(tag, value);
-            active = terms.or(active, matches);
-        }
-        Ok(active)
+        self.cond.eval(terms, bytes)
     }
 }
 
@@ -463,8 +518,9 @@ impl Invariant {
             }
             Validity::Never => return Ok(None),
         };
-        if let Some(payload) = &self.payload {
-            let active = payload.active(terms, state)?;
+        if let Some(payload) = &self.payload
+            && let Some(active) = payload.active(terms, state)?
+        {
             valid = terms.and(valid, active);
         }
         Ok(Some(Provenance {
@@ -482,59 +538,81 @@ pub(super) struct Header {
 }
 
 impl Walk<'_, '_> {
-    /// Descend through single-variant structs, arrays, and `MaybeUninit` to find
-    /// the tagged enum governing a pointer slot at `start`.
-    fn find_payload(
+    fn variant_payload_cond(
         &mut self,
-        local: usize,
         ty: Id,
+        variant: usize,
         base: u64,
         start: u64,
-    ) -> Step<Option<Payload>> {
+    ) -> Step<PayloadCond> {
+        let count = self.shape(ty)?.offsets[variant].len();
+        for field in 0..count {
+            let (field_ty, offset) = self.field(ty, variant, field)?;
+            let field_base = base + offset;
+            let field_size = self.shape(field_ty)?.size;
+            if field_base <= start && start < field_base + field_size {
+                return self.find_payload_cond(field_ty, field_base, start);
+            }
+        }
+        Ok(PayloadCond::Never)
+    }
+
+    /// Build the exact active-variant predicate for a pointer slot at `start`,
+    /// descending through structs, arrays, `MaybeUninit`, tagged enums, and niche enums.
+    fn find_payload_cond(&mut self, ty: Id, base: u64, start: u64) -> Step<PayloadCond> {
         match self.m.types.get(ty).clone() {
-            Type::MaybeUninit(inner) => return self.find_payload(local, inner, base, start),
+            Type::RawPointer | Type::NonNull => {
+                return Ok(if base == start {
+                    PayloadCond::Always
+                } else {
+                    PayloadCond::Never
+                });
+            }
+            Type::MaybeUninit(inner) => return self.find_payload_cond(inner, base, start),
             Type::Array(element, count) => {
                 let size = self.shape(element)?.size;
                 if size > 0 && start >= base {
                     let index = (start - base) / size;
                     if index < count {
-                        return self.find_payload(local, element, base + index * size, start);
+                        return self.find_payload_cond(element, base + index * size, start);
                     }
                 }
-                return Ok(None);
+                return Ok(PayloadCond::Never);
             }
-            _ => {}
+            Type::Named(..) => {}
+            _ => return Ok(PayloadCond::Never),
         }
         let shape = self.shape(ty)?;
-        if let Some(fields) = self.m.fields(ty)? {
-            for (field, &offset) in fields.into_iter().zip(&shape.offsets[0]) {
-                let field_base = base + offset;
-                let field_size = self.shape(field)?.size;
-                if field_base <= start && start < field_base + field_size {
-                    return self.find_payload(local, field, field_base, start);
-                }
-            }
-            return Ok(None);
+        if shape.tag.1 == 0 {
+            let Some(only) = shape.untagged else {
+                return Ok(PayloadCond::Never);
+            };
+            return self.variant_payload_cond(ty, only, base, start);
         }
-        if shape.untagged.is_some() || shape.tags.len() < 2 {
-            return Ok(None);
-        }
-        let mut variants = Vec::new();
-        for (variant, number) in shape.tagged() {
-            for field in 0..shape.offsets[variant].len() {
-                let (field_ty, offset) = self.field(ty, variant, field)?;
-                let field_base = base + offset;
-                if start >= field_base && self.m.has_pointer_at(field_ty, start - field_base)? {
-                    variants.push(number);
-                    break;
-                }
+        let tag = (base + shape.tag.0, shape.tag.1);
+        let tagged_variants: Vec<(usize, u128)> = shape.tagged().collect();
+        let all_guests: Vec<u128> = tagged_variants.iter().map(|&(_, n)| n).collect();
+        let mut tagged = Vec::new();
+        for (variant, number) in tagged_variants {
+            let inner = self.variant_payload_cond(ty, variant, base, start)?;
+            if !matches!(inner, PayloadCond::Never) {
+                tagged.push((number, inner));
             }
         }
-        Ok(Some(Payload {
-            local,
-            tag: (base + shape.tag.0, shape.tag.1),
-            variants,
-        }))
+        let host = if let Some(host_variant) = shape.untagged {
+            let inner = self.variant_payload_cond(ty, host_variant, base, start)?;
+            if !matches!(inner, PayloadCond::Never) {
+                Some((all_guests, Box::new(inner)))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if tagged.is_empty() && host.is_none() {
+            return Ok(PayloadCond::Never);
+        }
+        Ok(PayloadCond::Switch { tag, tagged, host })
     }
 
     fn payload(
@@ -549,7 +627,11 @@ impl Walk<'_, '_> {
         if len != word {
             return Ok(None);
         }
-        self.find_payload(local, self.types[local], 0, start)
+        let cond = self.find_payload_cond(self.types[local], 0, start)?;
+        Ok(match cond {
+            PayloadCond::Switch { .. } => Some(Payload { local, cond }),
+            PayloadCond::Always | PayloadCond::Never => None,
+        })
     }
 
     pub(super) fn loop_pointers(
@@ -594,12 +676,18 @@ impl Walk<'_, '_> {
             let (old, incoming) = incoming(terms, &bytes)?;
             // Give scratch slots no header permission. If learning missed
             // a use, verification will reject the read through that pointer.
+            // When entry carries no provenance, only promote to Always/Nonzero
+            // if entry is provably in an inactive enum variant (not a symbolic
+            // outer-loop scratch value or uninitialized hole).
+            let entry_inactive = match &payload {
+                Some(payload) => payload
+                    .active(terms, entry)?
+                    .is_some_and(|cond| terms.is_false(cond)),
+                None => false,
+            };
             let validity = match incoming {
                 _ if !self.is_learning && !written.is_carried(slot) => Validity::Never,
-                None if payload
-                    .as_ref()
-                    .is_some_and(|p| entry.locals[p.local].is_some()) =>
-                {
+                None if entry_inactive => {
                     if written.nullable.contains(&slot) {
                         Validity::Nonzero
                     } else {
@@ -651,33 +739,34 @@ impl Walk<'_, '_> {
                 let Some(object) = state.objects.get(index) else {
                     continue;
                 };
-                for (at, len, _, p) in object.bytes.pointers() {
-                    let slot = (index, at, len);
-                    new_pointers.push(slot);
-                    if p.is_none_or(|p| !self.m.terms.is_true(p.valid)) {
-                        new_nullable.push(slot);
-                    }
+                for (at, len, ..) in object.bytes.pointers() {
+                    new_pointers.push((index, at, len));
                 }
             }
         }
         // Inspect every tracked header pointer slot even when the back edge
-        // wrote non-pointer bytes (e.g. a niche `Option::None` stored as `i64 0`).
+        // wrote non-pointer bytes (e.g. a null pointer stored as `i64 0`).
+        // For enum-guarded slots, only downgrade to `Nonzero` when the back edge
+        // explicitly writes a null pointer while the variant can be active; joined
+        // inactive variants (whose tags exclude the pointer variant via `state.facts`)
+        // must stay `Always` + `payload` rather than forcing `ptr != 0` on `raw_pointer`.
         for (&slot @ (index, at, len), invariant) in &header.pointers {
             let Some(object) = state.objects.get(index) else {
                 continue;
             };
             let terms = &mut self.m.terms;
             let bytes = object.bytes.part(terms, at, len)?;
-            let (_, p) = incoming(terms, &bytes)?;
-            let active = match &invariant.payload {
-                Some(payload) if matches!(state.locals[payload.local], Some(Value::Bytes(_))) => {
-                    let cond = payload.active(terms, state)?;
-                    !terms.is_false(cond)
+            let (address, p) = incoming(terms, &bytes)?;
+            let mark = match &invariant.payload {
+                Some(payload) => {
+                    let active = payload
+                        .active(terms, state)?
+                        .is_none_or(|cond| !terms.is_false(cond));
+                    active && terms.known(address) == Some(0) && p.is_none()
                 }
-                Some(_) => false,
-                None => true,
+                None => p.is_none_or(|p| !terms.is_true(p.valid)),
             };
-            if active && p.is_none_or(|p| !terms.is_true(p.valid)) {
+            if mark {
                 new_nullable.push(slot);
             }
         }

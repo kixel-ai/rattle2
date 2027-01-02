@@ -1280,6 +1280,143 @@ fn mixed_int_and_pointer_enum_loop_validates() {
         "_2 = construct t0.1(_0)",
         "_4 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_4)",
     ));
+
+    // Option<E> (niche enum over tagged Int/Ptr enum) in loops:
+    // back edge Some(Int(7)), back edge None, and entry None.
+    let opt_enum_int_back = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::Opt { term t0 = t::E variant() variant(t0) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = t::Opt
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = construct t0.1(_0)
+            _3 = construct t1.1(_2)
+            loop {
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 {
+                    _2 = extract _3.1.0
+                    _6 = variant_of _2
+                    _7 = eq u32 _6, 1:u32
+                    cond _7 { _4 = extract _2.1.0 _5 = load *(_4: u8) cond _1 { return _5 } }
+                }
+                _2 = construct t0.0(7:u64)
+                _3 = construct t1.1(_2)
+            }
+        }";
+    validates(opt_enum_int_back);
+
+    let opt_enum_none_back = opt_enum_int_back.replace(
+        "_2 = construct t0.0(7:u64)\n                _3 = construct t1.1(_2)",
+        "_3 = construct t1.0()",
+    );
+    validates(&opt_enum_none_back);
+
+    let opt_enum_none_entry = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::Opt { term t0 = t::E variant() variant(t0) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = t::Opt
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _3 = construct t1.0()
+            loop {
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 {
+                    _2 = extract _3.1.0
+                    _6 = variant_of _2
+                    _7 = eq u32 _6, 1:u32
+                    cond _7 { _4 = extract _2.1.0 _5 = load *(_4: u8) return _5 }
+                }
+                _2 = construct t0.1(_0)
+                _3 = construct t1.1(_2)
+            }
+        }";
+    validates(opt_enum_none_entry);
+    fails_provenance(&opt_enum_none_entry.replace(
+        "_2 = construct t0.1(_0)",
+        "_4 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_4)",
+    ));
+
+    // Explicitly tagged outer enum wrapping tagged inner enum: R { variant(E) variant(u32) tag u8 }.
+    let tagged_in_tagged = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::R { term t0 = t::E variant(t0) variant(u32) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E term t1 = t::R
+            let _3: t0 let _4: t1 let _5: raw_pointer let _6: u8 let _7: u32 let _8: bool
+            _3 = construct t0.1(_0)
+            _4 = construct t1.0(_3)
+            loop {
+                _7 = variant_of _4
+                _8 = eq u32 _7, 0:u32
+                cond _8 {
+                    _3 = extract _4.0.0
+                    _7 = variant_of _3
+                    _8 = eq u32 _7, 1:u32
+                    cond _8 { _5 = extract _3.1.0 _6 = load *(_5: u8) cond _1 { return _6 } }
+                }
+                cond _2 { _3 = construct t0.0(7:u64) _4 = construct t1.0(_3) }
+                else { _4 = construct t1.1(42:u32) }
+            }
+        }";
+    validates(tagged_in_tagged);
+
+    // Niche Option<(non_null, non_null)> reset to None on back edge guards the second pointer too.
+    let opt_pair_reset = "type t::Pair { variant(non_null, non_null) }
+        type t::Opt { term t0 = t::Pair variant() variant(t0) }
+        fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {
+            term t0 = t::Pair term t1 = t::Opt
+            let _3: t0 let _4: t1 let _5: u32 let _6: bool let _7: non_null let _8: u8
+            _3 = construct t0.0(_0, _1)
+            _4 = construct t1.1(_3)
+            loop {
+                _5 = variant_of _4
+                _6 = eq u32 _5, 1:u32
+                cond _6 {
+                    _3 = extract _4.1.0
+                    _7 = extract _3.0.1
+                    _8 = load *(_7: u8)
+                    cond _2 { return _8 }
+                }
+                _4 = construct t1.0()
+            }
+        }";
+    validates(opt_pair_reset);
+    fails_provenance(&opt_pair_reset.replace(
+        "_3 = construct t0.0(_0, _1)",
+        "_7 = intrinsic with_exposed_provenance(1:usize) _3 = construct t0.0(_0, _7)",
+    ));
+
+    // Uninitialized maybe_uninit E on loop entry does not crash and still refuses uninit reads.
+    let mu_enum_loop = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = maybe_uninit t0
+            let _2: t1 let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = 0:t1
+            loop {
+                _3 = intrinsic transmute<t1, t0>(_2)
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 { _4 = extract _3.1.0 _5 = load *(_4: u8) return _5 }
+                _3 = construct t0.1(_0)
+                _2 = intrinsic transmute<t0, t1>(_3)
+            }
+        }";
+    fails_provenance(mu_enum_loop);
+    // When overwritten before any read, uninitialized maybe_uninit E validates cleanly.
+    let mu_enum_scratch = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = maybe_uninit t0
+            let _2: t1 let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = 0:t1
+            loop {
+                _3 = construct t0.1(_0)
+                _2 = intrinsic transmute<t0, t1>(_3)
+                _3 = intrinsic transmute<t1, t0>(_2)
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 { _4 = extract _3.1.0 _5 = load *(_4: u8) cond _1 { return _5 } }
+            }
+        }";
+    validates(mu_enum_scratch);
 }
 
 #[test]

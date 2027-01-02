@@ -1,9 +1,10 @@
 //! Sequence codes, extra bits and repeat offsets (RFC 8878 §3.1.1.3).
-use crate::bits::{Reverse, byte, number, take};
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use crate::bits::{Reverse, byte, load_top64, number, take};
 use crate::Error;
-use crate::Error::{Invalid, Limit};
-use crate::fse::{LL, ML, OF, Table};
-use crate::literals::Tree;
+use crate::Error::{Invalid, Limit, Truncated};
+use crate::fse::{LL, ML, OF, Table, step_base, step_bits, step_sym_base, step_sym_bits};
+use crate::literals::{Tree, raw_header};
 
 pub const LL_BASE: [usize; 36] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64,
@@ -48,6 +49,230 @@ fn sequence_count(src: &mut &[u8]) -> Result<usize, Error> {
     Ok(n)
 }
 
+#[derive(Clone, Copy)]
+struct SeqCursor {
+    i: usize,
+    left: usize,
+    lit_pos: usize,
+    at: usize,
+    s_ll: u64,
+    s_ml: u64,
+    s_of: u64,
+    off0: usize,
+    off1: usize,
+    off2: usize,
+}
+
+/// Pure leaf hot loop for sequences: zero function calls (`memcpy`, `memmove`, `load_tail64`),
+/// single 64-bit load with parallel bit extraction, and inline 8-byte wildcopies. Stops cleanly
+/// on any cold condition (`left < 57`, `total > 57`, last sequence, or near buffer end) so the
+/// caller finishes the remaining sequences with the general slow path.
+#[inline(never)]
+fn decode_sequences_fast(
+    cur: &mut SeqCursor,
+    count: usize,
+    src: &[u8],
+    literals: &[u8],
+    dst: &mut [u8],
+    window: usize,
+    ll_states: &[u64; 512],
+    ml_states: &[u64; 512],
+    of_states: &[u64; 512],
+) -> Result<(), Error> {
+    if count <= 1 || dst.len() < 16 || literals.len() < 16 {
+        return Ok(());
+    }
+    let dst_lim = dst.len() - 8;
+    let lit_lim = literals.len() - 8;
+    let limit_i = count - 1;
+    let mut i = cur.i;
+    let mut left = cur.left;
+    let mut lit_pos = cur.lit_pos;
+    let mut at = cur.at;
+    let mut s_ll = cur.s_ll;
+    let mut s_ml = cur.s_ml;
+    let mut s_of = cur.s_of;
+    let mut off0 = cur.off0;
+    let mut off1 = cur.off1;
+    let mut off2 = cur.off2;
+
+    'fast: while i < limit_i {
+        if left < 57 {
+            break;
+        }
+        let ob = step_sym_bits(s_of);
+        let mb = step_sym_bits(s_ml);
+        let lb = step_sym_bits(s_ll);
+        let ll_b = step_bits(s_ll);
+        let ml_b = step_bits(s_ml);
+        let of_b = step_bits(s_of);
+        let s1 = ob;
+        let s2 = s1 + mb;
+        let s3 = s2 + lb;
+        let s4 = s3 + ll_b;
+        let s5 = s4 + ml_b;
+        let total = s5 + of_b;
+        if total > 57 {
+            break;
+        }
+        let pm = left - 1;
+        let high = pm >> 3;
+        if high >= src.len() {
+            return Err(Invalid);
+        }
+        let w = u64::from_le_bytes(copy_chunk_at(src, high - 7)) << (7 - (pm & 7));
+
+        let of_extra = (((w >> 1) >> (63 - ob)) & 4294967295) as u32;
+        let ml_extra = ((((w << s1) >> 1) >> (63 - mb)) & 4294967295) as u32;
+        let ll_extra = ((((w << s2) >> 1) >> (63 - lb)) & 4294967295) as u32;
+        let nl = step_base(s_ll) + ((((w << s3) >> 1) >> (63 - ll_b)) & 511) as usize;
+        let nm = step_base(s_ml) + ((((w << s4) >> 1) >> (63 - ml_b)) & 511) as usize;
+        let no = step_base(s_of) + ((((w << s5) >> 1) >> (63 - of_b)) & 511) as usize;
+
+        let value = (step_sym_base(s_of) | of_extra) as usize;
+        let run = step_sym_base(s_ml).wrapping_add(ml_extra) as usize;
+        let len = step_sym_base(s_ll).wrapping_add(ll_extra) as usize;
+
+        if lit_pos > literals.len() || len > literals.len() - lit_pos {
+            return Err(Truncated);
+        }
+        if at > dst.len() || len > dst.len() - at {
+            return Err(Limit);
+        }
+        let after_lit = at + len;
+        if run > dst.len() - after_lit {
+            return Err(Limit);
+        }
+        let end = after_lit + run;
+        // Stop before the last 8 bytes of dst/literals so every wildcopy is unconditionally in-bounds.
+        if end > dst_lim || lit_pos + len > lit_lim {
+            break;
+        }
+
+        let distance = if value > 3 {
+            let d = value - 3;
+            off2 = off1;
+            off1 = off0;
+            off0 = d;
+            d
+        } else {
+            let code = value + (if len == 0 { 1 } else { 0 });
+            if code == 1 {
+                off0
+            } else if code == 2 {
+                let d = off1;
+                off1 = off0;
+                off0 = d;
+                d
+            } else if code == 3 {
+                let d = off2;
+                off2 = off1;
+                off1 = off0;
+                off0 = d;
+                d
+            } else if code == 4 {
+                let d = off0.checked_sub(1).ok_or(Invalid)?;
+                if d == 0 {
+                    return Err(Invalid);
+                }
+                off2 = off1;
+                off1 = off0;
+                off0 = d;
+                d
+            } else {
+                return Err(Invalid);
+            }
+        };
+
+        if distance == 0 || distance > after_lit || distance > window {
+            return Err(Invalid);
+        }
+
+        // Copy literals inline (zero function calls).
+        if len != 0 {
+            let w0: [u8; 8] = copy_chunk_at(literals, lit_pos);
+            *chunk_at_mut(dst, at) = w0;
+            if len > 8 {
+                let w1: [u8; 8] = copy_chunk_at(literals, lit_pos + 8);
+                *chunk_at_mut(dst, at + 8) = w1;
+                if len > 16 {
+                    let mut p = 16usize;
+                    'lit_wild: while p < len {
+                        if lit_pos + p > lit_lim || at + p > dst_lim {
+                            break;
+                        }
+                        let wk: [u8; 8] = copy_chunk_at(literals, lit_pos + p);
+                        *chunk_at_mut(dst, at + p) = wk;
+                        p += 8;
+                    }
+                }
+            }
+        }
+
+        // Copy match inline (zero function calls).
+        let start = after_lit - distance;
+        if distance >= 8 {
+            let m0: [u8; 8] = copy_chunk_at(dst, start);
+            *chunk_at_mut(dst, after_lit) = m0;
+            if run > 8 {
+                let m1: [u8; 8] = copy_chunk_at(dst, start + 8);
+                *chunk_at_mut(dst, after_lit + 8) = m1;
+                if run > 16 {
+                    let mut s = start + 16;
+                    let mut p = after_lit + 16;
+                    'match_wild: while p < end {
+                        if p > dst_lim || s > dst_lim {
+                            break;
+                        }
+                        let mk: [u8; 8] = copy_chunk_at(dst, s);
+                        *chunk_at_mut(dst, p) = mk;
+                        s += 8;
+                        p += 8;
+                    }
+                }
+            }
+        } else if distance == 1 {
+            let b = dst[start];
+            let rep = [b; 8];
+            *chunk_at_mut(dst, after_lit) = rep;
+            if run > 8 {
+                let mut p = after_lit + 8;
+                'rle_wild: while p < end {
+                    if p > dst_lim {
+                        break;
+                    }
+                    *chunk_at_mut(dst, p) = rep;
+                    p += 8;
+                }
+            }
+        } else {
+            for k in 0..run {
+                dst[after_lit + k] = dst[start + k];
+            }
+        }
+
+        left -= total;
+        s_ll = ll_states[nl & 511];
+        s_ml = ml_states[nm & 511];
+        s_of = of_states[no & 511];
+        lit_pos += len;
+        at = end;
+        i += 1;
+    }
+
+    cur.i = i;
+    cur.left = left;
+    cur.lit_pos = lit_pos;
+    cur.at = at;
+    cur.s_ll = s_ll;
+    cur.s_ml = s_ml;
+    cur.s_of = s_of;
+    cur.off0 = off0;
+    cur.off1 = off1;
+    cur.off2 = off2;
+    Ok(())
+}
+
 impl Codes {
     pub fn new() -> Self {
         Self {
@@ -59,43 +284,34 @@ impl Codes {
         }
     }
 
-    fn offset(&mut self, value: usize, empty: bool) -> Result<usize, Error> {
-        let [a, b, c] = self.offsets;
-        let distance = if value > 3 {
-            value - 3
-        } else {
-            match value + (if empty { 1 } else { 0 }) {
-                1 => return Ok(a),
-                2 => {
-                    self.offsets = [b, a, c];
-                    return Ok(b);
-                }
-                3 => c,
-                4 => a.checked_sub(1).ok_or(Invalid)?,
-                _ => return Err(Invalid),
-            }
-        };
-        if distance == 0 {
-            return Err(Invalid);
-        }
-        self.offsets = [distance, a, b];
-        Ok(distance)
-    }
-
     pub fn block(
         &mut self,
         mut src: &[u8],
         dst: &mut [u8],
         mut at: usize,
         window: usize,
+        scratch: &mut [u8],
     ) -> Result<usize, Error> {
-        let mut scratch = [0u8; 131072];
+        let Codes {
+            tree,
+            ll,
+            of,
+            ml,
+            offsets,
+        } = self;
         let room = dst.len().checked_sub(at).ok_or(Limit)?;
-        let n = self
-            .tree
-            .decode(&mut src, &mut scratch[..room.min(131072)])?;
-        let mut literals = scratch.get(..n).ok_or(Invalid)?;
+        let cap = room.min(131072).min(scratch.len());
+        let literals: &[u8] = if let Some(size) = raw_header(&mut src)? {
+            if size > room.min(131072) {
+                return Err(Limit);
+            }
+            take(&mut src, size)?
+        } else {
+            let n = tree.decode(&mut src, &mut scratch[..cap])?;
+            scratch.get(..n).ok_or(Invalid)?
+        };
         let count = sequence_count(&mut src)?;
+        let mut lit_pos = 0usize;
         if count == 0 {
             if !src.is_empty() {
                 return Err(Invalid);
@@ -108,44 +324,157 @@ impl Codes {
             if mode % 4 != 0 {
                 return Err(Invalid);
             }
-            self.ll.mode(&mut src, mode >> 6, 35, &LL)?;
-            self.of.mode(&mut src, (mode >> 4) % 4, 31, &OF)?;
-            self.ml.mode(&mut src, (mode >> 2) % 4, 52, &ML)?;
+            ll.mode_baked(&mut src, mode >> 6, 1, 35, &LL, &LL_BASE, &LL_BITS)?;
+            of.mode_baked(&mut src, (mode >> 4) % 4, 2, 31, &OF, &[], &[])?;
+            ml.mode_baked(&mut src, (mode >> 2) % 4, 3, 52, &ML, &ML_BASE, &ML_BITS)?;
             let mut bits = Reverse::new(src)?;
-            let mut l = bits.read(self.ll.log)?;
-            let mut o = bits.read(self.of.log)?;
-            let mut m = bits.read(self.ml.log)?;
-            for i in 0..count {
-                let ll = *self.ll.states.get(l).ok_or(Invalid)?;
-                let of = *self.of.states.get(o).ok_or(Invalid)?;
-                let ml = *self.ml.states.get(m).ok_or(Invalid)?;
-                if ll.code >= 36 || ml.code >= 53 || of.code >= 32 {
-                    return Err(Invalid);
+            let l0 = bits.read(ll.log)?;
+            let o0 = bits.read(of.log)?;
+            let m0 = bits.read(ml.log)?;
+            let [off0, off1, off2] = *offsets;
+            let mut cur = SeqCursor {
+                i: 0,
+                left: bits.left,
+                lit_pos: 0,
+                at,
+                s_ll: ll.states[l0 & 511],
+                s_ml: ml.states[m0 & 511],
+                s_of: of.states[o0 & 511],
+                off0,
+                off1,
+                off2,
+            };
+            decode_sequences_fast(
+                &mut cur,
+                count,
+                src,
+                literals,
+                dst,
+                window,
+                &ll.states,
+                &ml.states,
+                &of.states,
+            )?;
+            let mut left = cur.left;
+            lit_pos = cur.lit_pos;
+            at = cur.at;
+            let mut s_ll = cur.s_ll;
+            let mut s_ml = cur.s_ml;
+            let mut s_of = cur.s_of;
+            let mut off0 = cur.off0;
+            let mut off1 = cur.off1;
+            let mut off2 = cur.off2;
+            for i in cur.i..count {
+                let ob = step_sym_bits(s_of);
+                let mb = step_sym_bits(s_ml);
+                let lb = step_sym_bits(s_ll);
+                let of_base = step_sym_base(s_of);
+                let ml_base = step_sym_base(s_ml);
+                let ll_base = step_sym_base(s_ll);
+
+                let take1 = ob + mb;
+                if take1 > left {
+                    return Err(Truncated);
                 }
-                let value = (1usize << of.code) | bits.read(of.code as usize)?;
-                let run = ML_BASE[ml.code as usize]
-                    .checked_add(bits.read(ML_BITS[ml.code as usize])?)
-                    .ok_or(Invalid)?;
-                let len = LL_BASE[ll.code as usize]
-                    .checked_add(bits.read(LL_BITS[ll.code as usize])?)
-                    .ok_or(Invalid)?;
-                let distance = self.offset(value, len == 0)?;
-                at = append(dst, at, take(&mut literals, len)?)?;
+                let w1 = load_top64(src, left);
+                let of_extra = (((w1 >> 1) >> (63 - ob)) & 4294967295) as u32;
+                let ml_extra = ((((w1 << ob) >> 1) >> (63 - mb)) & 4294967295) as u32;
+                left -= take1;
+
+                let ll_extra: u32;
+                if i + 1 < count {
+                    let ll_b = step_bits(s_ll);
+                    let ml_b = step_bits(s_ml);
+                    let of_b = step_bits(s_of);
+                    let take2 = lb + ll_b + ml_b + of_b;
+                    if take2 > left {
+                        return Err(Truncated);
+                    }
+                    let mut w = load_top64(src, left);
+                    left -= take2;
+                    ll_extra = (((w >> 1) >> (63 - lb)) & 4294967295) as u32;
+                    w <<= lb;
+                    let nl = step_base(s_ll) + ((((w >> 1) >> (63 - ll_b)) & 511) as usize);
+                    w <<= ll_b;
+                    let nm = step_base(s_ml) + ((((w >> 1) >> (63 - ml_b)) & 511) as usize);
+                    w <<= ml_b;
+                    let no = step_base(s_of) + ((((w >> 1) >> (63 - of_b)) & 511) as usize);
+                    s_ll = ll.states[nl & 511];
+                    s_ml = ml.states[nm & 511];
+                    s_of = of.states[no & 511];
+                } else {
+                    if lb > left {
+                        return Err(Truncated);
+                    }
+                    let w2 = load_top64(src, left);
+                    ll_extra = (((w2 >> 1) >> (63 - lb)) & 4294967295) as u32;
+                    left -= lb;
+                }
+
+                let value = (of_base | of_extra) as usize;
+                let run = ml_base.wrapping_add(ml_extra) as usize;
+                let len = ll_base.wrapping_add(ll_extra) as usize;
+
+                let distance = if value > 3 {
+                    let d = value - 3;
+                    off2 = off1;
+                    off1 = off0;
+                    off0 = d;
+                    d
+                } else {
+                    let code = value + (if len == 0 { 1 } else { 0 });
+                    if code == 1 {
+                        off0
+                    } else if code == 2 {
+                        let d = off1;
+                        off1 = off0;
+                        off0 = d;
+                        d
+                    } else if code == 3 {
+                        let d = off2;
+                        off2 = off1;
+                        off1 = off0;
+                        off0 = d;
+                        d
+                    } else if code == 4 {
+                        let d = off0.checked_sub(1).ok_or(Invalid)?;
+                        if d == 0 {
+                            return Err(Invalid);
+                        }
+                        off2 = off1;
+                        off1 = off0;
+                        off0 = d;
+                        d
+                    } else {
+                        return Err(Invalid);
+                    }
+                };
+
+                if len != 0 {
+                    if lit_pos > literals.len() || len > literals.len() - lit_pos {
+                        return Err(Truncated);
+                    }
+                    if at > dst.len() || len > dst.len() - at {
+                        return Err(Limit);
+                    }
+                    dst[at..at + len].copy_from_slice(&literals[lit_pos..lit_pos + len]);
+                    lit_pos += len;
+                    at += len;
+                }
                 if distance > window {
                     return Err(Invalid);
                 }
                 at = copy_match(dst, at, distance, run)?;
-                if i + 1 < count {
-                    l = ll.next(&mut bits)?;
-                    m = ml.next(&mut bits)?;
-                    o = of.next(&mut bits)?;
-                }
             }
-            if bits.left != 0 {
+            if left != 0 {
                 return Err(Invalid);
             }
+            *offsets = [off0, off1, off2];
         }
-        append(dst, at, literals)
+        if lit_pos > literals.len() {
+            return Err(Invalid);
+        }
+        append(dst, at, &literals[lit_pos..])
     }
 }
 
@@ -158,16 +487,25 @@ pub fn append(dst: &mut [u8], at: usize, data: &[u8]) -> Result<usize, Error> {
     Ok(end)
 }
 
+#[inline(always)]
+fn copy_wild(dst: &mut [u8], mut s: usize, mut p: usize, end: usize) {
+    if dst.len() < 8 {
+        return;
+    }
+    let lim = dst.len() - 8;
+    'wild: while p < end {
+        if p > lim || s > lim {
+            break;
+        }
+        let w: [u8; 8] = copy_chunk_at(dst, s);
+        *chunk_at_mut(dst, p) = w;
+        s += 8;
+        p += 8;
+    }
+}
+
 // Double the available prefix on overlapping matches.
-fn copy_match(dst: &mut [u8], at: usize, distance: usize, run: usize) -> Result<usize, Error> {
-    if distance == 0 || distance > at {
-        return Err(Invalid);
-    }
-    if at > dst.len() || run > dst.len() - at {
-        return Err(Limit);
-    }
-    let start = at - distance;
-    let end = at + run;
+fn copy_overlap(dst: &mut [u8], start: usize, at: usize, end: usize) -> Result<usize, Error> {
     let mut p = at;
     'copy: while p < end {
         if p <= start || end > dst.len() {
@@ -178,4 +516,51 @@ fn copy_match(dst: &mut [u8], at: usize, distance: usize, run: usize) -> Result<
         p += n;
     }
     Ok(end)
+}
+
+#[inline(always)]
+fn copy_match(dst: &mut [u8], at: usize, distance: usize, run: usize) -> Result<usize, Error> {
+    if distance == 0 || distance > at {
+        return Err(Invalid);
+    }
+    if at > dst.len() || run > dst.len() - at {
+        return Err(Limit);
+    }
+    let start = at - distance;
+    let end = at + run;
+    if distance >= 8 {
+        if run <= 8 && at + 8 <= dst.len() {
+            let w: [u8; 8] = copy_chunk_at(dst, start);
+            *chunk_at_mut(dst, at) = w;
+            return Ok(end);
+        }
+        if run <= 16 && at + 16 <= dst.len() {
+            let w0: [u8; 8] = copy_chunk_at(dst, start);
+            *chunk_at_mut(dst, at) = w0;
+            let w1: [u8; 8] = copy_chunk_at(dst, start + 8);
+            *chunk_at_mut(dst, at + 8) = w1;
+            return Ok(end);
+        }
+        if run <= 64 && end + 8 <= dst.len() {
+            copy_wild(dst, start, at, end);
+            return Ok(end);
+        }
+        if distance >= run {
+            dst.copy_within(start..start + run, at);
+            return Ok(end);
+        }
+        if end + 8 <= dst.len() {
+            copy_wild(dst, start, at, end);
+            return Ok(end);
+        }
+    } else if distance == 1 {
+        let b = dst[start];
+        if run <= 8 && at + 8 <= dst.len() {
+            *chunk_at_mut(dst, at) = [b; 8];
+            return Ok(end);
+        }
+        dst[at..end].fill(b);
+        return Ok(end);
+    }
+    copy_overlap(dst, start, at, end)
 }

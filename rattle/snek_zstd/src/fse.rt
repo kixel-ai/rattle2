@@ -17,69 +17,153 @@ pub const ML: [usize; 53] = [
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, LOW, LOW, LOW, LOW, LOW, LOW, LOW,
 ];
 
-#[derive(Clone, Copy)]
-pub struct Step {
-    pub code: u8,
-    pub bits: u8,
-    pub base: u16,
+/// Bit-packed 64-bit FSE step so the hot sequence loop loads all 4 fields in one 64-bit load
+/// and keeps each active state in a single register:
+///   bits  0..32: sym_base (u32)
+///   bits 32..48: base (u16)
+///   bits 48..56: bits (u8, 0..=9)
+///   bits 56..64: sym_bits (u8, 0..=31)
+#[inline(always)]
+pub fn pack_step(sym_base: u32, base: u16, bits: u8, sym_bits: u8) -> u64 {
+    (sym_base as u64)
+        | ((base as u64) << 32)
+        | ((bits as u64) << 48)
+        | ((sym_bits as u64) << 56)
 }
 
-impl Step {
-    #[inline(always)]
-    pub fn next(self, stream: &mut Reverse<'_>) -> Result<usize, Error> {
-        (self.base as usize)
-            .checked_add(stream.read(self.bits as usize)?)
-            .ok_or(Invalid)
-    }
+#[inline(always)]
+pub fn step_sym_base(step: u64) -> u32 {
+    (step & 4294967295) as u32
+}
+
+#[inline(always)]
+pub fn step_base(step: u64) -> usize
+    ensures { result < 65536 }
+{
+    ((step >> 32) & 65535) as usize
+}
+
+#[inline(always)]
+pub fn step_bits(step: u64) -> usize
+    ensures { result ≤ 15 }
+{
+    ((step >> 48) & 15) as usize
+}
+
+#[inline(always)]
+pub fn step_sym_bits(step: u64) -> usize
+    ensures { result ≤ 31 }
+{
+    ((step >> 56) & 31) as usize
+}
+
+#[inline(always)]
+fn step_next(step: u64, stream: &mut Reverse<'_>) -> Result<usize, Error> {
+    step_base(step)
+        .checked_add(stream.read(step_bits(step))?)
+        .ok_or(Invalid)
 }
 
 #[derive(Drop)]
 pub struct Table {
     pub log: usize,
-    pub states: [Step; 512],
+    pub states: [u64; 512],
     ready: bool,
+    default_kind: u8,
 }
 
 impl Table {
     pub fn new() -> Self {
         Self {
             log: 0,
-            states: [Step {
-                code: 0,
-                bits: 0,
-                base: 0,
-            }; 512],
+            states: [0u64; 512],
             ready: false,
+            default_kind: 0,
         }
     }
 
-    pub fn mode(
+    pub fn mode_baked(
         &mut self,
         src: &mut &[u8],
         mode: usize,
+        kind: u8,
         max: usize,
         default: &[usize],
+        bases: &[usize],
+        extra_bits: &[usize],
     ) -> Result<(), Error> {
         match mode {
-            0 => self.build(if max == 31 { 5 } else { 6 }, default),
+            0 => {
+                if self.default_kind == kind {
+                    return Ok(());
+                }
+                self.default_kind = 0;
+                self.build(if max == 31 { 5 } else { 6 }, default)?;
+                self.bake(kind, bases, extra_bits)?;
+                self.default_kind = kind;
+                Ok(())
+            }
             1 => {
+                self.default_kind = 0;
+                self.ready = false;
                 let code = byte(src)?;
                 if code as usize > max {
                     return Err(Invalid);
                 }
                 self.log = 0;
-                self.states[0] = Step {
-                    code,
-                    bits: 0,
-                    base: 0,
-                };
+                self.states[0] = pack_step(code as u32, 0, 0, 0);
+                self.bake(kind, bases, extra_bits)?;
                 self.ready = true;
                 Ok(())
             }
-            2 => self.description(src, max, if max == 31 { 8 } else { 9 }),
+            2 => {
+                self.default_kind = 0;
+                self.ready = false;
+                self.description(src, max, if max == 31 { 8 } else { 9 })?;
+                self.bake(kind, bases, extra_bits)
+            }
             3 => if self.ready { Ok(()) } else { Err(Invalid) },
             _ => Err(Invalid),
         }
+    }
+
+    fn bake(&mut self, kind: u8, bases: &[usize], extra_bits: &[usize]) -> Result<(), Error> {
+        if self.log > 9 {
+            return Err(Invalid);
+        }
+        let size = 1usize << self.log;
+        if kind == 2 {
+            for i in 0..size {
+                let s = self.states[i];
+                let c = step_sym_base(s) as usize;
+                if c >= 32 {
+                    return Err(Invalid);
+                }
+                self.states[i] = pack_step(
+                    1u32 << c,
+                    step_base(s) as u16,
+                    step_bits(s) as u8,
+                    c as u8,
+                );
+            }
+        } else {
+            for i in 0..size {
+                let s = self.states[i];
+                let c = step_sym_base(s) as usize;
+                let b = *bases.get(c).ok_or(Invalid)?;
+                let eb = *extra_bits.get(c).ok_or(Invalid)?;
+                if eb > 16 {
+                    return Err(Invalid);
+                }
+                self.states[i] = pack_step(
+                    u32::try_from(b).map_err(|_| Invalid)?,
+                    step_base(s) as u16,
+                    step_bits(s) as u8,
+                    eb as u8,
+                );
+            }
+        }
+        Ok(())
     }
 
     pub fn description(&mut self, src: &mut &[u8], max: usize, limit: usize) -> Result<(), Error> {
@@ -154,7 +238,7 @@ impl Table {
             let freq = counts[i];
             let n = if freq == LOW {
                 high = high.checked_sub(1).ok_or(Invalid)?;
-                self.states.get_mut(high).ok_or(Invalid)?.code = i as u8;
+                *self.states.get_mut(high).ok_or(Invalid)? = i as u64;
                 1
             } else {
                 freq
@@ -170,7 +254,7 @@ impl Table {
         for i in 0..counts.len() {
             if counts[i] != LOW {
                 for _ in 0..counts[i] {
-                    self.states.get_mut(at).ok_or(Invalid)?.code = i as u8;
+                    *self.states.get_mut(at).ok_or(Invalid)? = i as u64;
                     let mut found = false;
                     for _ in 0..size {
                         at = at.wrapping_add(stride) % size;
@@ -189,16 +273,16 @@ impl Table {
             return Err(Invalid);
         }
         for i in 0..size {
-            let step = &mut self.states[i];
-            let n = next.get_mut(step.code as usize).ok_or(Invalid)?;
+            let code = step_sym_base(self.states[i]);
+            let n = next.get_mut(code as usize).ok_or(Invalid)?;
             let bits = log.checked_sub(log2(*n)?).ok_or(Invalid)?;
             if bits > 9 {
                 return Err(Invalid);
             }
-            step.bits = bits as u8;
-            step.base = u16::try_from((*n << bits).checked_sub(size).ok_or(Invalid)?).map_err(
+            let base = u16::try_from((*n << bits).checked_sub(size).ok_or(Invalid)?).map_err(
                 |_| Invalid,
             )?;
+            self.states[i] = pack_step(code, base, bits as u8, 0);
             *n = n.checked_add(1).ok_or(Invalid)?;
         }
         self.log = log;
@@ -214,16 +298,13 @@ impl Table {
         let mut b = stream.read(self.log)?;
         for i in 0..out.len() {
             let step = *self.states.get(a).ok_or(Invalid)?;
-            out[i] = step.code as usize;
-            if step.bits as usize > stream.left {
-                *out.get_mut(i + 1).ok_or(Invalid)? = self
-                    .states
-                    .get(b)
-                    .ok_or(Invalid)?
-                    .code as usize;
+            out[i] = step_sym_base(step) as usize;
+            if step_bits(step) > stream.left {
+                *out.get_mut(i + 1).ok_or(Invalid)? =
+                    step_sym_base(*self.states.get(b).ok_or(Invalid)?) as usize;
                 return Ok(i + 2);
             }
-            let next = step.next(&mut stream)?;
+            let next = step_next(step, &mut stream)?;
             a = b;
             b = next;
         }
@@ -248,15 +329,18 @@ impl Inverse {
         let mut previous = [0u8; 4096];
         for i in 0..(1usize << log) {
             let step = *table.states.get(i).ok_or(Invalid)?;
-            if step.bits > 6 || step.code >= 64 || i >= 64 {
+            let s_bits = step_bits(step);
+            let s_code = step_sym_base(step) as usize;
+            let s_base = step_base(step);
+            if s_bits > 6 || s_code >= 64 || i >= 64 {
                 return Err(Invalid);
             }
-            for k in 0..(1usize << step.bits) {
-                let j = (step.base as usize).checked_add(k).ok_or(Invalid)?;
+            for k in 0..(1usize << s_bits) {
+                let j = s_base.checked_add(k).ok_or(Invalid)?;
                 if j >= 64 {
                     return Err(Invalid);
                 }
-                previous[64 * step.code as usize + j] = i as u8;
+                previous[64 * s_code + j] = i as u8;
             }
         }
         Ok(Self { table, previous })
@@ -277,8 +361,8 @@ impl Inverse {
         if !last {
             let step = self.table.states[prev];
             out.bits(
-                state.checked_sub(step.base as usize).ok_or(Invalid)? as u64,
-                step.bits as usize,
+                state.checked_sub(step_base(step)).ok_or(Invalid)? as u64,
+                step_bits(step),
             )?;
         }
         Ok(prev)

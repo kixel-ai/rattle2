@@ -38,6 +38,40 @@ pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error>
     usize::try_from(u64::from_le_bytes(buf)).map_err(|_| Invalid)
 }
 
+#[inline(never)]
+fn load_tail64(src: &[u8], pos: usize) -> u64 {
+    if pos == 0 || pos >= 64 {
+        return 0;
+    }
+    let mut w = 0u64;
+    if src.len() >= 8 {
+        w = u64::from_le_bytes(core::slice::copy_chunk_at(src, 0));
+    } else {
+        for i in 0..7 {
+            if let Some(&b) = src.get(i) {
+                w |= (b as u64) << (8 * i);
+            }
+        }
+    }
+    w << (64 - pos)
+}
+
+/// Load up to 64 remaining bits from a reverse bitstream, MSB-aligned (bit `pos - 1` at bit 63)
+/// with zero padding in the low bits when `pos < 64`. For `pos >= 57`, returns at least 57 valid
+/// bits in one unaligned 64-bit load without touching the cold tail path.
+#[inline(always)]
+pub fn load_top64(src: &[u8], pos: usize) -> u64 {
+    if pos >= 57 {
+        let pm1 = pos - 1;
+        let high = pm1 >> 3;
+        if high < src.len() {
+            let w = u64::from_le_bytes(core::slice::copy_chunk_at(src, high - 7));
+            return w << (7 - (pm1 & 7));
+        }
+    }
+    load_tail64(src, pos)
+}
+
 /// Fetch up to 32 bits in little-endian order, padding the high end for lookahead.
 #[inline(always)]
 pub fn peek(src: &[u8], pos: usize, n: usize) -> Result<usize, Error> {

@@ -7,6 +7,7 @@ const P3: u64 = 1609587929392839161;
 const P4: u64 = 9650029242287828579;
 const P5: u64 = 2870177450012600261;
 
+#[inline(always)]
 fn round(a: u64, x: u64) -> u64 {
     a.wrapping_add(x.wrapping_mul(P2))
         .rotate_left(31)
@@ -27,17 +28,18 @@ impl Hash {
         }
     }
 
-    pub fn stripes<'a>(&mut self, mut src: &'a [u8]) -> &'a [u8] {
+    pub fn stripes<'a>(&mut self, src: &'a [u8]) -> &'a [u8] {
         let [mut a, mut b, mut c, mut d] = self.lanes;
-        'stripes: while src.len() >= 32 {
-            a = round(a, u64::from_le_bytes(copy_chunk_at(src, 0)));
-            b = round(b, u64::from_le_bytes(copy_chunk_at(src, 8)));
-            c = round(c, u64::from_le_bytes(copy_chunk_at(src, 16)));
-            d = round(d, u64::from_le_bytes(copy_chunk_at(src, 24)));
-            src = &src[32..];
+        let blocks = src.len() / 32;
+        for k in 0..blocks {
+            let i = k * 32;
+            a = round(a, u64::from_le_bytes(copy_chunk_at(src, i)));
+            b = round(b, u64::from_le_bytes(copy_chunk_at(src, i + 8)));
+            c = round(c, u64::from_le_bytes(copy_chunk_at(src, i + 16)));
+            d = round(d, u64::from_le_bytes(copy_chunk_at(src, i + 24)));
         }
         self.lanes = [a, b, c, d];
-        src
+        &src[blocks * 32..]
     }
 
     pub fn finish(mut self, tail: &[u8], size: usize) -> u32 {

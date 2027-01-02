@@ -14,6 +14,7 @@ pub struct Decoder {
     limit: usize,
     written: usize,
     buffered: usize,
+    hashed: usize,
     hash: Hash,
     closed: bool,
 }
@@ -93,6 +94,7 @@ impl Decoder {
             limit,
             written: 0,
             buffered: 0,
+            hashed: 0,
             hash: Hash::new(),
             closed: false,
         })
@@ -118,11 +120,13 @@ impl Decoder {
             return Err(Invalid);
         }
         if drop != 0 {
-            if self.checksum {
-                self.hash.stripes(&output[..drop]);
+            if self.checksum && self.hashed < drop {
+                self.hash.stripes(&output[self.hashed..drop]);
+                self.hashed = drop;
             }
             output.copy_within(drop..self.buffered, 0);
             self.buffered -= drop;
+            self.hashed = self.hashed.saturating_sub(drop);
         }
         Ok(self.buffered)
     }
@@ -130,6 +134,18 @@ impl Decoder {
     /// Supply a complete block (including the final checksum). On Truncated before a full block,
     /// nothing is consumed. Discard all output on any frame error.
     pub fn block(&mut self, src: &mut &[u8], output: &mut [u8]) -> Result<Option<usize>, Error>
+        ensures { (out : _) → result ≡ Ok out → length src.new.now < length src.old.now }
+    {
+        let mut lit_scratch = [0u8; 131072];
+        self.block_with(src, output, &mut lit_scratch)
+    }
+
+    fn block_with(
+        &mut self,
+        src: &mut &[u8],
+        output: &mut [u8],
+        lit_scratch: &mut [u8],
+    ) -> Result<Option<usize>, Error>
         ensures { (out : _) → result ≡ Ok out → length src.new.now < length src.old.now }
     {
         if self.closed {
@@ -168,7 +184,10 @@ impl Decoder {
                 next
             }
             // A short entropy stream inside a complete block cannot be repaired by more input.
-            _ => match self.codes.block(payload, dst, self.buffered, self.window) {
+            _ => match self
+                .codes
+                .block(payload, dst, self.buffered, self.window, lit_scratch)
+            {
                 Err(Truncated) => return Err(Invalid),
                 result => result?,
             },
@@ -178,6 +197,17 @@ impl Decoder {
         self.buffered = next;
         *src = rest;
         if !last {
+            // Hash complete 32-byte stripes while the newly produced block is still hot in cache.
+            if self.checksum {
+                let avail = self.buffered.saturating_sub(self.hashed);
+                let stripes = avail / 32 * 32;
+                if stripes != 0 {
+                    if let Some(chunk) = dst.get(self.hashed..self.hashed + stripes) {
+                        self.hash.stripes(chunk);
+                        self.hashed += stripes;
+                    }
+                }
+            }
             self.closed = false;
             return Ok(None);
         }
@@ -187,7 +217,8 @@ impl Decoder {
         if self.checksum
             && self
                 .hash
-                .finish(dst.get(..self.buffered).ok_or(Limit)?, self.written) as usize
+                .finish(dst.get(self.hashed..self.buffered).ok_or(Limit)?, self.written)
+                as usize
                 != check
         {
             return Err(Checksum);
@@ -204,6 +235,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8], max_output_bytes: usize) -> Result
         return Err(Truncated);
     }
     let limit = max_output_bytes.min(dst.len());
+    let mut lit_scratch = [0u8; 131072];
     let mut at = 0usize;
     'frames: while !src.is_empty() {
         let mut probe = src;
@@ -216,7 +248,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8], max_output_bytes: usize) -> Result
             let frame = dst.get_mut(at..limit).ok_or(Limit)?;
             let mut decoder = Decoder::start(&mut src, frame.len())?;
             'blocks: loop {
-                if let Some(len) = decoder.block(&mut src, frame)? {
+                if let Some(len) = decoder.block_with(&mut src, frame, &mut lit_scratch)? {
                     at = at.checked_add(len).ok_or(Limit)?;
                     break;
                 }

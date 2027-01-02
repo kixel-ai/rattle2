@@ -1,22 +1,38 @@
 //! Literal sections, including the Huffman tree carried over by treeless blocks.
-use crate::bits::{Reverse, byte, log2, number, peek, take};
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use crate::bits::{Reverse, byte, load_top64, log2, number, take};
 use crate::fse::Table;
 use crate::Error;
 use crate::Error::{Invalid, Limit, Truncated};
 
+/// If the literal section is Raw (kind 0), consume its header and return its byte length so
+/// the caller can slice literals directly from the input stream with zero copy.
+pub fn raw_header(src: &mut &[u8]) -> Result<Option<usize>, Error> {
+    let head = *src.first().ok_or(Truncated)? as usize;
+    if head % 4 != 0 {
+        return Ok(None);
+    }
+    let format = (head >> 2) % 4;
+    let size = match format {
+        1 => number(src, 2)? >> 4,
+        3 => number(src, 3)? >> 4,
+        _ => number(src, 1)? >> 3,
+    };
+    Ok(Some(size))
+}
+
 #[derive(Drop)]
 pub struct Tree {
     log: usize,
-    symbols: [u8; 2048],
-    widths: [u8; 2048],
+    // Packed entry: low 8 bits = symbol, high 8 bits = bit width (1..=11).
+    table: [u16; 2048],
 }
 
 impl Tree {
     pub fn new() -> Self {
         Self {
             log: 0,
-            symbols: [0; 2048],
-            widths: [0; 2048],
+            table: [0; 2048],
         }
     }
 
@@ -59,14 +75,15 @@ impl Tree {
             if w > 11 {
                 return Err(Invalid);
             }
+            let width = (log + 1 - w) as u16;
             for symbol in 0..256 {
                 if weights[symbol] == w {
+                    let entry = (symbol as u16) + (width << 8);
                     for _ in 0..(1usize << w) / 2 {
                         if at >= 2048 {
                             return Err(Invalid);
                         }
-                        self.symbols[at] = symbol as u8;
-                        self.widths[at] = (log + 1 - w) as u8;
+                        self.table[at] = entry;
                         at += 1;
                     }
                 }
@@ -82,28 +99,68 @@ impl Tree {
         Ok(())
     }
 
-    fn stream(&self, input: &[u8], output: &mut [u8]) -> Result<(), Error> {
-        let mut bits = Reverse::new(input)?;
+    fn stream_from(&self, input: &[u8], mut left: usize, output: &mut [u8]) -> Result<(), Error> {
         let log = self.log;
         if log == 0 || log > 11 {
             return Err(Invalid);
         }
-        for b in output {
-            let n = bits.left.min(log);
-            let slot = peek(input, bits.left - n, n)? << (log - n);
-            if slot >= 2048 {
+        let shift = 64 - log;
+        let chunks = output.len() / 4;
+        let mut done = 0usize;
+        for k in 0..chunks {
+            if left < 57 {
+                break;
+            }
+            let pm = left - 1;
+            let h = pm >> 3;
+            if h >= input.len() {
                 return Err(Invalid);
             }
-            *b = self.symbols[slot];
-            bits.left = bits
-                .left
-                .checked_sub(self.widths[slot] as usize)
-                .ok_or(Truncated)?;
+            let mut w = u64::from_le_bytes(copy_chunk_at(input, h - 7)) << (7 - (pm & 7));
+            let e0 = self.table[((w >> shift) & 2047) as usize];
+            let n0 = ((e0 >> 8) & 15) as usize;
+            w <<= n0;
+            let e1 = self.table[((w >> shift) & 2047) as usize];
+            let n1 = ((e1 >> 8) & 15) as usize;
+            w <<= n1;
+            let e2 = self.table[((w >> shift) & 2047) as usize];
+            let n2 = ((e2 >> 8) & 15) as usize;
+            w <<= n2;
+            let e3 = self.table[((w >> shift) & 2047) as usize];
+            let n3 = ((e3 >> 8) & 15) as usize;
+            let used = n0 + n1 + n2 + n3;
+            if used > left {
+                return Err(Truncated);
+            }
+            left -= used;
+            let i = k * 4;
+            *chunk_at_mut(output, i) = [
+                (e0 & 255) as u8,
+                (e1 & 255) as u8,
+                (e2 & 255) as u8,
+                (e3 & 255) as u8,
+            ];
+            done = i + 4;
         }
-        if bits.left != 0 {
+        for j in done..output.len() {
+            let w = load_top64(input, left);
+            let e = self.table[((w >> shift) & 2047) as usize];
+            let n = ((e >> 8) & 15) as usize;
+            if n > left {
+                return Err(Truncated);
+            }
+            left -= n;
+            output[j] = (e & 255) as u8;
+        }
+        if left != 0 {
             return Err(Invalid);
         }
         Ok(())
+    }
+
+    fn stream(&self, input: &[u8], output: &mut [u8]) -> Result<(), Error> {
+        let bits = Reverse::new(input)?;
+        self.stream_from(input, bits.left, output)
     }
 
     fn streams(&self, mut data: &[u8], out: &mut [u8]) -> Result<(), Error> {
@@ -113,17 +170,148 @@ impl Tree {
         if out.len() < 6 {
             return Err(Invalid);
         }
+        let log = self.log;
+        if log == 0 || log > 11 {
+            return Err(Invalid);
+        }
+        let shift = 64 - log;
+        let s0 = take(&mut data, a)?;
+        let s1 = take(&mut data, b)?;
+        let s2 = take(&mut data, c)?;
+        let s3 = data;
         let part = (out.len() + 3) / 4;
-        let mut remain = out;
-        for n in [a, b, c] {
-            if part > remain.len() {
+        if part > out.len() {
+            return Err(Invalid);
+        }
+        let (o0, rest) = out.split_at_mut(part);
+        if part > rest.len() {
+            return Err(Invalid);
+        }
+        let (o1, rest) = rest.split_at_mut(part);
+        if part > rest.len() {
+            return Err(Invalid);
+        }
+        let (o2, o3) = rest.split_at_mut(part);
+        let mut l0 = Reverse::new(s0)?.left;
+        let mut l1 = Reverse::new(s1)?.left;
+        let mut l2 = Reverse::new(s2)?.left;
+        let mut l3 = Reverse::new(s3)?.left;
+        let chunks = o0.len().min(o1.len()).min(o2.len()).min(o3.len()) / 4;
+        let mut done = 0usize;
+        for k in 0..chunks {
+            if l0 < 57 || l1 < 57 || l2 < 57 || l3 < 57 {
+                break;
+            }
+            let pm0 = l0 - 1;
+            let h0 = pm0 >> 3;
+            let pm1 = l1 - 1;
+            let h1 = pm1 >> 3;
+            let pm2 = l2 - 1;
+            let h2 = pm2 >> 3;
+            let pm3 = l3 - 1;
+            let h3 = pm3 >> 3;
+            if h0 >= s0.len() || h1 >= s1.len() || h2 >= s2.len() || h3 >= s3.len() {
                 return Err(Invalid);
             }
-            let (chunk, rest) = remain.split_at_mut(part);
-            self.stream(take(&mut data, n)?, chunk)?;
-            remain = rest;
+            let mut w0 = u64::from_le_bytes(copy_chunk_at(s0, h0 - 7)) << (7 - (pm0 & 7));
+            let mut w1 = u64::from_le_bytes(copy_chunk_at(s1, h1 - 7)) << (7 - (pm1 & 7));
+            let mut w2 = u64::from_le_bytes(copy_chunk_at(s2, h2 - 7)) << (7 - (pm2 & 7));
+            let mut w3 = u64::from_le_bytes(copy_chunk_at(s3, h3 - 7)) << (7 - (pm3 & 7));
+
+            let e00 = self.table[((w0 >> shift) & 2047) as usize];
+            let e10 = self.table[((w1 >> shift) & 2047) as usize];
+            let e20 = self.table[((w2 >> shift) & 2047) as usize];
+            let e30 = self.table[((w3 >> shift) & 2047) as usize];
+            let n00 = ((e00 >> 8) & 15) as usize;
+            let n10 = ((e10 >> 8) & 15) as usize;
+            let n20 = ((e20 >> 8) & 15) as usize;
+            let n30 = ((e30 >> 8) & 15) as usize;
+            w0 <<= n00;
+            w1 <<= n10;
+            w2 <<= n20;
+            w3 <<= n30;
+
+            let e01 = self.table[((w0 >> shift) & 2047) as usize];
+            let e11 = self.table[((w1 >> shift) & 2047) as usize];
+            let e21 = self.table[((w2 >> shift) & 2047) as usize];
+            let e31 = self.table[((w3 >> shift) & 2047) as usize];
+            let n01 = ((e01 >> 8) & 15) as usize;
+            let n11 = ((e11 >> 8) & 15) as usize;
+            let n21 = ((e21 >> 8) & 15) as usize;
+            let n31 = ((e31 >> 8) & 15) as usize;
+            w0 <<= n01;
+            w1 <<= n11;
+            w2 <<= n21;
+            w3 <<= n31;
+
+            let e02 = self.table[((w0 >> shift) & 2047) as usize];
+            let e12 = self.table[((w1 >> shift) & 2047) as usize];
+            let e22 = self.table[((w2 >> shift) & 2047) as usize];
+            let e32 = self.table[((w3 >> shift) & 2047) as usize];
+            let n02 = ((e02 >> 8) & 15) as usize;
+            let n12 = ((e12 >> 8) & 15) as usize;
+            let n22 = ((e22 >> 8) & 15) as usize;
+            let n32 = ((e32 >> 8) & 15) as usize;
+            w0 <<= n02;
+            w1 <<= n12;
+            w2 <<= n22;
+            w3 <<= n32;
+
+            let e03 = self.table[((w0 >> shift) & 2047) as usize];
+            let e13 = self.table[((w1 >> shift) & 2047) as usize];
+            let e23 = self.table[((w2 >> shift) & 2047) as usize];
+            let e33 = self.table[((w3 >> shift) & 2047) as usize];
+            let n03 = ((e03 >> 8) & 15) as usize;
+            let n13 = ((e13 >> 8) & 15) as usize;
+            let n23 = ((e23 >> 8) & 15) as usize;
+            let n33 = ((e33 >> 8) & 15) as usize;
+
+            let u0 = n00 + n01 + n02 + n03;
+            let u1 = n10 + n11 + n12 + n13;
+            let u2 = n20 + n21 + n22 + n23;
+            let u3 = n30 + n31 + n32 + n33;
+            if u0 > l0 || u1 > l1 || u2 > l2 || u3 > l3 {
+                return Err(Truncated);
+            }
+            l0 -= u0;
+            l1 -= u1;
+            l2 -= u2;
+            l3 -= u3;
+
+            let i = k * 4;
+            *chunk_at_mut(o0, i) = [
+                (e00 & 255) as u8,
+                (e01 & 255) as u8,
+                (e02 & 255) as u8,
+                (e03 & 255) as u8,
+            ];
+            *chunk_at_mut(o1, i) = [
+                (e10 & 255) as u8,
+                (e11 & 255) as u8,
+                (e12 & 255) as u8,
+                (e13 & 255) as u8,
+            ];
+            *chunk_at_mut(o2, i) = [
+                (e20 & 255) as u8,
+                (e21 & 255) as u8,
+                (e22 & 255) as u8,
+                (e23 & 255) as u8,
+            ];
+            *chunk_at_mut(o3, i) = [
+                (e30 & 255) as u8,
+                (e31 & 255) as u8,
+                (e32 & 255) as u8,
+                (e33 & 255) as u8,
+            ];
+            done = i + 4;
         }
-        self.stream(data, remain)
+        if done > o0.len() || done > o1.len() || done > o2.len() || done > o3.len() {
+            return Err(Invalid);
+        }
+        self.stream_from(s0, l0, &mut o0[done..])?;
+        self.stream_from(s1, l1, &mut o1[done..])?;
+        self.stream_from(s2, l2, &mut o2[done..])?;
+        self.stream_from(s3, l3, &mut o3[done..])
     }
 
     pub fn decode(&mut self, src: &mut &[u8], out: &mut [u8]) -> Result<usize, Error> {

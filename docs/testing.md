@@ -97,7 +97,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 
 `just ci` also passes on an ARM Mac. It names what it skips:
 
-- **armv7** runs natively on `pi` (`public-aarch32`) through `.github/workflows/armv7.yml`; a Mac skips it and compile-checks `armv7-gnu`. **NEON** runs natively on ARM64 macOS (`mini`) and ARM64 Linux (`azure-arm`).
+- **armv7** runs natively on `pi` (`public-aarch32`) through [`.github/workflows/armv7.yml`](../.github/workflows/armv7.yml), every 6 hours on `main` and not before a merge; a Mac skips it and compile-checks `armv7-gnu`. **NEON** runs natively on ARM64 macOS (`mini`) and ARM64 Linux (`azure-arm`).
 - **AVX2**, as on any ARM host, and so also the emulated CPUs [that lack it](simd.md#avx2-and-fma-in-a-build-for-any-x86-64).
 - **Three contracts of [`native_udp`](../rattle/native_udp/src/foreign.rt)**: the [C behind them](../native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
 - **AddressSanitizer in [Go](snek-ffi.md#go)**, which has none there. Go's tests run without it. The Go of [a library of several crates](snek-ffi.md#a-library-of-several-crates) isn't tested there.

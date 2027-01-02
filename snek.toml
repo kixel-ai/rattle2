@@ -25,20 +25,20 @@ commit = "0944fcab17ab7c394380f1c226e29b43b68deabc"
 #
 # `just bootstrap` built this compiler, and others got the same file: https://github.com/anthropics/rattle/issues/13
 [rattle.hosts.x86_64-linux]
-compiler = "37c070f323091c815305477d4764ec151094bb15b4320530d9c657fc0fa1b2b1"
-stdlib = "3015caf41f4c52c583a39f937f31e47b4ebe61951c8b922cc1b9fbcdafb6c95f"
-manifest = "081372cec44fbdbba913bc8c5d78c25a1a401a47c4b5cf7859cb65827d25668c"
+compiler = "615f4b889466c8b01cc9e865d5b1f0548fd45914e8a23af58d22538330cdd877"
+stdlib = "a7ec5a257550f51f44b2d59c15cd3a18b76a3cdc97a98bd9761886fc626ec4b4"
+manifest = "6f1980b00663ab320f754b4b22a9691dd85f6f5aa8a228099cadfcbeadab9d6d"
 
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]
-compiler = "3778dbb6ce548530f7918a315d531272d29c4626d535b08f36b1de11710a922b"
-stdlib = "668439bf1ae989a810fc4daec3168a11c45b73d25261eb0b72165c4e4488fbd6"
-manifest = "a872ed8f7f4938785b7da322046c0e0aaf28560ce66e95f3eb010c9a689a8d13"
+compiler = "90881446b3084c2b48eb270aaed5a4bddc3e0b9efedd9ef621c345539f7cf8f7"
+stdlib = "9019dea8caafee847acd83fd99195c2d7088ac32b8d4b6a57ec274c8b9fd2af8"
+manifest = "3aa5d622cff7f5f97cb2f6632933dd160487d3074bf4c42d2c0f4abfa3983c44"
 
 [rattle.hosts.aarch64-darwin]
-compiler = "33302ba6e5e811150b1213bc8830bfbdab4272d8a60b0a5e83bae7ee85c99d2e"
-stdlib = "9518caeb7f86d3f307be9fca9486687d4338137200460a5153ff819e5335aa33"
-manifest = "758140526cb8c600d873b7a6e4ff08dd97c15364f7c625ba955c37fca4f41a23"
+compiler = "8e3957a03f62f250d1a945c9d820347ce9a627226d0602441d27f98962e77247"
+stdlib = "fc796c73df7e11f3c9f60ae9e4f5a0690008ff92200f8457a982b980aa15c73c"
+manifest = "4b97d51bf09535ea86bc95d30aa8ea07eaef5710f309953e3936743fefad396b"
 
 # What the crates port, or are compared with, by the commit that each was ported from.
 [upstream.moq]

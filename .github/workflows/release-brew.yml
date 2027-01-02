@@ -1,0 +1,107 @@
+name: Homebrew tap
+
+# Renders Formula/snek.rb from a snek-vX.Y.Z GitHub Release and pushes it to
+# kixel-ai/homebrew-tap (`brew install kixel-ai/tap/snek`). release.yml
+# dispatches this on `main`; by hand it is:
+#   gh workflow run release-brew.yml --ref main -f tag=snek-v0.4.0
+# On any other ref it runs a dry run without requesting the `publish`
+# environment or checking any publishing credentials.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the release, such as snek-v0.4.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Serialize pushes to kixel-ai/homebrew-tap on `main` without cancelling queued
+# releases; keep non-main dry runs independent.
+concurrency:
+  group: release-brew-${{ github.ref == 'refs/heads/main' && 'publish' || github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  dry-run:
+    name: Dry run formula
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read # required for gh attestation verify against release.yml provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download, verify, and render formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          packaging/brew.sh download "$TAG" release-assets
+          packaging/brew.sh render "$TAG" release-assets snek.rb
+          echo "--- Rendered Formula/snek.rb ---"
+          cat snek.rb
+          echo "Dry run on $GITHUB_REF (not refs/heads/main): skipped pushing to kixel-ai/homebrew-tap; publish environment and credentials were not checked."
+
+  publish:
+    name: Publish formula to homebrew-tap
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only `main` and release tags get the `publish` environment secrets.
+    environment:
+      name: publish
+      url: https://github.com/kixel-ai/homebrew-tap/blob/main/Formula/snek.rb
+    permissions:
+      contents: read
+      attestations: read # required for gh attestation verify against release.yml provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download, verify, and render formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          packaging/brew.sh download "$TAG" release-assets
+          packaging/brew.sh render "$TAG" release-assets snek.rb
+          echo "--- Rendered Formula/snek.rb ---"
+          cat snek.rb
+      - name: Check Homebrew App secrets
+        env:
+          APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+        run: |
+          [ -n "$APP_CLIENT_ID" ] || { echo "error: APP_CLIENT_ID secret is missing or empty in publish environment" >&2; exit 1; }
+          [ -n "$APP_PRIVATE_KEY" ] || { echo "error: APP_PRIVATE_KEY secret is missing or empty in publish environment" >&2; exit 1; }
+      - name: Generate homebrew-tap token
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: kixel-ai
+          repositories: homebrew-tap
+          permission-contents: write
+      - name: Checkout homebrew-tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kixel-ai/homebrew-tap
+          token: ${{ steps.token.outputs.token }}
+          persist-credentials: false
+          path: homebrew-tap
+      - name: Commit and push formula
+        env:
+          TAG: ${{ inputs.tag }}
+          TAP_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          packaging/brew.sh stage "$TAG" snek.rb homebrew-tap
+          packaging/brew.sh push homebrew-tap

@@ -206,7 +206,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workflow: [apt-repo.yml, rpm-repo.yml]
+        workflow: [apt-repo.yml, rpm-repo.yml, release-brew.yml, release-winget.yml]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

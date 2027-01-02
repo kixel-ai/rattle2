@@ -33,10 +33,6 @@ Non-goals: running full Rattle proof suites on low-RAM GitHub-hosted runners (wh
 - **Verification (tested only):**
   - Validate workflow YAML (`actionlint` / `just ci`) and dispatch `install-check.yml` against `snek-v0.4.0` during [`release-snek-v0-4-0.md`](/quest/m22/release-snek-v0-4-0.md).
 
-## Required
-
-- [Brew tap (`kixel-ai/homebrew-tap`) and `winget` publishing workflows](/quest/m22/brew-tap-and-winget-publish.md) - exercises `brew install kixel-ai/tap/snek`
-
 ## Related
 
 - [Publish LLVM/Binaryen tool bundles and cut over `mir-url` to `snek.kixel.me/mir`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) - exercises `snek toolchain --llvm` on clean runners

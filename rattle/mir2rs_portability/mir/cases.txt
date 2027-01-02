@@ -1,3 +1,6 @@
+equality_cases 00 112 miri
+equality_cases 01 149 miri
+equality_cases 02 16 miri
 arenas 00 0 miri
 arenas 01 1 miri
 arenas fe 254 miri

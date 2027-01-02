@@ -11,7 +11,7 @@ Non-goals: deleting permanent `crates.io` `mir2rs` fixture crates in `generated/
 Decided 2027-01-02 (Orchestrator, `/quest-plan` PR audit + `--role advice`):
 - ✅ Wait until Wave 0 (`snek build`/`run`/`test --native`) and Wave 1 (`#981`, `#990`) land, then convert all six Wave 1 `generated/snek_*` harnesses together in one clean `[S]` quest instead of leaving `snek_json`/`snek_toml` without oracles or colliding with `#981`/`#990` (rejected: deleting `generated/snek_{json,toml}` immediately before a stdin/stdout native harness and Wave 0 workflow exist; keeping 18+ checked-in `generated/*` Cargo crates through all of `m24`).
 
-Note: if the maintainer approves per-crate `m24` cutover (where Rust `snek` consumes `mir2rs` output for non-bootstrap crates and deletes handwritten Rust immediately), keep `generated/` strictly for crates actively consumed by Rust `snek` until Wave 5 cutover, and retire pure test-only harnesses first.
+Note: under the settled 2027-01-02 per-crate cutover decision ([`quest/m24/README.md`](/quest/m24/README.md)), `snek-ts` cuts over via committed zero-`build-dep` `snek rs emit --out` `.rs` directly inside `snek-ts/` (not `generated/`), so this quest cleanly retires all pure test-only Wave 1 `generated/snek_*` differential harnesses.
 
 Implementation steps:
 

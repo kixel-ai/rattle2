@@ -370,6 +370,7 @@ after = ["ffi-tools"]
 cpus = 16
 memory = "45G"
 paths = [
+  ".gitattributes",
   "ffi/library.toml",
   "flake.lock",
   "flake.nix",

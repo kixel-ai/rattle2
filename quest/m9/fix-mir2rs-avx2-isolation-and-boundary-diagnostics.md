@@ -35,9 +35,9 @@ Implementation steps:
 
 ## Related
 
-- [Translate opaque PartialEq/Eq in mir2rs via rpkg v4](/quest/m23/mir2rs-opaque-partial-eq.md) - [PR #982](https://github.com/kixel-ai/snek/pull/982) also edits `mir2rs/src/boundary.rs`
 - [PR #927](https://github.com/kixel-ai/snek/pull/927) - introduced split `avx2::entry` forwarding
 - [PR #966](https://github.com/kixel-ai/snek/pull/966) - introduced `rattle-lower::mono::share::Sharing`
+- [PR #982](https://github.com/kixel-ai/snek/pull/982) - translates opaque equality in `mir2rs/src/boundary.rs`
 - [PR #983](https://github.com/kixel-ai/snek/pull/983) - introduced owned `&self` lending and deep-enum diagnostics
 
 ## Hosts

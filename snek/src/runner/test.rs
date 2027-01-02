@@ -575,6 +575,11 @@ fn what_a_runner_left_ends_with_it() {
 fn a_failed_printing_helper_retires_prior_exports() -> Result<()> {
     let mut world = World::new(TWO);
     let host = &mut world.host;
+    host.runner
+        .as_mut()
+        .expect(NEEDS)
+        .printers
+        .remove("mirtext");
     host.tools.hosted_helpers.remove("mirtext");
     let invalid = host.store.add_bytes(b"invalid package")?;
     host.tools.hosted_packages.insert("mirtext".into(), invalid);
@@ -604,6 +609,13 @@ fn a_failed_printing_helper_retires_prior_exports() -> Result<()> {
 #[ignore = "requires the installed hosted runner and LLVM"]
 fn a_stale_helper_cannot_hide_a_failing_library() -> Result<()> {
     let mut world = World::new("pub fn two() -> u8 ensures { result ≡ 3 } { 2 }\n");
+    world
+        .host
+        .runner
+        .as_mut()
+        .expect(NEEDS)
+        .printers
+        .remove("mirtext");
     let tools = &mut world.host.tools;
     tools.hosted_helpers.remove("mirtext");
     tools

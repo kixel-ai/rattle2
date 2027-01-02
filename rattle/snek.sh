@@ -16,7 +16,7 @@ if [ -n "${SNEK_BIN:-}" ]; then
 fi
 
 repo=$(realpath "$(dirname "$0")/..")
-core=(prove check fmt status explain fetch upload lookup list pins toolchain cache)
+core=(prove check fmt status explain fetch upload lookup list pins toolchain stage-printers cache)
 if [ "$#" -gt 0 ] && [[ " ${core[*]} " == *" ${1} "* ]]; then
 	target_dir="${CARGO_TARGET_DIR:-$repo/.tmp/targets}/snek-core"
 	# `ffi` writes the crates that Git doesn't have whole.

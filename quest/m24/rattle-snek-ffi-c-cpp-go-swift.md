@@ -4,7 +4,7 @@
 
 Port the first half of [`snek-ffi`](/snek-ffi/src) (~11k prod LOC: shared FFI interface model, ABI/handle/async/cancellation contract rules, `api.json` schema/lock/diff, C header & source generator embedding `std.h`, C++ wrapper generator embedding `std.hpp`, Go `cgo` binding generator, and Swift binding generator) into a proven, zero-syscall native-Rattle crate `rattle/snek_ffi_core`, verified byte-for-byte identical against Rust `snek-ffi`.
 
-Non-goals: porting Python/Kotlin/Node generators or `snek ffi pack` / foreign-driver builds (split into [`rattle-snek-ffi-py-kt-node-pack.md`](/quest/m24/rattle-snek-ffi-py-kt-node-pack.md)), deleting Rust `snek-ffi` yet, or changing FFI ABI contracts.
+Non-goals: porting Python/Kotlin/Node generators or `snek ffi pack` / foreign-driver builds (split into [`rattle-snek-ffi-py-kt-node-pack.md`](/quest/m24/rattle-snek-ffi-py-kt-node-pack.md)), deleting Rust `snek-ffi` yet (kept until Wave 5 alongside `snek-ffi-fuzz`, `snek-ffi/examples/{bind,replay}`, and `snek-ffi/` test/include assets to avoid throwaway conversion shims), or changing FFI ABI contracts.
 
 ## Plan
 

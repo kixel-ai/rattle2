@@ -111,12 +111,11 @@ pub fn check<'p>(
             // It didn't see all that sets each local.
             notes.pairs.clear();
         } else if guesses.is_empty() || notes.pairs.len() == known {
-            let before = notes.pairs.len();
             notes.pairs.extend(guesses);
-            // A newly paired local or header slot can propagate through copies
-            // and enum payloads to other slots. Each extra pass must add a pair,
-            // a pointer slot, a carried object, or a guard.
-            is_learning = notes.pairs.len() > before || notes.pointer_count() > slots;
+            // A newly paired local (via sure pairs or guesses) or header slot
+            // can propagate through copies and enum payloads to other slots.
+            // Each extra pass must add a pair, a pointer slot, carried bytes, or a guard.
+            is_learning = notes.pairs.len() > known || notes.pointer_count() > slots;
         }
         notes.forgets();
     }
@@ -719,7 +718,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             {
                 continue;
             }
-            let value = match self.any_value(
+            let value = match self.any_renewed_value(
                 state,
                 self.types[local],
                 format!("_{local} where ways join"),
@@ -754,7 +753,7 @@ impl<'m, 'p> Walk<'m, 'p> {
             let start = self.m.terms.zero();
             let own = &mut state.objects[index];
             own.bytes = match own.narrow {
-                None => Rope::slice(space, start, 0, own.size),
+                None => Rope::raw_slice(space, start, 0, own.size),
                 Some(bits) => {
                     let any = self.m.terms.variable(bits);
                     // A way may not have written it.
@@ -855,32 +854,18 @@ impl<'m, 'p> Walk<'m, 'p> {
         if state.live != top.live {
             return failed("a loop goes round with other memory");
         }
+        let header = top.header.clone();
+        let pairs = top.pairs.clone();
         if self.is_learning {
             // Only writes reaching this header affect its invariant. An
             // assignment on a return path cannot weaken another iteration.
             let label = self.scopes[scope]
                 .label
-                .as_ref()
+                .clone()
                 .ok_or("a loop has no block")?;
-            let written = self
-                .notes
-                .loops
-                .get_mut(label)
-                .ok_or("a loop has no record")?;
-            for &index in &written.objects {
-                let Some(object) = state.objects.get(index) else {
-                    continue;
-                };
-                for (at, len, _, p) in object.bytes.pointers() {
-                    written.pointers.insert((index, at, len));
-                    if p.is_none_or(|p| !self.m.terms.is_true(p.valid)) {
-                        written.nullable.insert((index, at, len));
-                    }
-                }
-            }
+            self.note_loop_back_edge(state, &label, &header)?;
         }
-        let pairs = top.pairs.clone();
-        self.check_pointers(state, &top.header.clone(), "on the way back")?;
+        self.check_pointers(state, &header, "on the way back")?;
         for (local, pair) in pairs {
             self.is_paired(state, local, &pair)?;
         }

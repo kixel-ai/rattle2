@@ -241,6 +241,28 @@ impl Module<'_> {
         }
     }
 
+    /// Whether any variant of `id` contains a pointer scalar at any offset.
+    pub fn contains_pointer(&mut self, id: Id) -> Result<bool> {
+        if self.shape(id)?.size == 0 {
+            return Ok(false);
+        }
+        match self.types.get(id).clone() {
+            Type::RawPointer | Type::NonNull => Ok(true),
+            Type::MaybeUninit(inner) => self.contains_pointer(inner),
+            Type::Array(element, count) => Ok(count > 0 && self.contains_pointer(element)?),
+            Type::Named(path, arguments) => {
+                let variants = self.types.variants(&path, &arguments)?;
+                for field in variants.into_iter().flatten() {
+                    if self.contains_pointer(field)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// Where any variant has a pointer.
     fn add_pointers(&mut self, id: Id, offset: u64, into: &mut Vec<u64>) -> Result<()> {
         match self.types.get(id).clone() {
@@ -248,8 +270,10 @@ impl Module<'_> {
             Type::MaybeUninit(inner) => self.add_pointers(inner, offset, into)?,
             Type::Array(element, count) => {
                 let size = self.shape(element)?.size;
-                for index in 0..if size == 0 { 0 } else { count } {
-                    self.add_pointers(element, offset + index * size, into)?;
+                if size != 0 && count != 0 && self.contains_pointer(element)? {
+                    for index in 0..count {
+                        self.add_pointers(element, offset + index * size, into)?;
+                    }
                 }
             }
             Type::Named(path, arguments) => {

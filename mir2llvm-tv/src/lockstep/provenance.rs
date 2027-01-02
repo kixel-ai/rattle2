@@ -65,6 +65,22 @@ fn restore(
     Ok(bytes.write(terms, at, &pointer)?)
 }
 
+fn restore_opaque(
+    terms: &mut Terms,
+    state: &mut State,
+    (index, at, len): Slot,
+    address: T,
+    provenance: Option<Provenance>,
+) -> Step<()> {
+    let bytes = Rc::make_mut(&mut state.objects[index].bytes);
+    if bytes.part(terms, at, len)?.is_hole() {
+        return Ok(());
+    }
+    let mut word = Rope::new();
+    word.push_opaque(terms, address, provenance);
+    Ok(bytes.write(terms, at, &word)?)
+}
+
 fn restore_mir(
     terms: &mut Terms,
     state: &mut State,
@@ -100,8 +116,9 @@ struct Choice {
 }
 
 impl Walk<'_, '_> {
-    /// Collect byte ranges of initialized scalar fields and enum tags inside
-    /// an aggregate, leaving padding, `MaybeUninit`, and enum payloads free.
+    /// Collect byte ranges of initialized scalar fields and enum tags across
+    /// all variants of an aggregate, leaving padding and `MaybeUninit` free.
+    /// Per-arm hole checks skip bytes that an inactive variant did not set.
     fn aggregate_leaves(&mut self, ty: Id, offset: u64, out: &mut Vec<(u64, u64)>) -> Step<()> {
         if let Some(scalar) = self.m.scalar(ty) {
             out.push((offset, scalar.bytes));
@@ -116,19 +133,20 @@ impl Walk<'_, '_> {
                     }
                 }
             }
-            _ => {
-                if let Some(fields) = self.m.fields(ty)? {
-                    let shape = self.shape(ty)?;
-                    for (field, &at) in fields.into_iter().zip(&shape.offsets[0]) {
-                        self.aggregate_leaves(field, offset + at, out)?;
-                    }
-                } else {
-                    let (at, len) = self.shape(ty)?.tag;
-                    if len != 0 {
-                        out.push((offset + at, len));
+            Type::Named(path, arguments) => {
+                let shape = self.shape(ty)?;
+                let (at, len) = shape.tag;
+                if len != 0 {
+                    out.push((offset + at, len));
+                }
+                let variants = self.m.types.variants(&path, &arguments)?;
+                for (fields, offsets) in variants.iter().zip(&shape.offsets) {
+                    for (&field, &field_at) in fields.iter().zip(offsets) {
+                        self.aggregate_leaves(field, offset + field_at, out)?;
                     }
                 }
             }
+            _ => {}
         }
         Ok(())
     }
@@ -153,6 +171,29 @@ impl Walk<'_, '_> {
         Ok(Some((local, start)))
     }
 
+    fn object_slot(
+        &mut self,
+        pairs: &[(usize, Vec<usize>)],
+        local: usize,
+        mir_at: u64,
+        len: u64,
+    ) -> Step<Option<Slot>> {
+        let Some((_, pair)) = pairs.iter().find(|(it, _)| *it == local) else {
+            return Ok(None);
+        };
+        let parts = self.parts_of(self.types[local])?;
+        for (part, &index) in parts.iter().zip(pair) {
+            let (start, size) = match part {
+                Part::Leaf(leaf) => (leaf.offset, leaf.bytes()),
+                Part::Whole(size) => (0, *size),
+            };
+            if start <= mir_at && mir_at + len <= start + size {
+                return Ok(Some((index, mir_at - start, len)));
+            }
+        }
+        Ok(None)
+    }
+
     pub(super) fn join_pointers(
         &mut self,
         state: &mut State,
@@ -162,8 +203,17 @@ impl Walk<'_, '_> {
         pairs: &[(usize, Vec<usize>)],
     ) -> Step<()> {
         let mut tracked_objects = BTreeSet::new();
+        let mut opaque_objects = BTreeSet::new();
         for way in ways {
             slots(way, objects, &mut tracked_objects)?;
+            for &index in objects {
+                opaque_objects.extend(
+                    way.objects[index]
+                        .bytes
+                        .opaque_slots()
+                        .map(|(at, len)| (index, at, len)),
+                );
+            }
         }
         let mut candidate_locals: BTreeSet<usize> = locals.clone();
         candidate_locals.extend(pairs.iter().map(|(local, _)| *local));
@@ -186,19 +236,47 @@ impl Walk<'_, '_> {
                     _ => {}
                 }
             }
+            // Include every type-declared pointer offset of renewed locals so
+            // opaque slices, selected slices, and integer-punned LLVM slots are
+            // always joined on both sides instead of falling through.
+            if state.locals[local].is_some() {
+                for at in self.m.pointer_offsets(self.types[local])? {
+                    tracked_locals.entry(local).or_default().insert((at, word));
+                }
+            }
         }
+        // Keep LLVM object slots and paired MIR local slots in lockstep.
+        let initial_objects: Vec<Slot> = tracked_objects.iter().copied().collect();
+        for slot in initial_objects {
+            if let Some((local, mir_at)) = self.paired_slot(pairs, slot)? {
+                tracked_locals
+                    .entry(local)
+                    .or_default()
+                    .insert((mir_at, slot.2));
+            }
+        }
+        for (&local, mir_slots) in &tracked_locals {
+            for &(mir_at, len) in mir_slots {
+                if let Some(slot) = self.object_slot(pairs, local, mir_at, len)? {
+                    tracked_objects.insert(slot);
+                }
+            }
+        }
+        opaque_objects.retain(|slot| !tracked_objects.contains(slot));
         // Learning must propagate metadata too. The body can copy a joined
         // pointer into another slot before the back edge.
-        if tracked_objects.is_empty() && tracked_locals.is_empty() {
+        if tracked_objects.is_empty() && opaque_objects.is_empty() && tracked_locals.is_empty() {
             return Ok(());
         }
         // Relate enum discriminants and initialized scalar leaves (such as a
         // slice's sibling length) to the selected predecessor, never padding or holes.
         let mut fields = Vec::new();
-        for &local in locals {
+        for &local in &candidate_locals {
             if let Some(Value::Bytes(bytes)) = state.locals[local].clone() {
                 let mut leaves = Vec::new();
                 self.aggregate_leaves(self.types[local], 0, &mut leaves)?;
+                leaves.sort_unstable();
+                leaves.dedup();
                 let terms = &mut self.m.terms;
                 for (at, len) in leaves {
                     let (value, holes) = bytes.part(terms, at, len)?.whole(terms)?;
@@ -222,7 +300,7 @@ impl Walk<'_, '_> {
                     holds = terms.and(holds, fact);
                 }
             }
-            for &local in locals {
+            for &local in &candidate_locals {
                 let pair = match (&state.locals[local], &way.locals[local]) {
                     (Some(Value::Scalar(new)), Some(Value::Scalar(old)))
                     | (Some(Value::Pointer(new, _)), Some(Value::Pointer(old, _))) => {
@@ -262,6 +340,20 @@ impl Walk<'_, '_> {
                 provenance = Provenance::pick(terms, choice.take, incoming, provenance);
             }
             restore(terms, state, slot, new, provenance)?;
+        }
+        for slot @ (index, at, len) in opaque_objects {
+            let (new, _) = state.objects[index].bytes.pointer_at(terms, at, len)?;
+            let mut provenance = None;
+            for (way, choice) in ways.iter().zip(&mut choices).rev() {
+                let bytes = way.objects[index].bytes.part(terms, at, len)?;
+                let (old, incoming) = incoming(terms, &bytes)?;
+                if !bytes.is_hole() {
+                    let same = terms.equal(new, old);
+                    choice.holds = terms.and(choice.holds, same);
+                }
+                provenance = Provenance::pick(terms, choice.take, incoming, provenance);
+            }
+            restore_opaque(terms, state, slot, new, provenance)?;
         }
         for (local, mir_slots) in tracked_locals {
             match state.locals[local].clone() {
@@ -390,6 +482,61 @@ pub(super) struct Header {
 }
 
 impl Walk<'_, '_> {
+    /// Descend through single-variant structs, arrays, and `MaybeUninit` to find
+    /// the tagged enum governing a pointer slot at `start`.
+    fn find_payload(
+        &mut self,
+        local: usize,
+        ty: Id,
+        base: u64,
+        start: u64,
+    ) -> Step<Option<Payload>> {
+        match self.m.types.get(ty).clone() {
+            Type::MaybeUninit(inner) => return self.find_payload(local, inner, base, start),
+            Type::Array(element, count) => {
+                let size = self.shape(element)?.size;
+                if size > 0 && start >= base {
+                    let index = (start - base) / size;
+                    if index < count {
+                        return self.find_payload(local, element, base + index * size, start);
+                    }
+                }
+                return Ok(None);
+            }
+            _ => {}
+        }
+        let shape = self.shape(ty)?;
+        if let Some(fields) = self.m.fields(ty)? {
+            for (field, &offset) in fields.into_iter().zip(&shape.offsets[0]) {
+                let field_base = base + offset;
+                let field_size = self.shape(field)?.size;
+                if field_base <= start && start < field_base + field_size {
+                    return self.find_payload(local, field, field_base, start);
+                }
+            }
+            return Ok(None);
+        }
+        if shape.untagged.is_some() || shape.tags.len() < 2 {
+            return Ok(None);
+        }
+        let mut variants = Vec::new();
+        for (variant, number) in shape.tagged() {
+            for field in 0..shape.offsets[variant].len() {
+                let (field_ty, offset) = self.field(ty, variant, field)?;
+                let field_base = base + offset;
+                if start >= field_base && self.m.has_pointer_at(field_ty, start - field_base)? {
+                    variants.push(number);
+                    break;
+                }
+            }
+        }
+        Ok(Some(Payload {
+            local,
+            tag: (base + shape.tag.0, shape.tag.1),
+            variants,
+        }))
+    }
+
     fn payload(
         &mut self,
         pairs: &[(usize, Vec<usize>)],
@@ -398,29 +545,11 @@ impl Walk<'_, '_> {
         let Some((local, start)) = self.paired_slot(pairs, (index, at, len))? else {
             return Ok(None);
         };
-        let ty = self.types[local];
-        let shape = self.shape(ty)?;
-        if shape.untagged.is_some() || shape.tags.len() < 2 {
+        let word = self.m.llvm.target.pointer_bytes();
+        if len != word {
             return Ok(None);
         }
-        let word = self.m.llvm.target.pointer_bytes();
-        let mut variants = Vec::new();
-        if len == word {
-            for (variant, number) in shape.tagged() {
-                for field in 0..shape.offsets[variant].len() {
-                    let (field_ty, offset) = self.field(ty, variant, field)?;
-                    if start >= offset && self.m.has_pointer_at(field_ty, start - offset)? {
-                        variants.push(number);
-                        break;
-                    }
-                }
-            }
-        }
-        Ok(Some(Payload {
-            local,
-            tag: shape.tag,
-            variants,
-        }))
+        self.find_payload(local, self.types[local], 0, start)
     }
 
     pub(super) fn loop_pointers(
@@ -444,6 +573,19 @@ impl Walk<'_, '_> {
                 .iter()
                 .filter(|slot| header.objects.contains(&slot.0)),
         );
+        // Also track every type-declared pointer slot of renewed paired locals so
+        // integer-punned (`Piece::Term`), `memset` (`Piece::Fill`), and opaque-slice
+        // (`Piece::Slice`/`Piece::Opaque`) slots are always checked on entry and back edges.
+        let word = self.m.llvm.target.pointer_bytes();
+        for &(local, _) in pairs {
+            if state.locals[local].is_some() {
+                for at in self.m.pointer_offsets(self.types[local])? {
+                    if let Some(slot) = self.object_slot(pairs, local, at, word)? {
+                        tracked.insert(slot);
+                    }
+                }
+            }
+        }
         for slot @ (index, at, len) in tracked {
             let paired = self.paired_slot(pairs, slot)?;
             let payload = self.payload(pairs, slot)?;
@@ -491,6 +633,62 @@ impl Walk<'_, '_> {
         }
         self.check_pointers(entry, &header, "on entry")?;
         Ok(header)
+    }
+
+    pub(super) fn note_loop_back_edge(
+        &mut self,
+        state: &State,
+        label: &str,
+        header: &Header,
+    ) -> Step<()> {
+        let mut new_pointers = Vec::new();
+        let mut new_nullable = Vec::new();
+        {
+            let Some(written) = self.notes.loops.get(label) else {
+                return Err("a loop has no record".into());
+            };
+            for &index in &written.objects {
+                let Some(object) = state.objects.get(index) else {
+                    continue;
+                };
+                for (at, len, _, p) in object.bytes.pointers() {
+                    let slot = (index, at, len);
+                    new_pointers.push(slot);
+                    if p.is_none_or(|p| !self.m.terms.is_true(p.valid)) {
+                        new_nullable.push(slot);
+                    }
+                }
+            }
+        }
+        // Inspect every tracked header pointer slot even when the back edge
+        // wrote non-pointer bytes (e.g. a niche `Option::None` stored as `i64 0`).
+        for (&slot @ (index, at, len), invariant) in &header.pointers {
+            let Some(object) = state.objects.get(index) else {
+                continue;
+            };
+            let terms = &mut self.m.terms;
+            let bytes = object.bytes.part(terms, at, len)?;
+            let (_, p) = incoming(terms, &bytes)?;
+            let active = match &invariant.payload {
+                Some(payload) if matches!(state.locals[payload.local], Some(Value::Bytes(_))) => {
+                    let cond = payload.active(terms, state)?;
+                    !terms.is_false(cond)
+                }
+                Some(_) => false,
+                None => true,
+            };
+            if active && p.is_none_or(|p| !terms.is_true(p.valid)) {
+                new_nullable.push(slot);
+            }
+        }
+        let written = self
+            .notes
+            .loops
+            .get_mut(label)
+            .ok_or("a loop has no record")?;
+        written.pointers.extend(new_pointers);
+        written.nullable.extend(new_nullable);
+        Ok(())
     }
 
     pub(super) fn check_pointers(

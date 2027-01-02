@@ -610,8 +610,9 @@ impl<'p> Walk<'_, 'p> {
             let mut count = a_left.min(b_left);
             match (&a, &b) {
                 (Piece::Hole, _) => {}
-                (Piece::Slice(s, x, i), Piece::Slice(z, y, j)) if s == z && x == y && i == j => {}
-                (Piece::Slice(s, x, i), Piece::Slice(z, y, j)) if s == z && count > 16 => {
+                (Piece::Slice(s, x, i, _), Piece::Slice(z, y, j, _))
+                    if s == z && x == y && i == j => {}
+                (Piece::Slice(s, x, i, _), Piece::Slice(z, y, j, _)) if s == z && count > 16 => {
                     let own = self.m.terms.plus(*x, *i);
                     let other = self.m.terms.plus(*y, *j);
                     self.same(state, own, other, why)?;
@@ -1222,9 +1223,9 @@ impl<'r> Cursor<'r> {
         };
         let left = len - self.inside;
         match piece {
-            Piece::Slice(space, address, offset) => (
+            Piece::Slice(space, address, offset, opaque) => (
                 left,
-                Piece::Slice(*space, *address, offset + self.inside as i64),
+                Piece::Slice(*space, *address, offset + self.inside as i64, *opaque),
             ),
             _ => (left, piece.clone()),
         }

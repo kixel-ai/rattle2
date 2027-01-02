@@ -220,6 +220,16 @@ impl Walk<'_, '_> {
         self.decode(state, ty, Rope::slice(space, start, 0, size))
     }
 
+    /// A renewed value at a join or loop header: carries no default pointer provenance
+    /// until `join_pointers` or `loop_pointers` explicitly establishes it.
+    pub fn any_renewed_value(&mut self, state: &mut State, ty: Id, name: String) -> Step<Value> {
+        let space = self.m.terms.space();
+        self.m.values.insert(space, name);
+        let start = self.m.terms.zero();
+        let size = self.shape(ty)?.size;
+        self.decode(state, ty, Rope::raw_slice(space, start, 0, size))
+    }
+
     // ---- Operands
 
     pub fn value(&mut self, state: &State, operand: &Operand) -> Step<(Value, Id)> {
@@ -1597,7 +1607,10 @@ impl Walk<'_, '_> {
                 continue;
             }
             let part = bytes.part(&mut self.m.terms, at, word)?;
-            if matches!(part.pieces(), [(_, Piece::Slice(..) | Piece::Opaque(..))]) {
+            if matches!(
+                part.pieces(),
+                [(_, Piece::Slice(.., true) | Piece::Opaque(..))]
+            ) {
                 let (it, holes) = part.whole(&mut self.m.terms)?;
                 if holes.is_empty() {
                     let term = Rope::term(&self.m.terms, it);

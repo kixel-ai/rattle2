@@ -16,8 +16,136 @@ pub fn check(folder: &Path) -> Result<String, String> {
     }
     allocator(folder)?;
     drifted(folder)?;
+    baseline(folder)?;
     features(folder)?;
     Ok(String::new())
+}
+
+/// Under a compiler wrapper that injects a newer CPU, `hosted.c` must still compile for the target's
+/// baseline processor so `main` cannot SIGILL before `require()` runs. Without the baseline flag,
+/// the same wrapper emits non-baseline instructions and this check must reject the object.
+fn baseline(folder: &Path) -> Result<(), String> {
+    let host = tools::host();
+    let work = tempfile::tempdir_in(folder).map_err(|it| it.to_string())?;
+    let source = hosted::save_runtime(work.path())?;
+
+    let real_clang = tools::clang(host)?.get_program().to_owned();
+    let real_clang_path = if Path::new(&real_clang).components().count() > 1 {
+        PathBuf::from(&real_clang)
+    } else {
+        let path = env::var_os("PATH").ok_or("PATH is unset")?;
+        env::split_paths(&path)
+            .map(|dir| dir.join(&real_clang))
+            .find(|it| it.is_file())
+            .ok_or_else(|| format!("cannot find `{}` on PATH", real_clang.to_string_lossy()))?
+    };
+
+    let newer_cpu = if host.is_arm() {
+        "-march=armv8.9-a+cssc -mcpu=neoverse-v3"
+    } else {
+        "-march=x86-64-v3"
+    };
+    let wrapper = work.path().join("clang-wrapper.sh");
+    let script = format!("exec '{}' {newer_cpu} \"$@\"\n", real_clang_path.display());
+    tools::save(wrapper.clone(), &script)?;
+
+    let compile_with_wrapper = |with_baseline: bool, name: &str| -> Result<PathBuf, String> {
+        let object = work.path().join(name);
+        // Invoke via `sh` so parallel test threads cannot trigger ETXTBSY on a freshly written script.
+        let mut cmd = Command::new("sh");
+        cmd.arg(&wrapper);
+        cmd.args([
+            "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
+        ]);
+        if with_baseline {
+            cmd.args(hosted::baseline_flags(host));
+        }
+        cmd.arg(&source).arg("-o").arg(&object);
+        tools::run(&mut cmd)?;
+        Ok(object)
+    };
+
+    // Negative control: omitting baseline flags under the wrapper must produce non-baseline code.
+    let unconstrained = compile_with_wrapper(false, "unconstrained.o")?;
+    if check_baseline_object(&unconstrained, host).is_ok() {
+        return Err(format!(
+            "negative control failed: compiling hosted.c under `{newer_cpu}` without baseline flags was not rejected"
+        ));
+    }
+
+    // Positive check: passing `hosted::baseline_flags` overrides the wrapper and yields baseline code.
+    let baseline_obj = compile_with_wrapper(true, "baseline.o")?;
+    check_baseline_object(&baseline_obj, host)?;
+    Ok(())
+}
+
+fn check_baseline_object(object: &Path, target: mir2llvm::NativeTarget) -> Result<(), String> {
+    let mut cmd = Command::new("llvm-objdump");
+    cmd.args(["-d", "--no-show-raw-insn"]);
+    if target.is_arm() {
+        cmd.args(["--mcpu=generic", "--mattr=-cssc,-lse,-crypto,-sha2,-aes"]);
+    }
+    let code = tools::run(cmd.arg(object))?;
+    let mut non_baseline = Vec::new();
+    for line in code.lines() {
+        let Some((_, rest)) = line.split_once('\t') else {
+            continue;
+        };
+        let Some(mnemonic) = rest.split_whitespace().next() else {
+            continue;
+        };
+        let forbidden = if target.is_arm() {
+            mnemonic == "<unknown>"
+                || matches!(mnemonic, "umax" | "umin" | "smax" | "smin")
+                || mnemonic.starts_with("aes")
+                || mnemonic.starts_with("sha")
+                || mnemonic.starts_with("pmull")
+                || mnemonic.starts_with("cas")
+                || mnemonic.starts_with("swp")
+                || mnemonic.starts_with("ldadd")
+                || mnemonic.starts_with("stadd")
+                || mnemonic.starts_with("ldset")
+        } else {
+            mnemonic.starts_with('v')
+                || mnemonic.starts_with("andn")
+                || mnemonic.starts_with("bextr")
+                || mnemonic.starts_with("blsi")
+                || mnemonic.starts_with("blsmsk")
+                || mnemonic.starts_with("blsr")
+                || mnemonic.starts_with("bzhi")
+                || mnemonic.starts_with("mulx")
+                || mnemonic.starts_with("pdep")
+                || mnemonic.starts_with("pext")
+                || mnemonic.starts_with("rorx")
+                || mnemonic.starts_with("sarx")
+                || mnemonic.starts_with("shlx")
+                || mnemonic.starts_with("shrx")
+                || mnemonic.starts_with("tzcnt")
+                || mnemonic.starts_with("lzcnt")
+                || mnemonic.starts_with("popcnt")
+                || mnemonic.starts_with("movbe")
+                || mnemonic.starts_with("aes")
+                || mnemonic.starts_with("sha")
+                || mnemonic.starts_with("pclmul")
+                || mnemonic.starts_with("crc32")
+                || matches!(
+                    mnemonic,
+                    "pshufb" | "palignr" | "pinsrd" | "pinsrq" | "pmulld" | "ptest" | "pcmpeqq"
+                )
+        };
+        if forbidden {
+            non_baseline.push(mnemonic.to_owned());
+        }
+    }
+    if !non_baseline.is_empty() {
+        non_baseline.sort();
+        non_baseline.dedup();
+        return Err(format!(
+            "hosted.o contains non-baseline instructions: {}",
+            non_baseline.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 /// A function of `hosted.c` that isn't what the translator declares fails to compile, and so does one that it doesn't declare. Each
@@ -28,6 +156,7 @@ fn drifted(folder: &Path) -> Result<(), String> {
     let compile = || {
         let mut clang = tools::clang(tools::host())?;
         clang.args(["-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c"]);
+        clang.args(hosted::baseline_flags(tools::host()));
         let object = work.path().join("hosted.o");
         tools::run(clang.arg(&source).arg("-o").arg(object))
     };
@@ -193,6 +322,7 @@ fn link(
     let mut clang = tools::clang(options.target())?;
     clang
         .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
+        .args(hosted::baseline_flags(options.target()))
         .arg(hosted::save_runtime(folder)?)
         .args(objects)
         .args(["-lm", "-o"])
@@ -339,6 +469,7 @@ fn stops::main() -> u8 {
         let mut clang = tools::clang(options.target())?;
         clang
             .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
+            .args(hosted::baseline_flags(options.target()))
             .arg(runtime);
         clang.args(objects);
         if let Some(allocator) = env::var_os("MIR2LLVM_TEST_ALLOCATOR") {

@@ -822,7 +822,7 @@ static struct processor processor(void) {
   if (__get_cpuid_count(7, 0, &a, &b, &c, &d)) it.leaf7_ebx = b;
   if (__get_cpuid(0x80000001, &a, &b, &c, &d)) it.extended_ecx = c;
   // XGETBV is only there once the system has turned on XSAVE.
-  if (it.leaf1_ecx >> 27 & 1) __asm__("xgetbv" : "=a"(it.xcr0), "=d"(d) : "c"(0));
+  if (it.leaf1_ecx >> 27 & 1) __asm__ volatile("xgetbv" : "=a"(it.xcr0), "=d"(d) : "c"(0));
   return it;
 }
 
@@ -873,25 +873,47 @@ static unsigned features(struct processor it) {
 #undef FOUND
 }
 
+static void write_all(int fd, const char *bytes, size_t count) {
+  while (count > 0) {
+    ssize_t written = write(fd, bytes, count);
+    if (written > 0) {
+      bytes += written;
+      count -= (size_t)written;
+    } else if (written < 0 && errno == EINTR) {
+      continue;
+    } else {
+      break;
+    }
+  }
+}
+
 // Ends a program that this processor can't run with what it lacks, and not at some instruction with SIGILL.
 static void require(unsigned needed, unsigned found) {
   unsigned missing = needed & ~found;
   if (!missing) return;
+  static const char prefix[] = "this program is compiled for processor features that this host lacks: ";
 #define LISTED(bit, name, text) ", " text
-  char list[sizeof FEATURES(LISTED) ", unknown"] = "", *end = list;
+  char message[sizeof prefix - 1 + sizeof FEATURES(LISTED) ", unknown\n"];
 #undef LISTED
-#define MISSING(bit, name, text) \
-  if (missing >> bit & 1) end = stpcpy(end, ", " text); \
+  char *end = stpcpy(message, prefix);
+  bool first = true;
+#define MISSING(bit, name, text)                     \
+  if (missing >> bit & 1) {                          \
+    end = stpcpy(end, first ? text : ", " text);     \
+    first = false;                                   \
+  }                                                  \
   missing &= ~(1u << bit);
   FEATURES(MISSING)
 #undef MISSING
-  if (missing) stpcpy(end, ", unknown");
-  dprintf(STDERR_FILENO, "this program is compiled for processor features that this host lacks: %s\n", list + 2);
+  if (missing) end = stpcpy(end, first ? "unknown" : ", unknown");
+  *end++ = '\n';
+  write_all(STDERR_FILENO, message, (size_t)(end - message));
   _exit(EXIT_FAILURE);
 }
 
 int main(int argc, char **argv, char **envp) {
-  // First, as even `mir2llvm_destroy_locals` can have any instruction that the program was compiled for.
+  // First in main, as even `mir2llvm_destroy_locals` can have any instruction that the program was compiled for.
+  // Constructors in linked objects (such as custom allocators) run before main and must themselves stay on the baseline.
   require(mir2llvm_features, features(processor()));
   inputs(argc, argv, envp);
   if (pthread_key_create(&exit_key, destroy) != 0 || atexit(mir2llvm_destroy_locals) != 0) abort();

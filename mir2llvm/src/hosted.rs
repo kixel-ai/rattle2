@@ -21,7 +21,10 @@ pub use crate::Lto;
 /// Shared FFI libraries do not accept this option and always use the host's
 /// allocator. The object for a custom allocator must define the `malloc`,
 /// `calloc`, `realloc`, `free` and aligned-allocation symbols expected by
-/// [`crate::RUNTIME`].
+/// [`crate::RUNTIME`]. Any pre-`main` constructors in the allocator object
+/// (such as `.init_array` or `__mod_init_func`, used by `mimalloc`) execute
+/// before [`RUNTIME`]'s CPU-feature check in `main`, so custom allocator
+/// objects must be compiled for the target's baseline processor.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Allocator {
     /// Use the host C library allocator.
@@ -61,6 +64,17 @@ pub const RUNTIME: &str = include_str!("hosted.c");
 /// What [`RUNTIME`] includes as `hosted.h`: the prototype of each function that crosses between it and a program. [`header`] writes it
 /// from the same table as the declarations in LLVM's text, so `clang` refuses a definition that takes something else.
 pub const HEADER: &str = include_str!("hosted.h");
+
+/// Compiler flags that keep [`RUNTIME`] on the target's baseline processor,
+/// even when a Nix or distro compiler wrapper injects a newer `-march` or `-mcpu`.
+pub fn baseline_flags(target: NativeTarget) -> &'static [&'static str] {
+    if target.is_arm() {
+        // On AArch64, Clang lets `-march` override `-mcpu`, so pass both.
+        &["-march=armv8-a", "-mcpu=generic"]
+    } else {
+        &["-march=x86-64"]
+    }
+}
 
 /// Writes [`RUNTIME`] and its [`HEADER`] to this folder, and gives the path of the first.
 pub fn save_runtime(folder: &Path) -> Result<PathBuf> {

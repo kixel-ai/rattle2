@@ -58,7 +58,7 @@ mod sandbox;
 mod seen;
 mod stall;
 mod store;
-#[cfg(all(test, unix, any(feature = "ffi", feature = "llvm")))]
+#[cfg(all(test, unix))]
 mod stub;
 #[cfg(test)]
 mod test;
@@ -736,7 +736,17 @@ impl Host {
             Policy::Reuse if !publish => Check::BeforeReuse,
             _ => Check::First,
         };
-        let runner = Program::open(&repo, &store, &sandbox, &pins, check, selection, publish)?;
+        let runner = Program::open(
+            &repo,
+            &store,
+            &sandbox,
+            &pins,
+            check,
+            selection,
+            publish,
+            #[cfg(feature = "llvm")]
+            hosted.as_ref(),
+        )?;
         let seen = repo.seen();
         let library = Library::new(pins);
         let pins = &library.pins;

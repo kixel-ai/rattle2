@@ -48,6 +48,38 @@ impl ToolsBundle {
         }
     }
 
+    /// Refuses network downloads even when `SNEK_NO_DOWNLOAD` is unset.
+    pub(crate) fn offline(mut self) -> Self {
+        self.is_offline = true;
+        self
+    }
+
+    /// Whether a pinned bundle can supply the LLVM tools on this host (already cached or downloadable).
+    pub(crate) fn can_supply(&self) -> bool {
+        let Ok(pin) = &self.pin else {
+            return false;
+        };
+        if !self.is_offline {
+            return true;
+        }
+        Store::open(&self.cache, SystemTime::now())
+            .and_then(|store| store.tools(pin.sha256))
+            .is_ok_and(|folder| folder.exists())
+    }
+
+    /// Whether using the pinned bundle on this host still requires downloading it via `curl`.
+    pub(crate) fn needs_download(&self) -> bool {
+        let Ok(pin) = &self.pin else {
+            return false;
+        };
+        if self.is_offline {
+            return false;
+        }
+        Store::open(&self.cache, SystemTime::now())
+            .and_then(|store| store.tools(pin.sha256))
+            .is_ok_and(|folder| !folder.exists())
+    }
+
     /// Has this process run these programs of `mir2llvm::tools`: those on `PATH` if all are the tested versions, or else all of
     /// the bundle, which this gets if it isn't here.
     pub fn ready(&self, needs: &[&str]) -> Result<()> {

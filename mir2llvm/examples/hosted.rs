@@ -126,6 +126,7 @@ fn main() -> Result<(), String> {
     }
     let mut link = tools::clang(options.target())?;
     link.args(["-std=c23", "-O2", "-fPIE", "-pthread"]);
+    link.args(hosted::baseline_flags(options.target()));
     if !options.target().is_apple() {
         link.args(["-pie", "-fuse-ld=lld", "-Wl,--build-id=sha1", "-ldl"]);
     }
@@ -143,7 +144,9 @@ fn main() -> Result<(), String> {
 
 /// Resolves an explicit standalone allocator choice. Bare `mimalloc` and
 /// `heap` names use the corresponding environment variable, or the mimalloc
-/// object supplied by `--musl`.
+/// object supplied by `--musl`. Custom allocator objects may run pre-`main`
+/// constructors before `hosted.c`'s CPU-feature check and must stay on the
+/// target's baseline processor.
 fn parse_allocator(name: Option<&str>, musl: Option<&Path>) -> Result<Allocator, String> {
     let Some(name) = name else {
         return Ok(match musl {
@@ -184,6 +187,7 @@ fn static_link(root: &Path, options: &NativeOptions) -> Command {
     let mut link = Command::new(plain);
     let triple = options.target().triple().replace("-gnu", "-musl");
     link.args(["-target", &triple, "-std=c23", "-O2", "-static"]);
+    link.args(hosted::baseline_flags(options.target()));
     link.args(["-nostdlibinc", "-isystem"])
         .arg(root.join("include"));
     // AnTT names its cache by the build id.

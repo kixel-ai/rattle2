@@ -78,3 +78,76 @@ fn setup_rejects_replaced_or_missing_printing_helpers() {
     fs::remove_file(helper).unwrap();
     refused();
 }
+
+#[test]
+fn runner_labels_distinguish_verified_native_and_unproved_hosted() {
+    assert_eq!(label(true), "native (verified) runner");
+    assert_eq!(label(false), "hosted (unproved) runner");
+}
+
+#[test]
+fn runner_key_changes_when_only_tool_version_changes() {
+    let pins = Pins {
+        commit: "0".repeat(40),
+        compiler: Digest::of(b"compiler"),
+        stdlib_hash: "stdlib".to_owned(),
+        manifest: None,
+        stdlib_url: None,
+        stdlib: PathBuf::from("stdlib"),
+        checkout: PathBuf::from("checkout"),
+        shell: String::new(),
+    };
+    let sandbox = Digest::of(b"sandbox");
+    let v1 = Digest::of(b"llvm-23.1.6");
+    let v2 = Digest::of(b"llvm-23.1.7");
+
+    for is_native in [true, false] {
+        assert_eq!(
+            key_for(&pins, sandbox, v1, is_native),
+            key_for(&pins, sandbox, v1, is_native)
+        );
+        assert_ne!(
+            key_for(&pins, sandbox, v1, is_native),
+            key_for(&pins, sandbox, v2, is_native),
+            "changing only tool_versions must change the runner cache key (is_native={is_native})"
+        );
+    }
+    assert_ne!(
+        key_for(&pins, sandbox, v1, true),
+        key_for(&pins, sandbox, v1, false)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cc_version_changes_key_and_fails_on_nonzero_exit() {
+    let root = tempfile::tempdir().unwrap();
+    let cc1 = root.path().join("cc1");
+    let cc2 = root.path().join("cc2");
+    let bad = root.path().join("cc-bad");
+    crate::stub::install(&cc1, "echo 'gcc (GCC) 15.2.0'\n").unwrap();
+    crate::stub::install(&cc2, "echo 'gcc (GCC) 16.2.0'\n").unwrap();
+    crate::stub::install(&bad, "exit 1\n").unwrap();
+
+    let v1 = cc_version(cc1.as_os_str()).unwrap();
+    let v2 = cc_version(cc2.as_os_str()).unwrap();
+    assert_eq!(v1, cc_version(cc1.as_os_str()).unwrap());
+    assert_ne!(v1, v2);
+    assert!(cc_version(bad.as_os_str()).is_err());
+
+    let pins = Pins {
+        commit: "0".repeat(40),
+        compiler: Digest::of(b"compiler"),
+        stdlib_hash: "stdlib".to_owned(),
+        manifest: None,
+        stdlib_url: None,
+        stdlib: PathBuf::from("stdlib"),
+        checkout: PathBuf::from("checkout"),
+        shell: String::new(),
+    };
+    let sandbox = Digest::of(b"sandbox");
+    assert_ne!(
+        key_for(&pins, sandbox, v1, true),
+        key_for(&pins, sandbox, v2, true)
+    );
+}

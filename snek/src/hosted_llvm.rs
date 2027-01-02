@@ -220,6 +220,9 @@ pub(crate) const fn use_hosted() -> bool {
     !crate::is_native()
 }
 
+/// LLVM tools that a non-LTO hosted build (such as the ARM64 runner) invokes on `PATH`.
+pub(crate) const RUNNER_TOOLS: [&str; 4] = ["clang", "opt", "llvm-link", "llc"];
+
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.
 fn needs(target: NativeTarget, lto: Lto) -> Vec<&'static str> {
     let linker = match lto {
@@ -227,8 +230,26 @@ fn needs(target: NativeTarget, lto: Lto) -> Vec<&'static str> {
         Lto::Thin if target.is_apple() || target.is_windows() => Some("llvm-lto2"),
         Lto::Thin => Some("ld.lld"),
     };
-    let all = [tools::PLAIN_CLANG, "clang", "opt", "llvm-link", "llc"];
-    all.into_iter().chain(linker).collect()
+    [tools::PLAIN_CLANG]
+        .into_iter()
+        .chain(RUNNER_TOOLS)
+        .chain(linker)
+        .collect()
+}
+
+/// Command to compile a hosted C source for the target's baseline processor.
+fn compile_c_command(
+    target: NativeTarget,
+    source: &Path,
+    object: &Path,
+) -> Result<std::process::Command> {
+    let mut clang = tools::clang(target).map_err(anyhow::Error::msg)?;
+    clang.args([
+        "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
+    ]);
+    clang.args(hosted::baseline_flags(target));
+    clang.arg(source).arg("-o").arg(object);
+    Ok(clang)
 }
 
 /// Says what a Linux host lacks if `clang` can't find what comes with a compiler there, which no bundle has.
@@ -470,11 +491,7 @@ impl Builder {
             .map_err(|it| anyhow::anyhow!(it))?;
         let compile_c = |source: &Path| -> Result<PathBuf> {
             let object = source.with_extension("o");
-            let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
-            clang.args([
-                "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
-            ]);
-            clang.arg(source).arg("-o").arg(&object);
+            let mut clang = compile_c_command(self.target, source, &object)?;
             tools::run_within(&mut clang, LIMIT).map_err(|it| with_hint(self.target, it))?;
             Ok(object)
         };

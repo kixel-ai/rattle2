@@ -91,3 +91,16 @@ fn a_program_is_for_no_processor_by_name() {
         assert!(!text.contains("target-cpu"), "{text}");
     }
 }
+
+#[test]
+fn baseline_flags_match_each_hosted_architecture() {
+    assert_eq!(baseline_flags(NativeTarget::LinuxX64), &["-march=x86-64"]);
+    assert_eq!(
+        baseline_flags(NativeTarget::LinuxArm64),
+        &["-march=armv8-a", "-mcpu=generic"]
+    );
+    assert_eq!(
+        baseline_flags(NativeTarget::MacArm64),
+        &["-march=armv8-a", "-mcpu=generic"]
+    );
+}

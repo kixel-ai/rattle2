@@ -13,7 +13,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
@@ -36,34 +36,117 @@ pub fn is_here(pins: &Pins) -> bool {
     pins.checkout.exists() && pins.stdlib.exists()
 }
 
+/// Whether a pinned tools bundle can supply hosted LLVM tools without `PATH`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(not(feature = "llvm"), allow(dead_code))]
+pub enum ToolsSupply {
+    /// No pinned bundle is usable (unpinned, or offline and uncached): require LLVM on `PATH`.
+    #[default]
+    PathOnly,
+    /// A pinned bundle is already unpacked in the local cache.
+    Cached,
+    /// A pinned bundle can be downloaded via `curl`.
+    Downloadable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RunnerHost {
+    NativeX64,
+    HostedLinuxArm64,
+    HostedMacArm64,
+}
+
+impl RunnerHost {
+    const fn current() -> Self {
+        if crate::is_native() {
+            Self::NativeX64
+        } else if cfg!(target_os = "macos") {
+            Self::HostedMacArm64
+        } else {
+            Self::HostedLinuxArm64
+        }
+    }
+}
+
 /// Refuses before any download if this host lacks a program that setup is going to start, and says how to get each. `is_proving`
-/// is whether the native runner is still to be proven and linked.
-pub fn check_programs(pins: &Pins, is_proving: bool, path: &OsStr) -> Result<()> {
-    let needed = [
-        (
-            "curl",
-            "downloads the pinned standard library",
-            "install `curl`",
-            !pins.stdlib.exists(),
-        ),
-        (
-            "git",
-            "gets Rattle's source and lists a repository's files",
-            "install `git`",
-            !pins.checkout.exists() || is_proving,
-        ),
-        (
-            "cc",
-            "is the C compiler that links the native runner",
-            "install `gcc` or `clang`, such as with `build-essential`, or run `snek toolchain --unsafe-rust-runner`",
-            is_proving,
-        ),
-    ];
-    let missing: Vec<_> = needed
-        .into_iter()
-        .filter(|(name, _, _, is_needed)| *is_needed && !is_on(path, name))
-        .map(|(name, what, how, _)| format!("`{name}`, which {what}: {how}"))
-        .collect();
+/// is whether the runner is still to be proven and linked.
+pub fn check_programs(
+    pins: &Pins,
+    is_proving: bool,
+    path: &OsStr,
+    supply: ToolsSupply,
+) -> Result<()> {
+    #[cfg(feature = "llvm")]
+    let plain_clang = std::env::var_os(mir2llvm::tools::PLAIN_CLANG);
+    #[cfg(not(feature = "llvm"))]
+    let plain_clang: Option<std::ffi::OsString> = None;
+    let sdkroot = std::env::var_os("SDKROOT");
+    check_programs_for(
+        pins,
+        is_proving,
+        path,
+        RunnerHost::current(),
+        supply,
+        plain_clang.as_deref(),
+        sdkroot.as_deref(),
+    )
+}
+
+fn check_programs_for(
+    pins: &Pins,
+    is_proving: bool,
+    path: &OsStr,
+    host: RunnerHost,
+    supply: ToolsSupply,
+    plain_clang: Option<&OsStr>,
+    sdkroot: Option<&OsStr>,
+) -> Result<()> {
+    let is_native = host == RunnerHost::NativeX64;
+    let runner = crate::runner::label(is_native);
+    let mut missing = Vec::new();
+    let llvm_missing = if !is_native && is_proving {
+        missing_hosted_llvm(path, plain_clang, runner)
+    } else {
+        Vec::new()
+    };
+    let needs_bundle_download =
+        !is_native && is_proving && supply == ToolsSupply::Downloadable && !llvm_missing.is_empty();
+
+    if (!pins.stdlib.exists() || needs_bundle_download) && !is_on(path, "curl") {
+        let what = if !pins.stdlib.exists() {
+            "downloads the pinned standard library"
+        } else {
+            "downloads the pinned LLVM tools bundle"
+        };
+        missing.push(format!("`curl`, which {what}: install `curl`"));
+    }
+    if (!pins.checkout.exists() || is_proving) && !is_on(path, "git") {
+        missing.push(
+            "`git`, which gets Rattle's source and lists a repository's files: install `git`"
+                .to_owned(),
+        );
+    }
+    if is_proving {
+        match host {
+            RunnerHost::NativeX64 => {
+                if !is_on(path, "cc") {
+                    missing.push(format!(
+                        "`cc`, which is the C compiler that links the {runner}: install `gcc` or `clang`, such as with `build-essential`, or run `snek toolchain --unsafe-rust-runner`"
+                    ));
+                }
+            }
+            RunnerHost::HostedLinuxArm64 | RunnerHost::HostedMacArm64 => {
+                if supply == ToolsSupply::PathOnly {
+                    missing.extend(llvm_missing);
+                }
+                if host == RunnerHost::HostedMacArm64 && !has_macos_sdk(path, sdkroot) {
+                    missing.push(format!(
+                        "macOS SDK (`xcrun --show-sdk-path`), which links the {runner}: run `xcode-select --install`, or run `snek toolchain --unsafe-rust-runner`"
+                    ));
+                }
+            }
+        }
+    }
     ensure!(
         missing.is_empty(),
         "`snek toolchain` needs programs that aren't on PATH:\n  {}",
@@ -72,10 +155,122 @@ pub fn check_programs(pins: &Pins, is_proving: bool, path: &OsStr) -> Result<()>
     Ok(())
 }
 
+/// LLVM tools on `PATH` (and optional `MIR2LLVM_CLANG`) required by `hosted_llvm` for non-LTO runner builds.
+fn missing_hosted_llvm(path: &OsStr, plain_clang: Option<&OsStr>, runner: &str) -> Vec<String> {
+    #[cfg(feature = "llvm")]
+    let tools_list: &[&str] = &crate::hosted_llvm::RUNNER_TOOLS;
+    #[cfg(not(feature = "llvm"))]
+    let tools_list: &[&str] = &["clang", "opt", "llvm-link", "llc"];
+
+    #[cfg(feature = "llvm")]
+    let llvm_major = mir2llvm::tools::LLVM;
+    #[cfg(not(feature = "llvm"))]
+    let llvm_major: u32 = 23;
+
+    let mut missing = Vec::new();
+    for &name in tools_list {
+        match check_llvm_tool(path, name, None) {
+            Ok(()) => {}
+            Err(reason) => missing.push(format!(
+                "`{name}`, which builds the {runner} ({reason}): install LLVM {llvm_major} (e.g. via `nix develop`), or run `snek toolchain --unsafe-rust-runner`"
+            )),
+        }
+    }
+    if let Some(explicit) = plain_clang.filter(|it| !it.is_empty())
+        && let Err(reason) = check_llvm_tool(path, "clang", Some(explicit))
+    {
+        missing.push(format!(
+            "`MIR2LLVM_CLANG` (`{}`), which builds the {runner} ({reason}): point it at LLVM {llvm_major} `clang` or unset it, or run `snek toolchain --unsafe-rust-runner`",
+            explicit.to_string_lossy()
+        ));
+    }
+    missing
+}
+
+fn check_llvm_tool(
+    path: &OsStr,
+    name: &str,
+    explicit: Option<&OsStr>,
+) -> std::result::Result<(), String> {
+    let program = match explicit {
+        Some(value) => {
+            let candidate = Path::new(value);
+            if candidate.components().count() > 1 {
+                is_program(candidate).then(|| candidate.to_owned())
+            } else {
+                find_on(path, &value.to_string_lossy())
+            }
+        }
+        None => find_on(path, name),
+    };
+    let Some(program) = program else {
+        return Err("missing".to_owned());
+    };
+    #[cfg(feature = "llvm")]
+    {
+        let output = Command::new(&program)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|it| format!("doesn't start: {it}"))?;
+        if !output.status.success() {
+            return Err(format!("`--version` failed with {}", output.status));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        if !mir2llvm::tools::is_supported(name, &text) {
+            let line = text
+                .lines()
+                .find(|it| it.contains("version") || it.contains("LLD"))
+                .unwrap_or(text.trim())
+                .trim();
+            return Err(if line.is_empty() {
+                "unsupported version".to_owned()
+            } else {
+                format!("unsupported version: {line}")
+            });
+        }
+    }
+    #[cfg(not(feature = "llvm"))]
+    let _ = program;
+    Ok(())
+}
+
+/// Whether a macOS SDK is available via `SDKROOT` or `xcrun --show-sdk-path` on `path`.
+pub(crate) fn has_macos_sdk(path: &OsStr, sdkroot: Option<&OsStr>) -> bool {
+    if sdkroot
+        .filter(|it| !it.is_empty())
+        .is_some_and(|it| Path::new(it).is_dir())
+    {
+        return true;
+    }
+    let Some(xcrun) = find_on(path, "xcrun") else {
+        return false;
+    };
+    let Ok(output) = Command::new(xcrun)
+        .arg("--show-sdk-path")
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let sdk = String::from_utf8_lossy(&output.stdout);
+    let sdk = sdk.trim();
+    !sdk.is_empty() && Path::new(sdk).is_dir()
+}
+
 /// Whether a folder of this `PATH` has a program of this name.
 fn is_on(path: &OsStr, name: &str) -> bool {
+    find_on(path, name).is_some()
+}
+
+fn find_on(path: &OsStr, name: &str) -> Option<PathBuf> {
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    std::env::split_paths(path).any(|it| is_program(&it.join(&name)))
+    std::env::split_paths(path)
+        .map(|it| it.join(&name))
+        .find(|it| is_program(it))
 }
 
 fn is_program(path: &Path) -> bool {

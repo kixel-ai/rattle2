@@ -36,7 +36,7 @@ mod setup;
 #[cfg(test)]
 mod test;
 
-pub(crate) use setup::{install, is_missing};
+pub(crate) use setup::{install, is_missing, label};
 
 const LOOK: u8 = 1;
 const WANT: u8 = 2;
@@ -302,6 +302,10 @@ pub struct Program {
 
 impl Program {
     /// Finds and starts it, if there is one.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "runner startup binds host store, sandbox, pins, selection and optional hosted builder"
+    )]
     pub fn open(
         repo: &Repo,
         store: &Store,
@@ -310,6 +314,7 @@ impl Program {
         check: Check,
         selection: &crate::Selection,
         publish: bool,
+        #[cfg(feature = "llvm")] hosted: Option<&crate::hosted_llvm::Builder>,
     ) -> Result<Option<Self>> {
         // `snek prove snek_runner` replaces its own program.
         let path = store.scratch().join("runner");
@@ -317,7 +322,16 @@ impl Program {
             digest,
             hints,
             printers,
-        }) = setup::find(store, pins, sandbox, &path, selection, publish)?
+        }) = setup::find(
+            store,
+            pins,
+            sandbox,
+            &path,
+            selection,
+            publish,
+            #[cfg(feature = "llvm")]
+            hosted,
+        )?
         else {
             return Ok(None);
         };

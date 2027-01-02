@@ -389,3 +389,107 @@ fn a_builder_takes_only_its_own_target() {
         "{error}"
     );
 }
+
+#[test]
+fn compile_c_command_passes_baseline_flags_for_each_hosted_target() {
+    let source = Path::new("hosted.c");
+    let object = Path::new("hosted.o");
+    for target in [
+        NativeTarget::LinuxX64,
+        NativeTarget::LinuxArm64,
+        NativeTarget::MacArm64,
+    ] {
+        let cmd = compile_c_command(target, source, object).unwrap();
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|it| it.to_string_lossy().into_owned())
+            .collect();
+        for flag in hosted::baseline_flags(target) {
+            assert!(
+                args.iter().any(|it| it == flag),
+                "{}: missing `{flag}` in {args:?}",
+                target.name()
+            );
+        }
+    }
+}
+
+/// Isolated subprocess test verifying that `Builder::versions(Lto::None)` changes when only an
+/// LLVM tool's `--version` output changes (and rejects an unsupported LLVM major version).
+#[cfg(unix)]
+#[test]
+fn builder_versions_changes_when_only_llvm_version_changes() {
+    const PROBE_ENV: &str = "SNEK_TEST_HOSTED_VERSIONS_PROBE";
+    if env::var_os(PROBE_ENV).is_some() {
+        let cache = tempfile::tempdir().unwrap();
+        let root = toml::from_str("[tools.hosts]\n[rattle]\ncommit = \"\"\nhosts = {}").unwrap();
+        let tools = ToolsBundle::of(Some(&root), cache.path().join("snek"));
+        let builder = Builder::of_arm64(cache.path().join("hosted"), tools);
+        match builder.versions(Lto::None) {
+            Ok(digest) => println!("DIGEST:{digest}"),
+            Err(error) => {
+                eprintln!("ERROR:{error:#}");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let install_stubs = |dir: &Path, clang_ver: &str, llvm_ver: &str| {
+        fs::create_dir_all(dir).unwrap();
+        crate::stub::install(
+            &dir.join("clang"),
+            &format!("echo 'clang version {clang_ver}'\n"),
+        )
+        .unwrap();
+        for tool in ["opt", "llvm-link", "llc"] {
+            crate::stub::install(
+                &dir.join(tool),
+                &format!("echo 'LLVM version {llvm_ver}'\n"),
+            )
+            .unwrap();
+        }
+    };
+
+    let v1_dir = root.path().join("v1");
+    let v2_dir = root.path().join("v2");
+    let old_dir = root.path().join("old");
+    install_stubs(&v1_dir, "23.1.6", "23.1.6");
+    install_stubs(&v2_dir, "23.1.7", "23.1.6");
+    install_stubs(&old_dir, "22.1.0", "22.1.0");
+
+    let run_probe = |bin: &Path| {
+        std::process::Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "--nocapture",
+                "hosted_llvm::test::builder_versions_changes_when_only_llvm_version_changes",
+            ])
+            .env(PROBE_ENV, "1")
+            .env("PATH", bin)
+            .env_remove(tools::PLAIN_CLANG)
+            .output()
+            .unwrap()
+    };
+
+    let parse_digest = |output: &std::process::Output| -> String {
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("DIGEST:"))
+            .unwrap_or_else(|| panic!("missing DIGEST line in {stdout}"))
+            .to_owned()
+    };
+
+    let d1 = parse_digest(&run_probe(&v1_dir));
+    let d1_again = parse_digest(&run_probe(&v1_dir));
+    let d2 = parse_digest(&run_probe(&v2_dir));
+    assert_eq!(d1, d1_again);
+    assert_ne!(d1, d2, "LLVM patch version change must change versions()");
+
+    // Negative control: unsupported LLVM version must fail closed.
+    let bad = run_probe(&old_dir);
+    assert!(!bad.status.success(), "LLVM 22 must be rejected: {bad:?}");
+}

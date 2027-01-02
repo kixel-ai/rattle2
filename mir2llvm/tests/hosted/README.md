@@ -17,7 +17,7 @@ Worker drops run before Mach-O thread-local storage goes away.
 ## Processor features
 
 A hosted program is for its target's baseline. `--features +sha,+avx2` on x86-64 or `--features +sha2,+aes` on ARM64 lets its code use those too, by the names of [`X64Feature` and `Arm64Feature`](../../src/processor.rs). Other names are refused.
-The translator writes the set into the program as `mir2llvm_features`. `main` in [`hosted.c`](../../src/hosted.c), itself compiled for the baseline, compares it with `CPUID` and `XGETBV`, Linux's `AT_HWCAP` or macOS's `hw.optional.arm`, before anything of the program runs. On a host that lacks one, the program names it on standard error and exits with 1:
+The translator writes the set into the program as `mir2llvm_features`. `main` in [`hosted.c`](../../src/hosted.c), itself compiled with explicit baseline flags (`-march=x86-64` on x86-64, `-march=armv8-a -mcpu=generic` on ARM64), compares it with `CPUID` and `XGETBV`, Linux's `AT_HWCAP` or macOS's `hw.optional.arm`, before anything of the program runs. On a host that lacks one, the program writes the missing feature names directly to `STDERR_FILENO` and exits with 1:
 
 ```text
 this program is compiled for processor features that this host lacks: sha
@@ -51,7 +51,10 @@ These exercise all 32 calls, including Linux socketpair and SCM_RIGHTS descripto
 The hosted example accepts `--allocator system`, `--allocator mimalloc:OBJECT`
 or `--allocator heap:OBJECT` for standalone executables. The latter two are
 explicit opt-ins and are rejected with `--asan`. Shared FFI libraries continue
-to use host `malloc`. Set `MIR2LLVM_TEST_ALLOCATOR` to a pinned allocator
+to use host `malloc`. Custom allocator objects may run pre-`main` constructors
+(`.init_array` / `__mod_init_func`, such as `mimalloc`) before `hosted.c`'s
+feature check in `main`, so compile them for the target's baseline processor.
+Set `MIR2LLVM_TEST_ALLOCATOR` to a pinned allocator
 object when running the hosted C gate to exercise over-aligned, zeroed,
 reallocating and impossible-size allocations through that object.
 

@@ -6,6 +6,7 @@ use crate::repo::{Pins, output};
 use crate::{caches, hash, toolchain};
 use sha2::digest::common::hazmat::SerializableState;
 use sha2::{Digest as _, Sha256};
+use std::ffi::OsStr;
 use std::fs;
 use std::time::SystemTime;
 
@@ -15,21 +16,95 @@ mod test;
 /// The runner uses the same number of readers for the compiler as for the crates.
 const READERS: usize = 8;
 
-fn key(pins: &Pins, sandbox: &Sandbox) -> Digest {
-    // A change to the hosted compiler must rebuild the installed ARM64 program.
-    let backend = if crate::is_native() {
+/// Verification-tier label for the installed runner binary on this host.
+/// x86-64 Linux uses Rattle's verified `x86-model` backend; ARM64 hosts use the tested `mir2llvm` hosted backend.
+pub(crate) const fn label(is_native: bool) -> &'static str {
+    if is_native {
+        "native (verified) runner"
+    } else {
+        "hosted (unproved) runner"
+    }
+}
+
+fn key_for(pins: &Pins, sandbox: Digest, tool_versions: Digest, is_native: bool) -> Digest {
+    // A change to the hosted compiler or host build tools must rebuild the installed runner.
+    let backend = if is_native {
         ""
     } else {
         env!("SNEK_HOSTED_DIGEST")
     };
     Digest::of_parts([
         backend.as_bytes(),
+        tool_versions.as_bytes(),
         bundle::bootstrap_key().as_bytes(),
-        sandbox.digest().as_bytes(),
+        sandbox.as_bytes(),
         pins.compiler.as_bytes(),
         pins.commit.as_bytes(),
         pins.stdlib_hash.as_bytes(),
     ])
+}
+
+fn key(pins: &Pins, sandbox: &Sandbox, tool_versions: Digest) -> Digest {
+    key_for(pins, sandbox.digest(), tool_versions, crate::is_native())
+}
+
+fn cc_version(program: &OsStr) -> Result<Digest> {
+    let output = Command::new(program)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| format!("failed to run `{}` --version", program.to_string_lossy()))?;
+    ensure!(
+        output.status.success(),
+        "`{}` --version failed: {}",
+        program.to_string_lossy(),
+        output.status
+    );
+    Ok(Digest::of_parts([
+        b"cc".as_slice(),
+        output.stdout.as_slice(),
+        output.stderr.as_slice(),
+    ]))
+}
+
+fn tool_versions(
+    #[cfg(feature = "llvm")] hosted: Option<&crate::hosted_llvm::Builder>,
+) -> Result<Digest> {
+    if crate::is_native() {
+        return cc_version(OsStr::new("cc"));
+    }
+    #[cfg(feature = "llvm")]
+    {
+        hosted
+            .context("hosted runner requires the mir2llvm builder")?
+            .versions(mir2llvm::Lto::None)
+    }
+    #[cfg(not(feature = "llvm"))]
+    {
+        bail!("hosted runner requires the `llvm` feature")
+    }
+}
+
+fn host_tool_versions(root: &snek::manifest::Root, offline: bool) -> Result<Digest> {
+    if crate::is_native() {
+        let _ = (root, offline);
+        return cc_version(OsStr::new("cc"));
+    }
+    #[cfg(feature = "llvm")]
+    {
+        let caches = caches()?;
+        let mut tools = crate::tools_bundle::ToolsBundle::of(Some(root), caches.join("snek"));
+        if offline {
+            tools = tools.offline();
+        }
+        let builder = crate::hosted_llvm::Builder::new(caches.join("snek").join("hosted"), tools)?;
+        builder.versions(mir2llvm::Lto::None)
+    }
+    #[cfg(not(feature = "llvm"))]
+    {
+        let _ = (root, offline);
+        bail!("hosted runner requires the `llvm` feature")
+    }
 }
 
 /// Setup installs the replacement printing tools beside the ARM64 runner.
@@ -76,6 +151,7 @@ pub(super) fn find(
     to: &Path,
     selection: &crate::Selection,
     publish: bool,
+    #[cfg(feature = "llvm")] hosted: Option<&crate::hosted_llvm::Builder>,
 ) -> Result<Option<Installed>> {
     if selection.unsafe_rust_runner {
         return Ok(None);
@@ -92,7 +168,11 @@ pub(super) fn find(
                 .with_context(|| format!("build {} for this host", path.display()))?;
             let digest = hash(to)?;
             if publish {
-                let dir = store.runner(key(pins, sandbox))?;
+                let versions = tool_versions(
+                    #[cfg(feature = "llvm")]
+                    hosted,
+                )?;
+                let dir = store.runner(key(pins, sandbox, versions))?;
                 let pinned = loaded(&dir, None)
                     .context("--runner needs a pinned runner for --write or --upload")?;
                 ensure!(
@@ -108,10 +188,18 @@ pub(super) fn find(
             }))
         }
         None => {
-            let dir = store.runner(key(pins, sandbox))?;
-            loaded(&dir, Some(to)).map(Some).with_context(|| format!(
-                "missing or damaged native runner at {}. Run `snek toolchain` to build it, or pass --unsafe-rust-runner", dir.display()
-            ))
+            let versions = tool_versions(
+                #[cfg(feature = "llvm")]
+                hosted,
+            )?;
+            let dir = store.runner(key(pins, sandbox, versions))?;
+            loaded(&dir, Some(to)).map(Some).with_context(|| {
+                format!(
+                    "missing or damaged {} at {}. Run `snek toolchain` to build it, or pass --unsafe-rust-runner",
+                    label(crate::is_native()),
+                    dir.display()
+                )
+            })
         }
     }
 }
@@ -179,20 +267,24 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
 }
 
 /// Whether [`install`] still has to prove and link one.
-pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
+pub(crate) fn is_missing(pins: &Pins, store: &Store, root: &snek::manifest::Root) -> Result<bool> {
     if !crate::can_prove() || !toolchain::is_here(pins) {
         return Ok(crate::can_prove());
     }
+    let Ok(versions) = host_tool_versions(root, true) else {
+        return Ok(true);
+    };
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
-    Ok(loaded(&store.runner(key(pins, &sandbox))?, None).is_err())
+    Ok(loaded(&store.runner(key(pins, &sandbox, versions))?, None).is_err())
 }
 
-pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
+pub(crate) fn install(pins: &Pins, store: &Store, root: &snek::manifest::Root) -> Result<()> {
     if !crate::can_prove() {
         return Ok(());
     }
+    let versions = host_tool_versions(root, false)?;
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
-    let dir = store.runner(key(pins, &sandbox))?;
+    let dir = store.runner(key(pins, &sandbox, versions))?;
     let parent = dir.parent().context("a runner lives in the cache")?;
     fs::create_dir_all(parent)?;
     let lock = crate::store::open_lock(dir.with_extension("lock"))?;
@@ -200,7 +292,7 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     if loaded_locked(&dir, None).is_ok() {
         return Ok(());
     }
-    eprintln!("bootstrapping the snek runner with Rust");
+    eprintln!("bootstrapping the {} with Rust", label(crate::is_native()));
     let work = tempfile::tempdir_in(parent)?;
     let root = work.path();
     bundle::bootstrap(root)?;
@@ -229,6 +321,8 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     };
     output(command("git".as_ref()).args(["init", "-q"]))?;
     let mut bootstrap = command(exe.as_os_str());
+    #[cfg(feature = "llvm")]
+    mir2llvm::tools::forward(&mut bootstrap);
     bootstrap.args(["prove", "--unsafe-rust-runner"]);
     let output = if crate::is_native() {
         "snek_runner"
@@ -258,6 +352,8 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     // predates this writer. Never use our own tools for a different pin.
     if !crate::is_native() && own.stdlib == pins.stdlib {
         let mut stage = command(exe.as_os_str());
+        #[cfg(feature = "llvm")]
+        mir2llvm::tools::forward(&mut stage);
         stage.args(["stage-printers", "--unsafe-rust-runner"]);
         for name in bundle::PRINTING {
             stage.arg(crate::repo::helper_source_hash(name)?.to_string());

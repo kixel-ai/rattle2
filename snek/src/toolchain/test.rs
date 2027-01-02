@@ -316,6 +316,9 @@ fn hosted_mac_arm64_checks_llvm_and_macos_sdk() {
     .unwrap();
     assert_eq!(run(true, None), "");
 
+    // Negative control: invalid non-empty SDKROOT must fail closed even when xcrun succeeds.
+    assert!(run(true, Some(missing_sdk.as_os_str())).contains("macOS SDK"));
+
     fs::remove_file(bin.join("xcrun")).unwrap();
     assert_eq!(run(true, Some(real_sdk.as_os_str())), "");
 }

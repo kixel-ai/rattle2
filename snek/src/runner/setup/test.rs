@@ -151,3 +151,48 @@ fn cc_version_changes_key_and_fails_on_nonzero_exit() {
         key_for(&pins, sandbox, v2, true)
     );
 }
+
+#[test]
+fn resolve_key_uses_recorded_install_without_live_tools_but_invalidates_on_upgrade() {
+    let root = tempfile::tempdir().unwrap();
+    let runners = root.path();
+    let pins = Pins {
+        commit: "0".repeat(40),
+        compiler: Digest::of(b"compiler"),
+        stdlib_hash: "stdlib".to_owned(),
+        manifest: None,
+        stdlib_url: None,
+        stdlib: PathBuf::from("stdlib"),
+        checkout: PathBuf::from("checkout"),
+        shell: String::new(),
+    };
+    let sandbox = Digest::of(b"sandbox");
+    let v1 = Digest::of(b"llvm-23.1.6");
+    let v2 = Digest::of(b"llvm-23.1.7");
+
+    for is_native in [true, false] {
+        // Before install, lacking live tools resolves to None (fails closed as missing).
+        assert_eq!(resolve_key(runners, &pins, sandbox, None, is_native), None);
+
+        let k1 = key_for(&pins, sandbox, v1, is_native);
+        let k2 = key_for(&pins, sandbox, v2, is_native);
+        let base = base_key_for(&pins, sandbox, is_native);
+        record_installed(runners, base, k1).unwrap();
+
+        // Post-setup without live tools (e.g. standalone.sh with failing LLVM stubs) finds k1.
+        assert_eq!(
+            resolve_key(runners, &pins, sandbox, None, is_native),
+            Some(k1)
+        );
+        // With the same live tools, resolves to k1.
+        assert_eq!(
+            resolve_key(runners, &pins, sandbox, Some(v1), is_native),
+            Some(k1)
+        );
+        // With upgraded live tools, resolves to k2 (NOT the recorded k1), invalidating the cache.
+        assert_eq!(
+            resolve_key(runners, &pins, sandbox, Some(v2), is_native),
+            Some(k2)
+        );
+    }
+}

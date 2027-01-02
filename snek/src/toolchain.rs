@@ -236,12 +236,11 @@ fn check_llvm_tool(
 }
 
 /// Whether a macOS SDK is available via `SDKROOT` or `xcrun --show-sdk-path` on `path`.
+/// If `SDKROOT` is set and non-empty, fail closed on it (matching `clang` and `mir2llvm::tools`)
+/// instead of falling through to `xcrun`.
 pub(crate) fn has_macos_sdk(path: &OsStr, sdkroot: Option<&OsStr>) -> bool {
-    if sdkroot
-        .filter(|it| !it.is_empty())
-        .is_some_and(|it| Path::new(it).is_dir())
-    {
-        return true;
+    if let Some(sdk) = sdkroot.filter(|it| !it.is_empty()) {
+        return Path::new(sdk).is_dir();
     }
     let Some(xcrun) = find_on(path, "xcrun") else {
         return false;

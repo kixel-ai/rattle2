@@ -342,14 +342,34 @@ impl Builder {
         Ok(self.tools.selected_digest().unwrap_or(probed))
     }
 
+    /// Fingerprint host LLVM tools already on `PATH` (or an already-selected bundle) without
+    /// downloading or activating `ToolsBundle`. Returns `None` if any required tool is missing,
+    /// fails, or is an unsupported version.
+    pub(crate) fn path_versions(&self, lto: Lto) -> Option<Digest> {
+        if let Some(digest) = self.tools.selected_digest() {
+            return Some(digest);
+        }
+        let names = needs(self.target, lto);
+        for &name in &names {
+            if tools::probe(name, None).is_err() {
+                return None;
+            }
+        }
+        self.hash_tool_versions(&names).ok()
+    }
+
     fn probe(&self, lto: Lto) -> Result<Digest> {
         let names = needs(self.target, lto);
         self.tools.ready(&names)?;
         if let Some(digest) = self.tools.selected_digest() {
             return Ok(digest);
         }
+        self.hash_tool_versions(&names)
+    }
+
+    fn hash_tool_versions(&self, names: &[&str]) -> Result<Digest> {
         let mut parts = Vec::new();
-        for name in names {
+        for &name in names {
             let mut command = if name == tools::PLAIN_CLANG {
                 tools::plain_clang(self.target)
             } else {

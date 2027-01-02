@@ -48,12 +48,6 @@ impl ToolsBundle {
         }
     }
 
-    /// Refuses network downloads even when `SNEK_NO_DOWNLOAD` is unset.
-    pub(crate) fn offline(mut self) -> Self {
-        self.is_offline = true;
-        self
-    }
-
     /// Whether a pinned bundle can supply the LLVM tools on this host (already cached or downloadable).
     pub(crate) fn can_supply(&self) -> bool {
         let Ok(pin) = &self.pin else {

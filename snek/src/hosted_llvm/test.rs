@@ -425,9 +425,14 @@ fn builder_versions_changes_when_only_llvm_version_changes() {
         let root = toml::from_str("[tools.hosts]\n[rattle]\ncommit = \"\"\nhosts = {}").unwrap();
         let tools = ToolsBundle::of(Some(&root), cache.path().join("snek"));
         let builder = Builder::of_arm64(cache.path().join("hosted"), tools);
+        let path_ver = builder.path_versions(Lto::None);
         match builder.versions(Lto::None) {
-            Ok(digest) => println!("DIGEST:{digest}"),
+            Ok(digest) => {
+                assert_eq!(path_ver, Some(digest));
+                println!("DIGEST:{digest}");
+            }
             Err(error) => {
+                assert_eq!(path_ver, None);
                 eprintln!("ERROR:{error:#}");
                 std::process::exit(2);
             }

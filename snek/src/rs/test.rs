@@ -253,8 +253,9 @@ fn unproved_mir_cannot_supply_either_translator() -> Result<()> {
     let store = folder.join("snek/mir");
     fs::create_dir_all(&store)?;
     fs::create_dir(folder.join("mir"))?;
-    let mut json: serde_json::Value =
-        serde_json::from_slice(include_bytes!("../../../mir2llvm/src/mir2llvm_wide.rpkg.json"))?;
+    let mut json: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../mir2llvm/src/mir2llvm_wide.rpkg.json"
+    ))?;
     json["schema_version"] = rattle_ir::pkg::SCHEMA_VERSION.into();
     json["provenance"] = serde_json::json!({"kind":"unproved-mir","axioms":""});
     let bytes = serde_json::to_vec(&json)?;

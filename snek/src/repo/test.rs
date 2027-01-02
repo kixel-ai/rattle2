@@ -1125,8 +1125,7 @@ fn every_attested_helper_has_a_source_hash() {
         .collect();
     assert!(hashes.iter().all(|it| *it != Digest::of(b"")));
     fs::write(root.join("rattle/mirtext/src/file.rt"), b"changed").unwrap();
-    for (index, name) in helpers.into_iter().enumerate()
-    {
+    for (index, name) in helpers.into_iter().enumerate() {
         assert_eq!(
             helper_source_hash_at(root, name).unwrap() != hashes[index],
             matches!(name, "hosted_mir" | "mirtext"),

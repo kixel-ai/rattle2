@@ -150,14 +150,19 @@ impl Job {
     }
 
     fn axioms(&self, words: &[Vec<u8>], root: &str, errors: &mut File) -> Result<Done, String> {
-        let [_, committed, list] = words else { return Err(String::from("invalid axioms command")); };
+        let (committed, listed) = match words {
+            [_, committed, list] => {
+                let list = String::from_utf8(list.clone()).map_err(|_| String::from("axiom list path isn't UTF-8"))?;
+                safe_path(&list)?;
+                let path = format!("{root}/{list}");
+                (committed, fs::read_to_string(&path).map_err(|it| format!("can't read {path}: {it}"))?)
+            }
+            [_, committed] => (committed, String::new()),
+            _ => return Err(String::from("invalid axioms command")),
+        };
         let committed = String::from_utf8(committed.clone()).map_err(|_| String::from("axiom path isn't UTF-8"))?;
-        let list = String::from_utf8(list.clone()).map_err(|_| String::from("axiom list path isn't UTF-8"))?;
         safe_path(&committed)?;
-        safe_path(&list)?;
         let committed_path = format!("{root}/{committed}");
-        let listed_path = format!("{root}/{list}");
-        let listed = fs::read_to_string(&listed_path).map_err(|it| format!("can't read {listed_path}: {it}"))?;
         let expected = match fs::read_to_string(&committed_path) {
             Ok(it) => it.split_inclusive('\n').filter(|it| !it.starts_with("    // Why: ")).collect::<String>(),
             Err(it) if it.kind() == std::io::ErrorKind::NotFound => String::new(),

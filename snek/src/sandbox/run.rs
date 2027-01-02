@@ -42,13 +42,17 @@ pub(super) fn mirtext(
     Ok(0)
 }
 pub(super) fn axioms(work: &Work<'_>, args: &[String], text: &mut String) -> Result<u8> {
-    let [committed, list] = args else {
-        bail!("invalid axioms command")
+    let (committed, listed) = match args {
+        [committed, list] => (committed, fs::read_to_string(work.path(relative(list)?))?),
+        [committed] => (committed, String::new()),
+        _ => bail!("invalid axioms command"),
     };
     let path = work.path(relative(committed)?);
-    let listed = fs::read_to_string(work.path(relative(list)?))?;
     let expected = if path.try_exists()? {
-        super::committed_axioms(&fs::read_to_string(path)?)
+        fs::read_to_string(path)?
+            .split_inclusive('\n')
+            .filter(|s| !s.starts_with("    // Why: "))
+            .collect::<String>()
     } else {
         String::new()
     };

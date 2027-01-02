@@ -54,6 +54,31 @@ fn a_proven_build_needs_the_mir_of_its_proof() {
             let error = check(&joined, Some(&joined), Some(&joined), is_proven).unwrap_err();
             assert!(error.contains("UnprovedMir is not a verdict"), "{error}");
         }
+        let missing = |mut program: serde_json::Value| {
+            program["program"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({"missing":"fixture::absent"}));
+            program
+        };
+        let joined_missing = missing(join.clone());
+        let proven_missing = missing(bare(entry, kind, axioms));
+        let mut injected = joined_missing.clone();
+        injected["program"]
+            .as_array_mut()
+            .unwrap()
+            .push(bare("fixture::absent", "unproved-mir", "")["program"][0].clone());
+        let error = check(
+            &injected.to_string(),
+            Some(&joined_missing.to_string()),
+            Some(&proven_missing.to_string()),
+            true,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("duplicate item in hosted package"),
+            "{error}"
+        );
         let other = if axioms.is_empty() {
             bare(entry, "conditional-mir", "axiom foo\n")
         } else {

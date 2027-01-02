@@ -478,6 +478,12 @@ fn a_program_must_say_which_verdict_and_assumptions_it_has() {
         read(&value).unwrap().provenance.axioms,
         "axiom app::foreign\n"
     );
+    value["provenance"]["kind"] = "proved-mir".into();
+    assert!(
+        read(&value)
+            .unwrap_err()
+            .contains("ProvedMir with logic axioms")
+    );
     value["provenance"] = json!({"kind":"unproved-mir","axioms":""});
     assert!(
         read(&value)

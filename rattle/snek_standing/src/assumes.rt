@@ -1,6 +1,6 @@
 //! Whether the steps of a plan are those of a proof that takes the contracts of foreign functions as given.
 
-use snek_builds::foreign::{Foreign, IMPORTS, Joining, Written, axioms, axioms_of, foreign_of, hosted, image, imports, join, mir_axioms, object, shims, shims_of};
+use snek_builds::foreign::{AxiomList, Foreign, IMPORTS, Joining, Written, axioms, axioms_of, foreign_of, hosted, image, imports, join, mir_axioms, object, shims, shims_of};
 use snek_ledger::ledger::{Ledger, Source, copy};
 use snek_ledger::settle::{Aim, Claim};
 use snek_plan::covers::{Subject, are_libraries, is, is_chain, split};
@@ -18,7 +18,7 @@ pub enum Role<'a> {
     /// A program that is added to an image which someone else linked.
     Joined(&'a Joining),
     /// A program whose verdict writes MIR without a linked image.
-    Hosted,
+    Hosted(&'a AxiomList),
 }
 
 /// The steps of a program that its verdict reads, by their numbers in the plan, with that itself.
@@ -45,7 +45,7 @@ pub fn assumes(plan: &mut Checked<'_>, aim: &Aim, of: &Subject, role: &Role<'_>)
     }
     match role {
         Role::Library => is_library(aim, of, &made),
-        Role::Hosted => is_hosted(it, aim, of, &made),
+        Role::Hosted(list) => is_hosted(it, aim, of, &made, list),
         Role::Joined(joining) => is_added(it, aim, of, &made, joining),
         Role::Linked(foreign) => is_whole(it, aim, of, &made, foreign),
     }
@@ -81,13 +81,13 @@ fn lists(aim: &Aim, one: &Crate, step: usize, empty: bool) -> bool
 }
 
 /// A hosted program has the same program proof steps with a MIR verdict instead of a linked image.
-fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned]) -> bool
+fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned], list: &AxiomList) -> bool
     requires { length made.now ≤ length aim.now.needs / 5 }
-    ensures { result ≡ true → specs.IsHosted it.now.steps aim.now of.now made.now }
+    ensures { result ≡ true → specs.IsHosted it.now.steps aim.now of.now made.now list.now }
 {
     let needs = aim.needs.as_slice();
     let at = made.len() * 5;
-    if !of.as_program || made.len() + 1 != of.chain.len() || needs.len() - at != 4 {
+    if !of.as_program || made.len() + 1 != of.chain.len() || needs.len() - at != 5 {
         return false;
     }
     let one = &of.chain[made.len()];
@@ -109,7 +109,11 @@ fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned]) -> bool
     if !has_theorem {
         return false;
     }
-    is(it, needs, verdict, &hosted(one, &of.logic, made, (needs[at + 1], checked), &names))
+    let valid = is(it, needs, verdict, &hosted(one, &of.logic, made, (needs[at + 1], checked), &names));
+    if !valid {
+        return false;
+    }
+    is(it, needs, needs[at + 4], &axioms(one, list, verdict, &mir_axioms(one), names.is_empty()))
 }
 
 /// Whether the claim is that of a program in an image that someone else linked.
@@ -199,7 +203,7 @@ fn is_linked(it: &Ledger, aim: &Aim, of: &Subject, one: &Crate, made: &[Planned]
     if !has_image {
         return false;
     }
-    is(it, needs, compared, &axioms(one, foreign, own.joined, &axioms_of(one)))
+    is(it, needs, compared, &axioms(one, &foreign.axioms, own.joined, &axioms_of(one), false))
 }
 
 /// What the foreign code is linked with: the names that the program lacks, from this step, and the Rust that each crate calls Rust

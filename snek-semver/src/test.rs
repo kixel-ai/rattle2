@@ -193,6 +193,26 @@ fn v1_baseline_keeps_explicit_discriminants_and_deep_bodies() {
 }
 
 #[test]
+fn v3_baseline_carries_the_same_surface_without_provenance() {
+    let bytes = include_bytes!("../../mir2llvm/src/mir2llvm_wide.rpkg.json");
+    let current = Package::read(bytes).unwrap();
+    let mut old: Value = serde_json::from_slice(bytes).unwrap();
+    old["schema_version"] = 3.into();
+    assert!(
+        read_v3(&serde_json::to_vec(&old).unwrap())
+            .unwrap_err()
+            .contains("schema v3")
+    );
+    old.as_object_mut().unwrap().remove("provenance");
+    let baseline = read_v3(&serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(
+        baseline.program.provenance.kind,
+        rattle_ir::pkg::MirKind::UnprovedMir
+    );
+    assert_eq!(diff(&baseline, &current).level, Level::None);
+}
+
+#[test]
 fn v2_baseline_accepts_deep_bodies() {
     let mut root = std::env::current_dir().expect("current directory");
     while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {

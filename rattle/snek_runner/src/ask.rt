@@ -3,7 +3,7 @@
 use crate::disk::{self, Place};
 use crate::process;
 use crate::wire::{Reader, Writer};
-use snek_builds::foreign::{Foreign, Joining};
+use snek_builds::foreign::{AxiomList, Foreign, Joining};
 use snek_key::request::{Digest, Entry, Keys};
 use snek_ledger::ledger::Source;
 use snek_ledger::settle::{Aim, Claim, Place as Output};
@@ -56,6 +56,7 @@ enum Part {
     /// Its script, the paths of its sources and of its list of axioms, and its stack.
     Linked { image: String, sources: Vec<String>, axioms: String, stack: usize },
     Joined(Joining),
+    Hosted(String),
 }
 
 /// One claim to settle.
@@ -75,7 +76,7 @@ pub fn ask(from: &mut Reader, hosted: bool) -> Result<Ask, String> {
         part: part(from)?,
         aim: aim(from)?,
     };
-    if hosted && !matches!(&it.part, Part::Library) {
+    if hosted && !matches!(&it.part, Part::Library | Part::Hosted(_)) {
         return Err(String::from("a hosted runner cannot check a linked image"));
     }
     Ok(it)
@@ -94,6 +95,7 @@ fn part(from: &mut Reader) -> Result<Part, String> {
             let (image, stack) = (Source::File(from.digest()?), from.number()? as u64);
             Part::Joined(Joining { image, stack, axioms: from.words()? })
         }
+        3 => Part::Hosted(from.text()?),
         it => return Err(format!("{it} is no part of a program")),
     })
 }
@@ -149,8 +151,15 @@ pub struct Disk {
     pub logic: Logic,
 }
 
+/// The committed list is the only extra input for an image-free verdict.
+pub enum Inputs {
+    Neither,
+    Linked(Foreign),
+    Hosted(AxiomList),
+}
+
 /// The foreign code that each claim is about, as it is before any step runs.
-pub fn read_foreign(disk: &Disk, asks: &[Ask]) -> Result<Vec<Option<Foreign>>, String> {
+pub fn read_foreign(disk: &Disk, asks: &[Ask]) -> Result<Vec<Inputs>, String> {
     asks.iter().map(|it| foreign(it, disk)).collect()
 }
 
@@ -170,7 +179,7 @@ pub fn settle_all(
     schedule: &Schedule,
     disk: &Disk,
     asks: &[Ask],
-    foreign: &[Option<Foreign>],
+    foreign: &[Inputs],
 ) -> Result<Vec<Standing>, String> {
     let mut checked = Checked::new(&schedule.ledger, &disk.logic);
     let mut standings = Vec::new();
@@ -182,10 +191,10 @@ pub fn settle_all(
         let of = subject(ask, disk)?;
         let role = match (&ask.part, foreign) {
             (Part::Joined(it), _) => Role::Joined(it),
-            (_, Some(it)) => Role::Linked(it),
+            (Part::Linked { .. }, Inputs::Linked(it)) => Role::Linked(it),
             // Only this entry may accept a MIR verdict without an image. It
             // cannot authorize a link script, even when it names an axiom list.
-            (Part::Library, None) if hosted && of.as_program => Role::Hosted,
+            (Part::Hosted(_), Inputs::Hosted(it)) if hosted && of.as_program => Role::Hosted(it),
             _ => Role::Library,
         };
         standings.push(settle(&mut checked, &ask.aim, &of, &role));
@@ -259,11 +268,21 @@ fn without_git() -> Vec<Vec<u8>> {
 }
 
 /// The foreign code of a program as it is now, with all files that Git knows or would add below the paths that it names.
-fn foreign(ask: &Ask, disk: &Disk) -> Result<Option<Foreign>, String> {
-    let Part::Linked { image, sources, axioms, stack } = &ask.part else { return Ok(None) };
+fn foreign(ask: &Ask, disk: &Disk) -> Result<Inputs, String> {
+    let path = match &ask.part {
+        Part::Linked { axioms, .. } => axioms,
+        Part::Hosted(path) => path,
+        _ => return Ok(Inputs::Neither),
+    };
     let Some(place) = ask.chain.last().and_then(|at| disk.places.get(*at)) else {
         return Err(String::from("a claim is about no crate"));
     };
+    let list = format!("{}/{path}", place.folder);
+    let axioms = AxiomList {
+        path: path.as_bytes().to_vec(),
+        digest: if disk::exists(&list) { Some(disk::hash(&list)?) } else { None },
+    };
+    let Part::Linked { image, sources, stack, .. } = &ask.part else { return Ok(Inputs::Hosted(axioms)) };
     let mut words = without_git();
     for it in ["git", "-C", &disk.root, "--literal-pathspecs", "ls-files", "-coz", "--exclude-standard", "--"] {
         words.push(it.as_bytes().to_vec());
@@ -280,12 +299,10 @@ fn foreign(ask: &Ask, disk: &Disk) -> Result<Option<Foreign>, String> {
     let listed = listed.map_err(|it| format!("can't read from git: {it}"))?;
     let listed = String::from_utf8(listed).map_err(|_| String::from("the name of a source isn't UTF-8"))?;
     let paths: Vec<String> = listed.split('\0').filter(|it| !it.is_empty()).map(String::from).collect();
-    let list = format!("{}/{axioms}", place.folder);
-    Ok(Some(Foreign {
+    Ok(Inputs::Linked(Foreign {
         image: image.as_bytes().to_vec(),
         sources: disk::sources(&disk.root, &paths)?,
-        axioms: axioms.as_bytes().to_vec(),
-        list: if disk::exists(&list) { Some(disk::hash(&list)?) } else { None },
+        axioms,
         stack: *stack as u64,
     }))
 }

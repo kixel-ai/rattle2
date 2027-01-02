@@ -62,6 +62,11 @@ pub struct Provenance {
 impl Provenance {
     fn validate(&self) -> Result<()> {
         match self.kind {
+            // Rattle permits independently trusted logic axioms on this
+            // kind. Snek has no policy for accepting such assumptions.
+            MirKind::ProvedMir if !self.axioms.is_empty() => {
+                Err("ProvedMir with logic axioms is unsupported".into())
+            }
             MirKind::ConditionalMir if self.axioms.trim().is_empty() => {
                 Err("ConditionalMir has no axioms".into())
             }

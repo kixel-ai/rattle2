@@ -53,6 +53,7 @@ fn hosted_runner_uses_the_unified_builder() {
     plan.add(
         &crates,
         &Mode::HostedLinked {
+            committed: foreign().axioms,
             executable: Some(Level::Default),
         },
         &logic(),
@@ -114,6 +115,11 @@ fn hosted_runner_uses_the_unified_builder() {
         verdict.outputs,
         ["proofs/snek_runner.mir", "proofs/snek_runner.mir.axioms"]
     );
+    let compared = step(&plan, "snek_runner.axioms");
+    assert_eq!(
+        compared.inputs["crates/snek_runner/list.axioms"],
+        From::File(foreign().axioms.1.unwrap())
+    );
     let proof = &plan.aims()[0];
     assert!(matches!(
         proof.claim,
@@ -144,7 +150,10 @@ fn hosted_runner_plain_proof_does_not_build_an_executable() {
     let mut plan = Plan::new().for_hosted(true);
     plan.add(
         &crates,
-        &Mode::HostedLinked { executable: None },
+        &Mode::HostedLinked {
+            executable: None,
+            committed: foreign().axioms,
+        },
         &logic(),
         &tools(),
         None,
@@ -175,7 +184,10 @@ fn a_hosted_plan_proves_a_foreign_program_and_builds_none() {
         let mut it = program("native_ffi");
         it.is_foreign = true;
         let mut plan = Plan::new().for_hosted(true);
-        let mode = Mode::HostedLinked { executable };
+        let mode = Mode::HostedLinked {
+            executable,
+            committed: foreign().axioms,
+        };
         let added = plan.add(&stacked(&[it]), &mode, &logic(), &tools(), None);
         added.map(|()| plan)
     };

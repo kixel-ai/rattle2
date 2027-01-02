@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌
 from Rattle.snek_builds.types use
     foreign-AXIOMS as AXIOMS, foreign-DOT_AXIOMS as DOT_AXIOMS, foreign-MIR_AXIOMS as MIR_AXIOMS,
-    foreign-DOT_O as DOT_O, foreign-DOT_RS as DOT_RS, foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining,
+    foreign-DOT_O as DOT_O, foreign-DOT_RS as DOT_RS, foreign-AxiomList as AxiomList, foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining,
     foreign-LIST_IMPORTS as LIST_IMPORTS, foreign-OBJECT as OBJECT, foreign-SHIMS as SHIMS,
     foreign-Written as Written, words-IMAGE as IMAGE
 from Rattle.snek_ledger.specs.Commands use Text
@@ -113,19 +113,20 @@ abbrev pub join : Crate → Logic → List Planned → ℕ → ℕ → Joining �
 join one logics made compiled checked joining =
     write (axioms_of one) (read IMAGE joining.image (links one made compiled checked (opens_join one logics joining)))
 
-abbrev pub committed_of : Crate → Foreign → Text
-committed_of one foreign = IN_CRATES ++ one.name ++ SLASH ++ foreign.axioms
+abbrev pub committed_of : Crate → AxiomList → Text
+committed_of one foreign = IN_CRATES ++ one.name ++ SLASH ++ foreign.path
 
 abbrev pub read_if : Text → Option Text → Draft → Draft
 read_if _ None it = it
 read_if path (Some digest) it = read path (File digest) it
 
 -- Fails unless this list, but for why each holds, is the committed one.
-abbrev pub axioms : Crate → Foreign → ℕ → Text → Draft
-axioms one foreign joined list =
+abbrev pub axioms : Crate → AxiomList → ℕ → Text → Bool → Draft
+axioms one foreign joined list empty =
     let committed = committed_of one foreign in
-    let a = say AXIOMS nothing in
-    read list (ledger.Step joined) (read_if committed foreign.list (say list (say committed a)))
+    let a = say committed (say AXIOMS nothing) in
+    let b = read_if committed foreign.digest (cond empty a (say list a)) in
+    cond empty b (read list (ledger.Step joined) b)
 
 -- The names of those that may declare foreign functions.
 abbrev pub foreign_of : List Crate → List Text

@@ -9,7 +9,7 @@ use crate::modules::{Read, of_program};
 use crate::names::named;
 use crate::records::{Called, Record, Run, Stale, Status, StepRecord, Was, Why, recorded_run, status};
 use crate::standing::{Assumed, Standing, settle};
-use snek_builds::foreign::{Foreign, Joining};
+use snek_builds::foreign::{AxiomList, Foreign, Joining};
 use snek_key::request::{Digest, Entry, Keys};
 use snek_ledger::ledger::Source;
 use snek_ledger::replay::{Reader, hashed};
@@ -191,8 +191,10 @@ fn given(reader: &mut Reader<'_>) -> Option<Given> {
         1 => Given::WithForeign(Foreign {
             image: reader.text()?,
             sources: files(reader)?,
-            axioms: reader.text()?,
-            list: if reader.flag()? { Some(reader.digest()?) } else { None },
+            axioms: AxiomList {
+                path: reader.text()?,
+                digest: if reader.flag()? { Some(reader.digest()?) } else { None },
+            },
             stack: pages(reader.number()?),
         }),
         _ => Given::InImage(Joining {

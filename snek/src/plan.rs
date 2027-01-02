@@ -150,6 +150,8 @@ pub enum Mode {
     Linked(Foreign),
     /// Obtain a conditional MIR verdict without linking a foreign image.
     HostedLinked {
+        /// The committed list in the crate and its current digest, if present.
+        committed: (String, Option<Digest>),
         /// How to compile it, if an executable was explicitly requested. Only `snek_runner` can be.
         executable: Option<Level>,
     },
@@ -912,7 +914,7 @@ impl Plan {
         let is_refused = match mode {
             Mode::Foreign | Mode::Linked(_) | Mode::Joined { .. } => true,
             // Only its process imports have a hosted C runtime.
-            Mode::HostedLinked { executable } => executable.is_some() && name != "snek_runner",
+            Mode::HostedLinked { executable, .. } => executable.is_some() && name != "snek_runner",
             _ => false,
         };
         if self.hosted && is_refused {
@@ -1012,7 +1014,10 @@ impl Plan {
                 self.prove(last, &mut own, &planned, logic);
                 self.linked(&crates, last, &own, &planned, logic, foreign);
             }
-            Mode::HostedLinked { executable } => {
+            Mode::HostedLinked {
+                executable,
+                committed,
+            } => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
                 let foreign = foreign_of(&planned, [&own]);
@@ -1028,6 +1033,7 @@ impl Plan {
                 });
                 let mut proof = proof_of(&planned, &own);
                 proof.push(mir);
+                proof.push(self.compare_axioms(last, &own, committed, axioms.as_ref()));
                 self.aim(&last.folder, Claim::Conditional { foreign, axioms }, proof);
                 if let Some(level) = executable {
                     self.hosted_linked(&crates, last, &own, &planned, tools, (mir, *level));
@@ -1405,33 +1411,46 @@ impl Plan {
         let stack = foreign.stack.to_string();
         let (joined, list) = self.join(own, below, logic, From::Step(image), &stack, &declaring);
 
-        let committed = format!("{}/{}", at(last), foreign.axioms.0);
-        let mut command = words(["axioms"]);
-        command.extend([committed.clone(), list.clone()]);
-        let compared = self.push(Step {
-            kind: Kind::Axioms,
-            crate_name: own.stem.clone(),
-            command,
-            inputs: foreign
-                .axioms
-                .1
-                .map(|it| (committed, From::File(it)))
-                .into_iter()
-                .chain([(list.clone(), From::Step(joined))])
-                .collect(),
-            outputs: Vec::new(),
-            has_checkout: false,
-            kept: None,
-        });
+        let axioms = Some((joined, list));
+        let compared = self.compare_axioms(last, own, &foreign.axioms, axioms.as_ref());
         // First what is edited, so that a status names that.
         let mut proof = proof_of(below, own);
         proof.append(&mut needs);
         proof.extend([image, joined, compared]);
         let claim = Claim::Conditional {
             foreign: declaring,
-            axioms: Some((joined, list)),
+            axioms,
         };
         self.aim(&last.folder, claim, proof);
+    }
+
+    /// Without a foreign declaration there is no sidecar. The committed list must then be empty.
+    fn compare_axioms(
+        &mut self,
+        last: &Crate,
+        own: &Planned,
+        expected: &(String, Option<Digest>),
+        written: Option<&(StepId, String)>,
+    ) -> StepId {
+        let committed = format!("{}/{}", at(last), expected.0);
+        let mut command = vec!["axioms".to_owned(), committed.clone()];
+        let mut inputs = BTreeMap::new();
+        if let Some(digest) = expected.1 {
+            inputs.insert(committed, From::File(digest));
+        }
+        if let Some((verdict, list)) = written {
+            command.push(list.clone());
+            inputs.insert(list.clone(), From::Step(*verdict));
+        }
+        self.push(Step {
+            kind: Kind::Axioms,
+            crate_name: own.stem.clone(),
+            command,
+            inputs,
+            outputs: Vec::new(),
+            has_checkout: false,
+            kept: None,
+        })
     }
 
     /// Compiles the MIR of all crates, whose last may be a program.

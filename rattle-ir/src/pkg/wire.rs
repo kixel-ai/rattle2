@@ -19,7 +19,10 @@ pub enum Item<'a> {
 impl<'a> Item<'a> {
     pub(super) fn key(&self) -> (std::mem::Discriminant<Self>, &'a str) {
         let name = match self {
-            Self::Function(it) => it.name,
+            // A missing function occupies the same name as a definition.
+            Self::Function(it) => {
+                return (std::mem::discriminant(&Self::Missing(it.name)), it.name);
+            }
             Self::Type(it) => it.name,
             Self::Impl(it) => it.name,
             Self::Static(it) => it.name,

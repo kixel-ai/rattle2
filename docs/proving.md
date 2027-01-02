@@ -118,7 +118,7 @@ These are single runs. The MIR had the same bytes each time.
 
 ### Formatting
 
-`snek fmt [--check] [PATH...]` formats `.rt` files with Rattle's own [`rattle_format`](https://github.com/kixel-ai/rattle/tree/02de178b9799f273b1f11f84d6f565fd8d326263/rattle/tools/format) and `.antt` files with `antt fmt`, both from the pinned bundle. It needs no Nix, so other repositories can run it too. **All of it is tested only.** Rattle has a spec of `rattle_format`, but we compile that `--unproved`, and nothing here checks the spec again.
+`snek fmt [--check] [PATH...]` formats `.rt` files with Rattle's own [`rattle_format`](https://github.com/kixel-ai/rattle/tree/0944fcab17ab7c394380f1c226e29b43b68deabc/rattle/tools/format) and `.antt` files with `antt fmt`, both from the pinned bundle. It needs no Nix, so other repositories can run it too. **All of it is tested only.** Rattle has a spec of `rattle_format`, but we compile that `--unproved`, and nothing here checks the spec again.
 
 - **It is opt-in.** A PATH is a file, a folder or a crate's name. Without one, it takes the files that differ from where the branch left `origin/main`, or `--base COMMIT`, committed or not. No gate runs it, so crates that nobody edits stay as they are.
 - **`--check`** writes nothing, prints a diff and exits with 1 if anything would change. `--json` lists the files as `changed`, `skipped` and `refused`.

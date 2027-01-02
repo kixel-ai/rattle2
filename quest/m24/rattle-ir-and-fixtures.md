@@ -29,7 +29,6 @@ Implementation steps:
 
 ## Required
 
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - defines `MirFile` provenance (`ProvedMir`/`ConditionalMir`/`UnprovedMir`) in `rattle-ir/src/pkg.rs` and `rattle verdict --mir` inherited by Waves 2–4
 - [Prove termination (#![total]), add TOML limits/spans, and tighten JSON escapes in snek_json and snek_toml](/quest/m24/harden-snek-json-and-toml.md) - hardens `rattle/snek_json` (`#![total]`, compact escapes, native throughput baseline) before Wave 2 builds on it
 ## Related
 

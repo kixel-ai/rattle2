@@ -1,7 +1,7 @@
 -- When a plan is that of a proof that takes the contracts of foreign functions as given.
 from Prim.Native.Nat use ℕ, suc, zero
 from Rattle.snek_builds.specs.Foreign use axioms, axioms_of, foreign_of, hosted, image, imports, join, mir_axioms, object, shims, shims_of
-from Rattle.snek_builds.types use foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining, foreign-Written as Written
+from Rattle.snek_builds.types use foreign-AxiomList as AxiomList, foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining, foreign-Written as Written
 from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_ledger.types use Conditional, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
 use Rattle.snek_ledger.types as ledger
@@ -48,7 +48,7 @@ pub record IsLinked (steps : List Step) (aim : Aim) (chain : List Crate) (made :
   pub has_imports : Is steps aim.needs listed (imports one whole)
   pub has_shims : AreWritten steps aim.needs chain made listed (length chain) written
   pub has_image : Is steps aim.needs linked (image foreign written)
-  pub has_axioms : Is steps aim.needs compared (axioms one foreign own.joined (axioms_of one))
+  pub has_axioms : Is steps aim.needs compared (axioms one foreign.axioms own.joined (axioms_of one) false)
 
 -- What the verdict of a program that is linked with this may take: all that its crates declare, and nothing else.
 abbrev pub joining_of : List Crate → Foreign → ℕ → Joining
@@ -68,7 +68,7 @@ abbrev pub Lists : Aim → Crate → ℕ → Bool → Type 0
 Lists aim one step empty = aim.claim ≡ Conditional (cond empty None (Some (record { step = step; path = mir_axioms one })))
 
 -- The list belongs to this MIR verdict, which makes no claim about an image.
-pub record IsHosted (steps : List Step) (aim : Aim) (of : Subject) (made : List Planned) : Type 0 where
+pub record IsHosted (steps : List Step) (aim : Aim) (of : Subject) (made : List Planned) (list : AxiomList) : Type 0 where
   pub one : Crate
   pub program : of.as_program ≡ true
   pub is_last : (suc (length made) ≡ length of.chain) × (at of.chain (length made) ≡ Some one)
@@ -76,11 +76,13 @@ pub record IsHosted (steps : List Step) (aim : Aim) (of : Subject) (made : List 
   pub compiled : ℕ
   pub checked : ℕ
   pub verdict : ℕ
+  pub compared : ℕ
   pub claims : Lists aim one verdict (eqb (length (foreign_of of.chain)) 0)
   pub has_interface : Is steps aim.needs front (interface one true made)
   pub has_bodies : Is steps aim.needs compiled (bodies one true made)
   pub has_theorem : Is steps aim.needs checked (theorem_of_program one of.logic made)
   pub has_verdict : Is steps aim.needs verdict (hosted one of.logic made compiled checked (foreign_of of.chain))
+  pub has_axioms : Is steps aim.needs compared (axioms one list verdict (mir_axioms one) (eqb (length (foreign_of of.chain)) 0))
 
 abbrev pub IsAdded : List Step → Aim → Subject → List Planned → Joining → Type 0
 IsAdded steps aim of made joining = (of.as_program ≡ true) × IsProgram steps aim of made joining
@@ -92,7 +94,7 @@ IsWhole steps aim of made foreign =
 
 abbrev pub AsRole : List Step → Aim → Subject → List Planned → Role → Type 0
 AsRole _ aim of made Library = IsLibrary aim of made
-AsRole steps aim of made Hosted = IsHosted steps aim of made
+AsRole steps aim of made (Hosted list) = IsHosted steps aim of made list.now
 AsRole steps aim of made (Joined joining) = IsAdded steps aim of made joining.now
 AsRole steps aim of made (Linked foreign) = IsWhole steps aim of made foreign.now
 

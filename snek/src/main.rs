@@ -635,10 +635,11 @@ fn proof_program<'a>(plan: &'a Plan, aim: &'a Aim) -> Option<&'a str> {
 
 /// Even a proof with no exports invalidates an earlier executable and MIR.
 fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
-    let exports = plan
-        .exports()
-        .iter()
-        .map(|it| it.name.trim_end_matches(".mir"));
+    let exports = plan.exports().iter().map(|it| {
+        it.name
+            .trim_end_matches(".mir.axioms")
+            .trim_end_matches(".mir")
+    });
     let programs = plan
         .aims()
         .iter()
@@ -647,10 +648,18 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
     for program in exports.chain(programs).collect::<BTreeSet<_>>() {
         older.take(&out.join(program))?;
         older.take(&out.join(format!("{program}.mir")))?;
+        older.take(&out.join(format!("{program}.mir.axioms")))?;
     }
     // A failed conditional MIR proof must retire the hosted executable too.
     for aim in plan.aims() {
         if matches!(aim.claim, Claim::Conditional { .. })
+            && aim
+                .needs
+                .iter()
+                .filter_map(|id| plan.step(*id))
+                .any(|step| {
+                    step.kind == Kind::Verdict && step.command.iter().any(|word| word == "--mir")
+                })
             && let Some(program) = proof_program(plan, aim)
         {
             older.take(&out.join(format!("{program}-unproved")))?;
@@ -838,7 +847,13 @@ impl Host {
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
         if self.hosted_by_default() {
-            return Ok((Mode::HostedLinked { executable }, missing));
+            return Ok((
+                Mode::HostedLinked {
+                    executable,
+                    committed: foreign.axioms,
+                },
+                missing,
+            ));
         }
         Ok((Mode::Linked(foreign), missing))
     }
@@ -873,18 +888,6 @@ impl Host {
             return Ok(standing);
         };
         let list = fs::read_to_string(self.store.file(list)?)?;
-        if self.hosted_by_default()
-            && let Some(foreign) = ours.and_then(|it| self.manifest.foreign(it))
-        {
-            let path = self.repo.root.join(folder).join(&foreign.axioms);
-            let committed = fs::read_to_string(&path)
-                .with_context(|| format!("can't read {}", path.display()))?;
-            ensure!(
-                list == sandbox::committed_axioms(&committed),
-                "the conditional MIR verdict rests on other axioms than {}",
-                path.display()
-            );
-        }
         Ok(standing.named(&list)?)
     }
 

@@ -18,12 +18,17 @@ pub struct Foreign {
     pub image: Vec<u8>,
     /// The files that it is made of, by theirs, with the script.
     pub sources: Vec<File>,
-    /// The path of the committed list of axioms in the crate's folder.
-    pub axioms: Vec<u8>,
-    /// What is there now, if anything is.
-    pub list: Option<Digest>,
+    /// The list the verdict is checked against.
+    pub axioms: AxiomList,
     /// How many bytes of stack that code can count on.
     pub stack: u64,
+}
+
+/// A hosted verdict needs only the committed list, never an image script.
+#[derive(Drop)]
+pub struct AxiomList {
+    pub path: Vec<u8>,
+    pub digest: Option<Digest>,
 }
 
 /// How many bytes of stack that code can count on, if nothing says. A TLS handshake needs more than Rattle's own 100 KiB.
@@ -158,27 +163,31 @@ pub fn unproved_of(it: &Crate) -> Vec<u8> {
 }
 
 /// Where the committed axioms of a program are, in the sandbox.
-fn committed_of(it: &Crate, foreign: &Foreign) -> Vec<u8>
+fn committed_of(it: &Crate, foreign: &AxiomList) -> Vec<u8>
     ensures { result ≡ specs.committed_of it.now foreign.now }
 {
-    joined(&IN_CRATES, &it.name, &SLASH, &foreign.axioms)
+    joined(&IN_CRATES, &it.name, &SLASH, &foreign.path)
 }
 
 pub const AXIOMS: [u8; 6] = *b"axioms";
 
 /// Compares the axioms of a verdict, which this step listed there, with the committed ones.
-pub fn axioms(it: &Crate, foreign: &Foreign, joined: usize, list: &[u8]) -> Draft
-    ensures { result ≡ specs.axioms it.now foreign.now joined list.now }
+pub fn axioms(it: &Crate, foreign: &AxiomList, joined: usize, list: &[u8], empty: bool) -> Draft
+    ensures { result ≡ specs.axioms it.now foreign.now joined list.now empty }
 {
     let committed = committed_of(it, foreign);
     let mut draft = Draft::new();
     draft.say(&AXIOMS);
     draft.say(&committed);
-    draft.say(list);
-    if let Some(digest) = foreign.list {
+    if !empty {
+        draft.say(list);
+    }
+    if let Some(digest) = foreign.digest {
         draft.read(&committed, Source::File(digest));
     }
-    draft.read(list, Source::Step(joined));
+    if !empty {
+        draft.read(list, Source::Step(joined));
+    }
     draft
 }
 

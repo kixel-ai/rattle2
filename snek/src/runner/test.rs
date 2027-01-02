@@ -84,7 +84,14 @@ impl World {
         let (mut plan, mut asks) = (Plan::new(), Asks::default());
         plan.add(told, mode, &self.host.logic, &self.host.tools, None)
             .expect("a plan");
-        asks.note(&plan, told, mode, None).expect("its crates");
+        let declared = matches!(mode, Mode::HostedLinked { .. }).then(|| manifest::Foreign {
+            image: "unused.sh".into(),
+            sources: vec![],
+            axioms: "list.axioms".into(),
+            stack: 4096,
+        });
+        asks.note(&plan, told, mode, declared.as_ref())
+            .expect("its crates");
         (plan, asks)
     }
 
@@ -257,13 +264,31 @@ fn a_foreign_declaration_can_not_be_hidden() {
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_hosted_program_stays_conditional_after_removing_the_last_extern() {
     let world = World::new(TWO);
-    let (plan, asks) = world.plan(&world.crates(2), &Mode::HostedLinked { executable: None });
+    let (plan, asks) = world.plan(
+        &world.crates(2),
+        &Mode::HostedLinked {
+            executable: None,
+            committed: ("list.axioms".into(), None),
+        },
+    );
     let (said, passed) = world.says(&plan, &asks, Action::Prove);
     assert!(passed, "{said:?}");
     if crate::is_native() {
         assert_eq!(said, Verdict::Wrong);
     } else {
         assert_eq!(said, Verdict::Conditional(vec![], None));
+        let old = b"axiom top::gone\n";
+        fs::write(world.disk.path().join("top/list.axioms"), old).unwrap();
+        let digest = world.host.store.add_bytes(old).unwrap();
+        let (plan, asks) = world.plan(
+            &world.crates(2),
+            &Mode::HostedLinked {
+                executable: None,
+                committed: ("list.axioms".into(), Some(digest)),
+            },
+        );
+        let (said, passed) = world.says(&plan, &asks, Action::Prove);
+        assert!(!passed && matches!(said, Verdict::Failed(..)), "{said:?}");
     }
 }
 
@@ -295,19 +320,57 @@ fn only_the_hosted_entry_accepts_a_conditional_mir_verdict_without_an_image() {
         format!("{functions}unsafe extern \"C\" {{ safe fn far() -> u8; }}\n#[unconfined]\nfn main() -> u8 {{ if seven() != 0 {{ far() }} else {{ 0 }} }}\n"),
     ).unwrap();
     let told = world.crates(2);
-    let (plan, asks) = world.plan(&told, &Mode::HostedLinked { executable: None });
+    let (plan, asks) = world.plan(
+        &told,
+        &Mode::HostedLinked {
+            executable: None,
+            committed: ("list.axioms".into(), None),
+        },
+    );
     let (_, step) = plan
         .steps()
         .find(|(_, it)| it.kind == Kind::Verdict)
         .unwrap();
     assert!(!step.command.iter().any(|it| it == "--image"));
     assert_eq!(step.outputs, ["proofs/top.mir", "proofs/top.mir.axioms"]);
-    let (said, passed) = world.says(&plan, &asks, Action::Prove);
-    assert!(passed, "{said:?}");
+    // The verdict is cached and its list remains available even when the
+    // comparison fails. Supplying that exact list fixes only the last step.
+    let session = Session::new(&plan, world.host.toolchain.clone(), Policy::Reuse, 4);
+    let (session, printed, verdicts) = world
+        .host
+        .drive(session, Action::Prove, &asks, &BTreeMap::new(), |_| {
+            Ok(None)
+        })
+        .unwrap();
+    let id = plan
+        .steps()
+        .find(|(_, it)| it.kind == Kind::Verdict)
+        .unwrap()
+        .0;
+    let digest = session.outputs(id).unwrap()["proofs/top.mir.axioms"];
+    let mut said = verdicts.unwrap().0;
     if crate::is_native() {
-        assert_eq!(said, Verdict::Wrong);
+        assert_eq!(said.pop(), Some(Verdict::Wrong));
         return;
     }
+    assert!(matches!(said.pop(), Some(Verdict::Failed(..))), "{said:?}");
+    assert!(
+        printed
+            .texts
+            .values()
+            .any(|text| text.contains("> axiom top::far"))
+    );
+    let list = fs::read(world.host.store.file(digest).unwrap()).unwrap();
+    fs::write(top.join("list.axioms"), list).unwrap();
+    let (plan, asks) = world.plan(
+        &told,
+        &Mode::HostedLinked {
+            executable: None,
+            committed: ("list.axioms".into(), Some(digest)),
+        },
+    );
+    let (said, passed) = world.says(&plan, &asks, Action::Prove);
+    assert!(passed, "{said:?}");
     assert!(
         matches!(said, Verdict::Conditional(ref names, Some(_)) if names == &["top"]),
         "{said:?}"

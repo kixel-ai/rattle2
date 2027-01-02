@@ -658,27 +658,6 @@ impl Repo {
                 missing.push(path.clone());
             }
         }
-        if let Some(hosted) = &declared.hosted {
-            let hosted_paths: Vec<String> = hosted
-                .c
-                .iter()
-                .chain(&hosted.drivers)
-                .cloned()
-                .chain(std::iter::once(format!("{folder}/{}", hosted.axioms)))
-                .collect();
-            let mut hosted_sources = BTreeMap::new();
-            for file in self.listed_in(&hosted_paths)? {
-                read_into(&self.root, &file, reader, &mut hosted_sources)?;
-            }
-            for path in hosted_paths {
-                if !hosted_sources
-                    .keys()
-                    .any(|file| Path::new(file).starts_with(&path))
-                {
-                    missing.push(path);
-                }
-            }
-        }
         let axioms = format!("{}/{}", self.path(folder), declared.axioms);
         let list = match fs::read(self.root.join(&axioms)) {
             Ok(it) => Some(store.add_bytes(&it)?),

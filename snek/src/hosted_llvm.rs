@@ -17,15 +17,16 @@ use rattle_ir::syntax::{Callee, Operand, Program, Statement};
 use rattle_ir::types::{Type as MirType, Types};
 use snek::Digest;
 use snek::plan::HostedCodegen;
-use snek_manifest::Hosted;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+use std::env;
 use std::fs;
-use std::io;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
-use std::{env, str};
+
+mod foreign;
+pub(crate) use foreign::HostedInputs;
 
 /// Digest of the lowering and emission sources embedded by `snek`'s build script.
 pub(crate) const BACKEND_DIGEST: &str = env!("SNEK_HOSTED_DIGEST");
@@ -42,7 +43,7 @@ fn name_hosted_import(program: &mut Program, path: &str) -> Result<()> {
     let wrapper = program
         .functions
         .get_mut(path)
-        .with_context(|| format!("missing runner import {path}"))?;
+        .with_context(|| format!("unused [foreign.hosted] mapping: no MIR import {path}"))?;
     let Ok(
         [
             Statement::Call(dst, Callee::Function(callee, generics, _), args),
@@ -193,6 +194,21 @@ fn add_hosted_imports(
         }
         binding.imports.insert(path.clone(), symbol.clone());
     }
+    // mirtext omits extern "C" declarations. Check the remaining forwarding
+    // calls as well, even if both the mapping and its axiom were removed.
+    for (path, function) in &program.functions {
+        if let Ok(
+            [
+                Statement::Call(_, Callee::Function(callee, _, _), _),
+                Statement::Return(_),
+            ],
+        ) = function.body.as_deref()
+            && callee.starts_with('#')
+            && !program.functions.contains_key(callee)
+        {
+            bail!("unmapped hosted foreign import {path} ({callee})");
+        }
+    }
     binding
         .check_facade(interface)
         .map_err(|it| anyhow::anyhow!("hosted foreign imports: {it}"))?;
@@ -219,132 +235,6 @@ pub(crate) fn host_target() -> Result<NativeTarget> {
 /// x86-64 Linux deliberately remains on Rattle's verified native backend.
 pub(crate) const fn use_hosted() -> bool {
     !crate::is_native()
-}
-
-/// Resolved, content-addressed inputs for one manifest's hosted foreign link.
-#[derive(Clone, Debug)]
-pub(crate) struct HostedInputs {
-    pub root: PathBuf,
-    pub imports: BTreeMap<String, String>,
-    pub signatures: BTreeMap<String, String>,
-    pub axioms: Vec<u8>,
-    pub c_sources: Vec<PathBuf>,
-    pub drivers: BTreeSet<PathBuf>,
-    pub libraries: Vec<String>,
-    pub flags: Vec<String>,
-}
-
-impl HostedInputs {
-    fn add_tree(path: &Path, parts: &mut Vec<Vec<u8>>) -> io::Result<()> {
-        if path
-            .file_name()
-            .is_some_and(|it| matches!(it.to_str(), Some("target" | ".tmp" | ".git")))
-        {
-            return Ok(());
-        }
-        let metadata = fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() {
-            parts.push(path.to_string_lossy().as_bytes().to_vec());
-            let target = fs::read_link(path)?;
-            parts.push(target.to_string_lossy().as_bytes().to_vec());
-            if let Ok(bytes) = fs::read(path) {
-                parts.push(bytes);
-            }
-            return Ok(());
-        }
-        if metadata.is_dir() {
-            let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
-            entries.sort_by_key(|it| it.path());
-            for entry in entries {
-                Self::add_tree(&entry.path(), parts)?;
-            }
-        } else if metadata.is_file() {
-            parts.push(path.to_string_lossy().as_bytes().to_vec());
-            parts.push(fs::read(path)?);
-        }
-        Ok(())
-    }
-
-    /// Resolve a manifest table while refusing paths outside the checkout.
-    pub(crate) fn read(root: &Path, folder: &str, hosted: &Hosted) -> Result<Self> {
-        let repository_file = |relative: &str| {
-            let root_path = root.join(relative);
-            let path = if root_path.exists() {
-                root_path
-            } else {
-                root.join(folder).join(relative)
-            };
-            let path = path
-                .canonicalize()
-                .with_context(|| format!("can't read {relative}"))?;
-            ensure!(
-                path.starts_with(root),
-                "hosted foreign path escapes the checkout: {relative}"
-            );
-            Ok::<_, anyhow::Error>(path)
-        };
-        let axioms_path = root
-            .join(folder)
-            .join(&hosted.axioms)
-            .canonicalize()
-            .with_context(|| format!("can't read hosted imports axioms {}", hosted.axioms))?;
-        ensure!(
-            axioms_path.starts_with(root),
-            "hosted foreign axioms escape the checkout"
-        );
-        let axioms = fs::read(axioms_path)
-            .with_context(|| format!("can't read hosted imports axioms {}", hosted.axioms))?;
-        let c_sources = hosted
-            .c
-            .iter()
-            .map(|it| repository_file(it))
-            .collect::<Result<Vec<_>>>()?;
-        let drivers = hosted
-            .drivers
-            .iter()
-            .map(|it| repository_file(it))
-            .collect::<Result<BTreeSet<_>>>()?;
-        Ok(Self {
-            root: root.to_owned(),
-            imports: hosted.imports.clone(),
-            signatures: hosted.signatures.clone(),
-            axioms,
-            c_sources,
-            drivers,
-            libraries: hosted.libraries.clone(),
-            flags: hosted.flags.clone(),
-        })
-    }
-
-    pub(crate) fn digest(&self) -> Result<Digest> {
-        let mut parts: Vec<Vec<u8>> = vec![self.axioms.clone()];
-        for path in &self.c_sources {
-            parts.push(path.to_string_lossy().as_bytes().to_vec());
-            parts.push(fs::read(path)?);
-            Self::add_tree(path.parent().context("C source has no parent")?, &mut parts)?;
-        }
-        for path in &self.drivers {
-            parts.push(path.to_string_lossy().as_bytes().to_vec());
-        }
-        if !self.drivers.is_empty() {
-            Self::add_tree(&self.root, &mut parts)?;
-        }
-        for (path, symbol) in &self.imports {
-            parts.push(path.as_bytes().to_vec());
-            parts.push(symbol.as_bytes().to_vec());
-            parts.push(
-                self.signatures
-                    .get(path)
-                    .context("hosted import has no committed ABI signature")?
-                    .as_bytes()
-                    .to_vec(),
-            );
-        }
-        for value in self.libraries.iter().chain(&self.flags) {
-            parts.push(value.as_bytes().to_vec());
-        }
-        Ok(Digest::of_parts(parts.iter().map(Vec::as_slice)))
-    }
 }
 
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.
@@ -513,45 +403,10 @@ impl Builder {
         if allocator != Allocator::System && allocator_bytes.is_empty() {
             bail!("the {} allocator object is empty", allocator.name());
         }
-        let foreign_sources = foreign
-            .map(|it| {
-                it.c_sources
-                    .iter()
-                    .map(fs::read)
-                    .collect::<io::Result<Vec<_>>>()
-            })
-            .transpose()?;
-        let mut foreign_key = Vec::new();
-        if let Some(it) = foreign {
-            foreign_key.push(it.axioms.clone());
-            foreign_key.extend(foreign_sources.iter().flatten().cloned());
-            for path in &it.c_sources {
-                HostedInputs::add_tree(
-                    path.parent().context("C source has no parent")?,
-                    &mut foreign_key,
-                )?;
-            }
-            for (path, symbol) in &it.imports {
-                foreign_key.push(path.as_bytes().to_vec());
-                foreign_key.push(symbol.as_bytes().to_vec());
-                foreign_key.push(
-                    it.signatures
-                        .get(path)
-                        .context("hosted import has no committed ABI signature")?
-                        .as_bytes()
-                        .to_vec(),
-                );
-            }
-            for value in it.libraries.iter().chain(&it.flags) {
-                foreign_key.push(value.as_bytes().to_vec());
-            }
-            for path in &it.drivers {
-                foreign_key.push(path.to_string_lossy().as_bytes().to_vec());
-            }
-            if !it.drivers.is_empty() {
-                HostedInputs::add_tree(&it.root, &mut foreign_key)?;
-            }
-        }
+        ensure!(
+            foreign.is_none() || proof.is_none(),
+            "a hosted foreign link cannot take whole-program proof facts"
+        );
         let lto_name: &[u8] = match lto {
             Lto::None => b"lto-none",
             Lto::Thin => b"lto-thin",
@@ -580,7 +435,9 @@ impl Builder {
             hosted::HEADER.as_bytes(),
             hosted::RUNTIME.as_bytes(),
         ];
-        key_parts.extend(foreign_key.iter().map(Vec::as_slice));
+        if let Some(link) = foreign {
+            key_parts.push(link.digest.as_bytes());
+        }
         let key = Digest::of_parts(key_parts);
         let name = key.to_string();
         self.cache.uses("hosted", &name, key)?;
@@ -612,9 +469,9 @@ impl Builder {
                 interface
                     .as_mut()
                     .context("hosted foreign package has no interface")?,
-                &foreign.imports,
-                &foreign.signatures,
-                str::from_utf8(&foreign.axioms).context("hosted imports.axioms is not UTF-8")?,
+                &foreign.declared.imports,
+                &foreign.declared.signatures,
+                &foreign.axioms,
             )?)
         } else {
             None
@@ -639,71 +496,17 @@ impl Builder {
             .map_err(|it| anyhow::anyhow!(it))?;
         let objects = hosted::objects_with_lto(&units, work, level, &options, count, LIMIT, lto)
             .map_err(|it| anyhow::anyhow!(it))?;
-        let compile_c =
-            |source: &Path, object: &Path, include_dir: Option<&Path>| -> Result<PathBuf> {
-                let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
-                clang.args([
-                    "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
-                ]);
-                if let Some(parent) = include_dir.or_else(|| source.parent()) {
-                    clang.arg("-I").arg(parent);
-                }
-                clang.arg(source).arg("-o").arg(object);
-                tools::run_within(&mut clang, LIMIT).map_err(|it| with_hint(self.target, it))?;
-                Ok(object.to_path_buf())
-            };
-        let runtime = hosted::save_runtime(work).map_err(|it| anyhow::anyhow!(it))?;
-        let hosted_o = compile_c(&runtime, &work.join("runtime.o"), None)?;
-        let foreign_o = foreign
-            .map(|it| {
-                let snapshots = foreign_sources
-                    .as_ref()
-                    .context("hosted foreign sources were not snapshotted")?;
-                it.c_sources
-                    .iter()
-                    .zip(snapshots.iter())
-                    .enumerate()
-                    .map(|(index, (source, bytes))| {
-                        let snapshot = work.join(format!("foreign{index}.c"));
-                        fs::write(&snapshot, bytes)?;
-                        compile_c(
-                            &snapshot,
-                            &work.join(format!("foreign{index}.o")),
-                            source.parent(),
-                        )
-                    })
-                    .collect::<Result<Vec<_>>>()
-            })
-            .transpose()?
-            .unwrap_or_default();
+        let runtime = hosted::save_runtime(work).map_err(anyhow::Error::msg)?;
+        let hosted_o = work.join("runtime.o");
+        self.compile_c(&runtime, &hosted_o, work)?;
         let mut link = tools::clang(self.target).map_err(anyhow::Error::msg)?;
         if !self.target.is_apple() {
             // What the objects are for. On a Mac every executable is that.
             link.arg("-pie");
         }
         link.args(["-pthread", "-lm"]).args(&objects).arg(&hosted_o);
-        link.args(&foreign_o);
         if let Some(foreign) = foreign {
-            let library = mir2llvm::library::Library {
-                name: "hosted",
-                modules: Vec::new(),
-                sources: Vec::new(),
-                drivers: foreign.drivers.clone(),
-                exports: BTreeSet::new(),
-                host: BTreeSet::new(),
-                may_take: BTreeSet::new(),
-                dlls: BTreeMap::new(),
-                root: &foreign.root,
-                level,
-                limit: LIMIT,
-            };
-            let drivers = library
-                .compile_drivers(self.target)
-                .map_err(|it| anyhow::anyhow!(it))?;
-            link.args(&drivers.archives)
-                .args(&drivers.search)
-                .args(&drivers.flags);
-            link.args(&foreign.libraries).args(&foreign.flags);
+            link.args(&foreign.objects).args(&foreign.flags);
         }
         if let Some(allocator) = allocator.object_path() {
             link.arg(allocator);

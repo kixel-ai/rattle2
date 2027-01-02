@@ -147,6 +147,7 @@ pub enum Error {
     ForeignRs(String),
     /// A native foreign image cannot be linked into a hosted executable.
     HostedForeign(String),
+    BadHosted(String, String),
     /// This crate selects dispatch boundaries without leaf dispatch.
     BadAvx2(String, String),
     BadFfi(String, String),
@@ -232,9 +233,10 @@ impl fmt::Display for Error {
             Error::BadAliases(it, why) => write!(f, "the aliases of `{it}`: {why}"),
             Error::BadFfi(it, why) => write!(f, "the [ffi] of `{it}`: {why}"),
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
+            Error::BadHosted(it, why) => write!(f, "the [foreign.hosted] table of {it} {why}"),
             Error::HostedForeign(it) => write!(
                 f,
-                "`{it}` cannot combine hosted = true with [foreign], which needs a native image"
+                "`{it}` needs [foreign.hosted] to combine hosted = true with [foreign]"
             ),
             Error::ForeignRs(it) => {
                 write!(
@@ -391,37 +393,20 @@ impl CheckForeign for Foreign {
                 .chain(&hosted.drivers)
                 .chain([&hosted.axioms])
                 .try_for_each(|it| check_path(folder, it))?;
+            let bad = |why: &str| Err(Error::BadHosted(folder.to_owned(), why.to_owned()));
             if hosted.imports.is_empty() {
-                return Err(Error::BadPath(
-                    folder.to_owned(),
-                    "[foreign.hosted] needs nonempty imports".to_owned(),
-                ));
+                return bad("needs nonempty imports");
             }
-            if hosted.signatures.len() != hosted.imports.len()
-                || hosted
-                    .imports
-                    .keys()
-                    .any(|it| !hosted.signatures.contains_key(it))
-                || hosted
-                    .signatures
-                    .keys()
-                    .any(|it| !hosted.imports.contains_key(it))
+            if !hosted.signatures.keys().eq(hosted.imports.keys())
                 || hosted
                     .signatures
                     .values()
                     .any(|it| !it.starts_with("fn(") || it.contains(['\n', '\0']))
             {
-                return Err(Error::BadPath(
-                    folder.to_owned(),
-                    "[foreign.hosted] signatures must cover imports with valid fn(...) text"
-                        .to_owned(),
-                ));
+                return bad("signatures must cover imports with valid fn(...) text");
             }
             if hosted.c.is_empty() && hosted.drivers.is_empty() {
-                return Err(Error::BadPath(
-                    folder.to_owned(),
-                    "[foreign.hosted] needs c or drivers".to_owned(),
-                ));
+                return bad("needs c or drivers");
             }
             let valid_symbol = |symbol: &str| {
                 let mut chars = symbol.bytes();
@@ -436,30 +421,36 @@ impl CheckForeign for Foreign {
                 .any(|it| it.is_empty() || it.contains(['\n', '\0']))
                 || hosted.imports.values().any(|it| !valid_symbol(it))
             {
-                return Err(Error::BadPath(
-                    folder.to_owned(),
-                    "[foreign.hosted] has an invalid import or symbol".to_owned(),
-                ));
+                return bad("has an invalid import or symbol");
             }
-            if hosted
-                .libraries
-                .iter()
-                .any(|it| !it.starts_with("-l") && !it.starts_with("-framework"))
-            {
-                return Err(Error::BadPath(
-                    folder.to_owned(),
-                    "[foreign.hosted] libraries must use -l or -framework".to_owned(),
-                ));
+            let mut libraries = hosted.libraries.iter();
+            while let Some(arg) = libraries.next() {
+                let name = if arg == "-framework" {
+                    libraries.next().map(String::as_str)
+                } else {
+                    arg.strip_prefix("-l")
+                };
+                if !name.is_some_and(|name| {
+                    !name.is_empty()
+                        && name.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'+')
+                        })
+                }) {
+                    return bad("libraries must use -lNAME or -framework NAME");
+                }
             }
-            if hosted
-                .flags
-                .iter()
-                .any(|it| it.starts_with("-L") || it.contains('/') || it.contains('\\'))
-            {
-                return Err(Error::BadPath(
-                    folder.to_owned(),
-                    "[foreign.hosted] flags cannot name paths".to_owned(),
-                ));
+            for flag in &hosted.flags {
+                if !matches!(
+                    flag.as_str(),
+                    "-pthread"
+                        | "-Wl,--as-needed"
+                        | "-Wl,--no-as-needed"
+                        | "-Wl,--gc-sections"
+                        | "-Wl,-dead_strip"
+                        | "-rdynamic"
+                ) {
+                    return bad(&format!("does not support linker flag {flag:?}"));
+                }
             }
         }
         Ok(())

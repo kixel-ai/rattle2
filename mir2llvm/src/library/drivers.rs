@@ -7,10 +7,11 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Archives and native linker arguments reported by Cargo for this target.
 #[derive(Default)]
 pub struct Drivers {
     pub archives: Vec<PathBuf>,
-    pub(crate) bitcode: Vec<PathBuf>,
+    bitcode: Vec<PathBuf>,
     pub flags: Vec<String>,
     pub search: Vec<String>,
 }
@@ -72,118 +73,125 @@ impl NativeTarget {
     }
 }
 
-impl Library<'_> {
-    pub fn compile_drivers(&self, target: NativeTarget) -> Result<Drivers> {
-        let mut drivers = Drivers::default();
-        for relative in &self.drivers {
-            let relative = relative.strip_prefix(self.root).unwrap_or(relative);
-            let manifest = self
-                .root
-                .join(relative)
-                .canonicalize()
-                .map_err(|e| format!("{}: {e}", relative.display()))?;
-            if !manifest.starts_with(self.root) || !manifest.ends_with("Cargo.toml") {
-                return Err(format!(
-                    "driver {} must name a Cargo.toml in the checkout",
-                    relative.display()
-                ));
-            }
-            // Isolate Cargo outputs from both the pack staging directory and other
-            // libraries with the same target name. Cargo serializes concurrent builds.
-            let dir = self.root.join(".tmp/ffi-drivers").join(relative);
-            let mut cargo = tools::foreign("cargo");
-            // Build scripts compile C, and `snek ffi pack` gives them the bundle too.
-            tools::forward(&mut cargo);
-            cargo
-                .current_dir(self.root)
-                .args([
-                    "rustc",
-                    "--locked",
-                    "--release",
-                    "--lib",
-                    "--message-format=json",
-                ])
-                .arg("--manifest-path")
-                .arg(&manifest)
-                .arg("--target-dir")
-                .arg(&dir)
-                .args([
-                    "--target",
-                    target.rust(),
-                    "--",
-                    "--print=native-static-libs",
-                ])
-                .arg(format!("--remap-path-prefix={}=/snek", self.root.display()));
-            if target.is_windows() {
-                // MSVC has no relocatable link. Have the very same rustc invocation
-                // emit the single LTO unit of its staticlib for the COFF archive.
-                // Cargo can reuse a fresh build after the caller has removed
-                // its output folder. Keep the side output with the Cargo cache.
-                let bc = dir.join(target.rust()).join("driver.bc");
-                cargo
-                    .env("CARGO_PROFILE_RELEASE_LTO", "fat")
-                    .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
-                    .arg(format!("--emit=llvm-bc={}", bc.display()));
-                drivers.bitcode.push(bc);
-            }
-            let output = run_within(&mut cargo, self.limit)?;
-            let mut archive = None;
-            let mut flags = None;
-            for line in output.lines() {
-                let message: Value =
-                    serde_json::from_str(line).map_err(|e| format!("Cargo output: {e}"))?;
-                if message["reason"] == "build-script-executed" {
-                    // Include transitive -sys crates. These are build-host paths,
-                    // never part of the flags shipped with the static library.
-                    for value in message["linked_paths"].as_array().into_iter().flatten() {
-                        let path = value.as_str().ok_or("invalid Cargo linked_path")?;
-                        let (kind, path) = path.split_once('=').unwrap_or(("all", path));
-                        let flag = match kind {
-                            "framework" => "-F",
-                            "native" | "all" if target.is_windows() => "/libpath:",
-                            "native" | "all" => "-L",
-                            "dependency" | "crate" => continue,
-                            _ => return Err(format!("unsupported Cargo link search kind {kind}")),
-                        };
-                        drivers.search.push(format!("{flag}{path}"));
-                    }
-                }
-                if message["manifest_path"].as_str().map(Path::new) != Some(&manifest) {
-                    continue;
-                }
-                if let Some(text) = message["message"]["message"]
-                    .as_str()
-                    .and_then(|it| it.strip_prefix("native-static-libs: "))
-                {
-                    flags = Some(
-                        text.split_whitespace()
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>(),
-                    );
-                }
-                if message["reason"] == "compiler-artifact"
-                    && message["target"]["crate_types"] == serde_json::json!(["staticlib"])
-                {
-                    archive = message["filenames"][0].as_str().map(PathBuf::from);
-                }
-            }
-            let archive = archive.ok_or_else(|| {
-                format!(
-                    "{} must build a [lib] with crate-type = [\"staticlib\"]",
-                    manifest.display()
-                )
-            })?;
-            drivers.archives.push(archive);
-            drivers.flags.extend(flags.ok_or_else(|| {
-                format!(
-                    "Cargo didn't report native-static-libs for {}",
-                    manifest.display()
-                )
-            })?);
+/// Build repository-local staticlibs and collect their transitive native dependencies.
+/// Cargo runs build scripts and procedural macros with the caller's privileges.
+pub fn compile_drivers(
+    root: &Path,
+    manifests: &std::collections::BTreeSet<PathBuf>,
+    target: NativeTarget,
+    limit: std::time::Duration,
+) -> Result<Drivers> {
+    let mut drivers = Drivers::default();
+    for relative in manifests {
+        let manifest = root
+            .join(relative)
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", relative.display()))?;
+        if !manifest.starts_with(root) || !manifest.ends_with("Cargo.toml") {
+            return Err(format!(
+                "driver {} must name a Cargo.toml in the checkout",
+                relative.display()
+            ));
         }
-        Ok(drivers)
+        // Isolate Cargo outputs from both the pack staging directory and other
+        // libraries with the same target name. Cargo serializes concurrent builds.
+        let dir = root
+            .join(".tmp/ffi-drivers")
+            .join(manifest.strip_prefix(root).map_err(|e| e.to_string())?);
+        let mut cargo = tools::foreign("cargo");
+        // Build scripts compile C, and `snek ffi pack` gives them the bundle too.
+        tools::forward(&mut cargo);
+        cargo
+            .current_dir(root)
+            .args([
+                "rustc",
+                "--locked",
+                "--release",
+                "--lib",
+                "--message-format=json",
+            ])
+            .arg("--manifest-path")
+            .arg(&manifest)
+            .arg("--target-dir")
+            .arg(&dir)
+            .args([
+                "--target",
+                target.rust(),
+                "--",
+                "--print=native-static-libs",
+            ])
+            .arg(format!("--remap-path-prefix={}=/snek", root.display()));
+        if target.is_windows() {
+            // MSVC has no relocatable link. Have the very same rustc invocation
+            // emit the single LTO unit of its staticlib for the COFF archive.
+            // Cargo can reuse a fresh build after the caller has removed
+            // its output folder. Keep the side output with the Cargo cache.
+            let bc = dir.join(target.rust()).join("driver.bc");
+            cargo
+                .env("CARGO_PROFILE_RELEASE_LTO", "fat")
+                .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
+                .arg(format!("--emit=llvm-bc={}", bc.display()));
+            drivers.bitcode.push(bc);
+        }
+        let output = run_within(&mut cargo, limit)?;
+        let mut archive = None;
+        let mut flags = None;
+        for line in output.lines() {
+            let message: Value =
+                serde_json::from_str(line).map_err(|e| format!("Cargo output: {e}"))?;
+            if message["reason"] == "build-script-executed" {
+                // Include transitive -sys crates. These are build-host paths,
+                // never part of the flags shipped with the static library.
+                for value in message["linked_paths"].as_array().into_iter().flatten() {
+                    let path = value.as_str().ok_or("invalid Cargo linked_path")?;
+                    let (kind, path) = path.split_once('=').unwrap_or(("all", path));
+                    let flag = match kind {
+                        "framework" => "-F",
+                        "native" | "all" if target.is_windows() => "/libpath:",
+                        "native" | "all" => "-L",
+                        "dependency" | "crate" => continue,
+                        _ => return Err(format!("unsupported Cargo link search kind {kind}")),
+                    };
+                    drivers.search.push(format!("{flag}{path}"));
+                }
+            }
+            if message["manifest_path"].as_str().map(Path::new) != Some(&manifest) {
+                continue;
+            }
+            if let Some(text) = message["message"]["message"]
+                .as_str()
+                .and_then(|it| it.strip_prefix("native-static-libs: "))
+            {
+                flags = Some(
+                    text.split_whitespace()
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>(),
+                );
+            }
+            if message["reason"] == "compiler-artifact"
+                && message["target"]["crate_types"] == serde_json::json!(["staticlib"])
+            {
+                archive = message["filenames"][0].as_str().map(PathBuf::from);
+            }
+        }
+        let archive = archive.ok_or_else(|| {
+            format!(
+                "{} must build a [lib] with crate-type = [\"staticlib\"]",
+                manifest.display()
+            )
+        })?;
+        drivers.archives.push(archive);
+        drivers.flags.extend(flags.ok_or_else(|| {
+            format!(
+                "Cargo didn't report native-static-libs for {}",
+                manifest.display()
+            )
+        })?);
     }
+    Ok(drivers)
+}
 
+impl Library<'_> {
     /// Produce one object for the archive. A version script alone doesn't hide
     /// symbols from another static library in the same executable.
     pub(super) fn combine(

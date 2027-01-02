@@ -503,7 +503,7 @@ pub struct Foreign {
 }
 
 /// Foreign inputs that a hosted LLVM executable links directly.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Hosted {
     /// MIR foreign declarations and their C symbols.

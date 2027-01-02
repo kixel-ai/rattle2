@@ -3,7 +3,7 @@ use super::*;
     all(target_os = "linux", target_arch = "x86_64"),
     all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
 ))]
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 const FIXTURE: &[u8] = br#"{"hosted_version":1,"program":[{"function":{"body":[{"return":["u8","0"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"fixture::main","parameters":[],"result":"u8","variables":[]}}],"shims":[]}"#;
 
@@ -370,55 +370,6 @@ fn hosted_imports_insert_c_import_declarations() {
     let mut interface = Interface::default();
     add_test_imports(&mut program, &mut interface).unwrap();
     assert_eq!(interface.imports.len(), 6);
-}
-
-#[test]
-fn hosted_driver_tree_edits_change_the_input_digest() {
-    let root = tempfile::tempdir().unwrap();
-    let driver = root.path().join("driver");
-    fs::create_dir_all(driver.join("src")).unwrap();
-    fs::write(driver.join("Cargo.toml"), b"[package]\nname = \"driver\"\n").unwrap();
-    fs::write(driver.join("src/lib.rs"), b"pub fn value() -> i32 { 1 }\n").unwrap();
-    let hosted = HostedInputs {
-        root: root.path().to_owned(),
-        imports: BTreeMap::new(),
-        signatures: BTreeMap::new(),
-        axioms: Vec::new(),
-        c_sources: Vec::new(),
-        drivers: [driver.join("Cargo.toml")].into_iter().collect(),
-        libraries: Vec::new(),
-        flags: Vec::new(),
-    };
-    let before = hosted.digest().unwrap();
-    fs::write(driver.join("src/lib.rs"), b"pub fn value() -> i32 { 2 }\n").unwrap();
-    assert_ne!(before, hosted.digest().unwrap());
-}
-
-#[test]
-fn hosted_c_and_axiom_edits_change_the_input_digest() {
-    let root = tempfile::tempdir().unwrap();
-    let source = root.path().join("foreign.c");
-    fs::write(&source, b"int value(void) { return 1; }\n").unwrap();
-    let mut hosted = HostedInputs {
-        root: root.path().to_owned(),
-        imports: BTreeMap::new(),
-        signatures: BTreeMap::new(),
-        axioms: b"axiom".to_vec(),
-        c_sources: vec![source],
-        drivers: BTreeSet::new(),
-        libraries: Vec::new(),
-        flags: Vec::new(),
-    };
-    let before = hosted.digest().unwrap();
-    hosted.axioms = b"changed".to_vec();
-    assert_ne!(before, hosted.digest().unwrap());
-    hosted.axioms = b"axiom".to_vec();
-    fs::write(
-        hosted.c_sources[0].clone(),
-        b"int value(void) { return 2; }\n",
-    )
-    .unwrap();
-    assert_ne!(before, hosted.digest().unwrap());
 }
 
 #[test]

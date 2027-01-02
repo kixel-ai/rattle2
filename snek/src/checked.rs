@@ -125,20 +125,8 @@ impl Tree {
         }
         // This `snek` writes the rest of them from those and from the MIR that Git has the hashes of.
         paths.extend(glue::read(repo, manifest));
-        for (folder, foreign) in manifest
-            .crates()
-            .filter_map(|folder| manifest.foreign(folder).map(|foreign| (folder, foreign)))
-        {
+        for foreign in manifest.crates().filter_map(|it| manifest.foreign(it)) {
             paths.extend(repo.listed_in(foreign.sources.iter().chain([&foreign.image]))?);
-            if let Some(hosted) = &foreign.hosted {
-                let hosted_paths = hosted
-                    .c
-                    .iter()
-                    .chain(&hosted.drivers)
-                    .flat_map(|path| [path.clone(), format!("{folder}/{path}")])
-                    .chain(std::iter::once(format!("{folder}/{}", hosted.axioms)));
-                paths.extend(repo.listed_in(hosted_paths)?);
-            }
         }
 
         let toolchain = &host.toolchain;

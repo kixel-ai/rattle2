@@ -317,6 +317,13 @@ impl Standing {
     /// The same for a program of which C gets a library that calls these functions of its own in the place of proven bodies. Its proof
     /// is about the bodies, so what it says holds there only if C keeps their contracts, which this list has.
     pub fn with_imports(self, axioms: Vec<String>, list: Digest) -> Self {
+        if let Standing::Conditional(mut conditional) = self {
+            if conditional.list.is_none() {
+                conditional.axioms = axioms;
+                conditional.list = Some(list);
+            }
+            return Standing::Conditional(conditional);
+        }
         let Standing::Proven(_) = self else {
             return self;
         };

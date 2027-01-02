@@ -1,0 +1,8 @@
+#![dialect(Rattle)]
+
+unsafe extern "C" {
+    #[link_name = "fixture_add"]
+    pub safe fn add(value: u32) -> u32;
+    #[link_name = "fixture_double"]
+    pub safe fn double(value: u32) -> u32;
+}

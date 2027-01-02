@@ -98,6 +98,7 @@ inputs = [
   "snek/build.rs",
   "snek/build/translator.rs",
   "snek/src/**",
+  "snek/tests/hosted-foreign/snek.toml",
   "snek/tests/refused/alone1.txt",
   "snek/tests/refused/by_hand.txt",
   "snek/tests/refused/clause.txt",
@@ -202,6 +203,7 @@ inputs = [
   "snek/build.rs",
   "snek/build/translator.rs",
   "snek/src/**",
+  "snek/tests/hosted-foreign/snek.toml",
   "snek/tests/refused/alone1.txt",
   "snek/tests/refused/by_hand.txt",
   "snek/tests/refused/clause.txt",
@@ -442,6 +444,11 @@ cache = false
 after = ["prove"]
 paths = [
   ".gitattributes",
+  "flake.lock",
+  "flake.nix",
+  "nix/shells/default.nix",
+  "nix/shells/llvm.nix",
+  "nix/with-llvm.sh",
   "rattle-ir/fixtures/src/**",
   "rattle/**/snek.toml",
   "rattle/test_for_tests.sh",
@@ -452,6 +459,9 @@ paths = [
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 rattle/test_runner_regressions.sh
+if [ "$(uname -s)" = Linux ]; then
+  nix/with-llvm.sh snek/tests/hosted-foreign.sh
+fi
 '''
 
 # Each `**Proven**` row in docs/*.md and rattle/**/README.md matches what `snek status --json` proves.

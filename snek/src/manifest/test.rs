@@ -145,7 +145,7 @@ axioms = "imports.axioms"
 "#;
     assert!(matches!(
         of(&[("a", text)]),
-        Err(Error::BadPath(_, reason)) if reason.contains("needs c or drivers")
+        Err(Error::BadHosted(_, reason)) if reason.contains("needs c or drivers")
     ));
 }
 
@@ -164,7 +164,7 @@ c = ["native.c"]
 "#;
     assert!(matches!(
         of(&[("a", text)]),
-        Err(Error::BadPath(_, reason)) if reason.contains("signatures")
+        Err(Error::BadHosted(_, reason)) if reason.contains("signatures")
     ));
 }
 
@@ -756,5 +756,25 @@ fn translations_cannot_have_empty_exports_targets_or_excuses() {
     ] {
         let error = of(&[("a", text)]).unwrap_err().to_string();
         assert!(error.contains(key), "{error}");
+    }
+}
+
+#[test]
+fn hosted_link_arguments_cannot_introduce_untracked_files() {
+    let fixture = include_str!("../../tests/hosted-foreign/snek.toml");
+    let with = |args: &str| {
+        let text = fixture.replace("[foreign.hosted]", &format!("[foreign.hosted]\n{args}"));
+        of(&[("fixture", &text)])
+    };
+    with("libraries = ['-lm', '-framework', 'Security']\nflags = ['-pthread']").unwrap();
+    for args in [
+        "libraries = ['-l../x']",
+        "libraries = ['-framework']",
+        "flags = ['-Llocal']",
+        "flags = ['@response']",
+        "flags = ['-Wl,-T,script']",
+        "flags = ['archive.a']",
+    ] {
+        assert!(matches!(with(args), Err(Error::BadHosted(..))), "{args}");
     }
 }

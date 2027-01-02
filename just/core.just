@@ -7,44 +7,42 @@ toolchain:
 
 # Try the proofs of a crate in seconds, or with `--only NAME,NAME` those of some functions. It proves nothing.
 [group('core')]
-check *arguments: toolchain
-    quest gate rattle/snek.sh check {{ arguments }}
+check *arguments:
+    quest gate just/with-toolchain.sh check {{ arguments }}
 
 # Try the proofs of each crate with a file that isn't as on origin/main, but not of those that use one. It proves nothing.
 [group('core')]
-check-changed: toolchain
-    @crates=$(just/changed.sh crates); if [ -n "$crates" ]; then quest gate rattle/snek.sh check $crates; else echo "no crate changed"; fi
+check-changed:
+    @crates=$(just/changed.sh crates); if [ -n "$crates" ]; then quest gate just/with-toolchain.sh check $crates; else echo "no crate changed"; fi
 
 # Format the .rt and .antt files that this branch changed, or these files, folders and crates. `--check` only prints what would change. `just ci` doesn't ask for it, and nobody should format a whole crate that they don't edit.
 [group('core')]
 [positional-arguments]
 fmt-rattle *arguments:
     # Formatting must work while the runner's own proofs are open.
-    quest gate rattle/snek.sh toolchain --unsafe-rust-runner
-    rattle/snek.sh fmt "$@"
+    quest gate just/with-toolchain.sh --unsafe-rust-runner fmt "$@"
 
 # Find lemmas, specs and contracts by word, or list public rulesets and their imports with --rulesets [WORD...].
 [group('core')]
 [positional-arguments]
 lookup +words:
     # Looking up lemmas must still work while the runner's own proofs are open.
-    quest gate rattle/snek.sh toolchain --unsafe-rust-runner
-    rattle/snek.sh lookup "$@"
+    quest gate just/with-toolchain.sh --unsafe-rust-runner lookup "$@"
 
 # Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.
 [group('core')]
-prove +arguments: toolchain
-    quest gate rattle/snek.sh prove {{ arguments }}
+prove +arguments:
+    quest gate just/with-toolchain.sh prove {{ arguments }}
 
 # Prove each crate with a file that isn't as on origin/main, but not those that use one, as `just ci` does.
 [group('core')]
-prove-changed: toolchain
-    @crates=$(just/changed.sh crates); if [ -n "$crates" ]; then quest gate rattle/snek.sh prove $crates; else echo "no crate changed"; fi
+prove-changed:
+    @crates=$(just/changed.sh crates); if [ -n "$crates" ]; then quest gate just/with-toolchain.sh prove $crates; else echo "no crate changed"; fi
 
 # After toolchain setup (which may prove the runner), report crate status without running their proofs.
 [group('core')]
-status *arguments: toolchain
-    rattle/snek.sh status {{ arguments }}
+status *arguments:
+    quest gate just/with-toolchain.sh status {{ arguments }}
 
 # Say why each step of a crate ran the last time, or didn't.
 [group('core')]
@@ -63,18 +61,18 @@ migrate from to *options: toolchain
 
 # Prove the programs we translate whose MIR in Git is missing, in conflict or of other sources, such as after a rebase, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and only such programs that use one. `--upload` then uploads that MIR.
 [group('core')]
-mir *arguments: toolchain
-    quest gate rattle/snek.sh prove --write --affected {{ arguments }}
+mir *arguments:
+    quest gate just/with-toolchain.sh prove --write --affected {{ arguments }}
 
 # Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux, ARM64 Linux or ARM64 macOS. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
 [group('core')]
-lines +programs: toolchain
-    quest gate rattle/snek.sh lines {{ programs }}
+lines +programs:
+    quest gate just/with-toolchain.sh lines {{ programs }}
 
 # Upload the MIR that this host proved to mir-url (`SNEK_R2_*`), for hosts that can't run Rattle. `just ci` on x86-64 Linux, ARM64 Linux or ARM64 macOS fails if the store lacks some.
 [group('core')]
-upload *programs: toolchain
-    quest gate rattle/snek.sh upload {{ programs }}
+upload *programs:
+    quest gate just/with-toolchain.sh upload {{ programs }}
 
 # Get the MIR that this host lacks, to build and test the Rust. It proves nothing.
 [group('core')]

@@ -11,11 +11,11 @@ work=$(mktemp -d)
 compare=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/snek-compare.XXXXXX")
 trap 'rm -rf "$work" "$compare"' EXIT
 
+# Build it once for all that runs below.
+given=${SNEK_BIN:-}
+SNEK_BIN=$(rattle/snek.sh --binary prove)
+export SNEK_BIN
 rattle/snek.sh toolchain
-if [ -z "${SNEK_BIN:-}" ]; then
-	SNEK_BIN="${CARGO_TARGET_DIR:-$PWD/.tmp/targets}/snek-core/debug/snek"
-	export SNEK_BIN
-fi
 if [ "$(uname -m)" != x86_64 ]; then rattle/snek.sh prove snek_runner native_ffi >"$work/foreign"; fi
 mkdir -p "$compare/snek"
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/snek
@@ -164,4 +164,6 @@ XDG_CACHE_HOME=$work/own rattle/snek.sh prove --unsafe-rust-runner snek_key >"$w
 grep -qF "$warning" "$work/marked"
 [ -n "$(ls "$work/own/snek/unsafe-rust-runner/steps")" ]
 [ -z "$(ls "$work/own/snek/steps" 2>/dev/null)" ]
+# The scripts may use more of `snek` than what proves.
+if [ -z "$given" ]; then SNEK_BIN=$(SNEK_BIN='' rattle/snek.sh --binary test); fi
 for it in "$@"; do "$it"; done

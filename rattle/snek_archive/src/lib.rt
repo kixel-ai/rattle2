@@ -1,0 +1,16 @@
+//! Archive codecs write only into caller memory.
+#![never_panics]
+
+mod io;
+pub mod entries;
+pub mod tar;
+pub mod zip;
+mod deflate;
+pub mod framing;
+pub mod base64;
+pub mod sha1;
+pub mod semver;
+pub mod maven_xml;
+pub mod error;
+
+pub use error::Error;

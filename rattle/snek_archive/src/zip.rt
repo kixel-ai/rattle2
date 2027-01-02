@@ -1,0 +1,298 @@
+//! Single-disk ZIP. Require a contiguous sequence of local entries in central-directory
+//! order, with exact names, methods, offsets and sizes. No encryption, ZIP64 or links.
+use crate::deflate::{inflate, packed_size, write};
+use crate::entries::{Entry, check, finish, validate};
+use crate::framing::crc32;
+use crate::io::{Out, le, take};
+use crate::Error;
+use crate::Error::{Checksum, Invalid, Limit, Path, Truncated, Unsupported};
+
+const LOCAL: usize = 0x04034b50;
+const CENTRAL: usize = 0x02014b50;
+const END: usize = 0x06054b50;
+const DESCRIPTOR: usize = 0x08074b50;
+
+fn extra(mut data: &[u8]) -> Result<(), Error> {
+    while !data.is_empty() {
+        let kind = le(&mut data, 2)?;
+        let n = le(&mut data, 2)?;
+        // Extended timestamps, NTFS timestamps, Unix UID/GID, alignment padding.
+        if !(kind == 0xcafe && n == 0)
+            && kind != 0x5455
+            && kind != 10
+            && kind != 0x7875
+            && kind != 0xd935
+            && kind != 0
+        {
+            return Err(Unsupported);
+        }
+        take(&mut data, n)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Record<'a> {
+    name: &'a [u8],
+    flags: usize,
+    mode: usize,
+    method: usize,
+    crc: usize,
+    packed: usize,
+    size: usize,
+    offset: usize,
+}
+
+fn directory<'a>(src: &mut &'a [u8]) -> Result<Record<'a>, Error> {
+    if le(src, 4)? != CENTRAL {
+        return Err(Invalid);
+    }
+    take(src, 4)?;
+    let flags = le(src, 2)?;
+    let method = le(src, 2)?;
+    if flags & !0x080e != 0 || (method != 0 && method != 8) || (method == 0 && flags & 6 != 0) {
+        return Err(Unsupported);
+    }
+    take(src, 4)?;
+    let crc = le(src, 4)?;
+    let packed = le(src, 4)?;
+    let size = le(src, 4)?;
+    let length = le(src, 2)?;
+    let extras = le(src, 2)?;
+    let comment = le(src, 2)?;
+    if le(src, 2)? != 0 {
+        return Err(Unsupported);
+    }
+    take(src, 2)?;
+    let attr = le(src, 4)?;
+    let offset = le(src, 4)?;
+    let name = take(src, length)?;
+    validate(name)?;
+    let dir = name.ends_with(b"/");
+    let kind = (attr >> 28) % 16;
+    if (kind != 0 && kind != (if dir { 4 } else { 8 }))
+        || (attr & 16 != 0 && !dir)
+        || attr & 0x400 != 0
+    {
+        return Err(Path);
+    }
+    if dir && size != 0 {
+        return Err(Invalid);
+    }
+    extra(take(src, extras)?)?;
+    take(src, comment)?;
+    Ok(Record {
+        name,
+        mode: (attr >> 16) % 512,
+        flags,
+        method,
+        crc,
+        packed,
+        size,
+        offset,
+    })
+}
+
+fn local<'a>(src: &mut &'a [u8], entry: Record<'_>) -> Result<&'a [u8], Error> {
+    if le(src, 4)? != LOCAL {
+        return Err(Invalid);
+    }
+    take(src, 2)?;
+    if le(src, 2)? != entry.flags || le(src, 2)? != entry.method {
+        return Err(Invalid);
+    }
+    take(src, 4)?;
+    let crc = le(src, 4)?;
+    let packed = le(src, 4)?;
+    let size = le(src, 4)?;
+    let descriptor = entry.flags & 8 != 0;
+    if !(descriptor && crc == 0 && size == 0 && packed == 0)
+        && (crc != entry.crc || packed != entry.packed || size != entry.size)
+    {
+        return Err(Invalid);
+    }
+    let length = le(src, 2)?;
+    let extras = le(src, 2)?;
+    if take(src, length)? != entry.name {
+        return Err(Path);
+    }
+    extra(take(src, extras)?)?;
+    let data = take(src, entry.packed)?;
+    if descriptor {
+        let first = le(src, 4)?;
+        let actual = if first == DESCRIPTOR {
+            le(src, 4)?
+        } else {
+            first
+        };
+        if actual != entry.crc || le(src, 4)? != entry.packed || le(src, 4)? != entry.size {
+            return Err(Invalid);
+        }
+    }
+    Ok(data)
+}
+
+fn extract(mut data: &[u8], entry: Record<'_>, dst: &mut [u8]) -> Result<(), Error> {
+    if entry.method == 0 {
+        if data.len() != dst.len() {
+            return Err(Invalid);
+        }
+        dst.copy_from_slice(data);
+    } else {
+        if inflate(&mut data, dst, 32768)? != dst.len() || !data.is_empty() {
+            return Err(Invalid);
+        }
+    }
+    if crc32(dst) as usize != entry.crc {
+        return Err(Checksum);
+    }
+    Ok(())
+}
+
+pub fn unzip(src: &[u8], dst: &mut [u8], slots: &mut [Entry]) -> Result<usize, Error> {
+    if src.len() < 22 {
+        return Err(Truncated);
+    }
+    // Deliberately require no archive comment: never scan peer bytes for a second directory.
+    let (body, mut trailer) = src.split_at(src.len() - 22);
+    if le(&mut trailer, 4)? != END || le(&mut trailer, 4)? != 0 {
+        return Err(Invalid);
+    }
+    let count = le(&mut trailer, 2)?;
+    if le(&mut trailer, 2)? != count {
+        return Err(Invalid);
+    }
+    let size = le(&mut trailer, 4)?;
+    let at = le(&mut trailer, 4)?;
+    if le(&mut trailer, 2)? != 0 || at > body.len() || size != body.len() - at {
+        return Err(Invalid);
+    }
+    if count > slots.len() {
+        return Err(Limit);
+    }
+    let (mut files, mut index) = body.split_at(at);
+    let mut out = Out { dst, at: 0 };
+    for i in 0..count {
+        let entry = directory(&mut index)?;
+        if at.checked_sub(files.len()) != Some(entry.offset) {
+            return Err(Invalid);
+        }
+        let payload = local(&mut files, entry)?;
+        let start = out.at;
+        out.bytes(entry.name)?;
+        let end = out.at.checked_add(entry.size).ok_or(Limit)?;
+        extract(payload, entry, out.dst.get_mut(out.at..end).ok_or(Limit)?)?;
+        slots[i] = Entry {
+            start,
+            mode: entry.mode,
+            hard_link: false,
+            name_end: out.at,
+            data: out.at,
+            end,
+        };
+        out.at = end;
+    }
+    if !index.is_empty() || !files.is_empty() {
+        return Err(Invalid);
+    }
+    finish(out.dst, slots, count)
+}
+
+fn write_header(out: &mut Out<'_>, entry: Record<'_>, central: bool) -> Result<(), Error> {
+    if central {
+        out.le(CENTRAL, 4)?;
+        out.le(0x0314, 2)?;
+    } else {
+        out.le(LOCAL, 4)?;
+    }
+    out.le(20, 2)?;
+    out.le(entry.flags, 2)?;
+    out.le(entry.method, 2)?;
+    out.le(0, 2)?;
+    out.le(33, 2)?;
+    out.le(entry.crc, 4)?;
+    out.le(entry.packed, 4)?;
+    out.le(entry.size, 4)?;
+    out.le(entry.name.len(), 2)?;
+    out.le(0, 2)?;
+    if central {
+        out.zeros(6)?;
+        out.le(
+            if entry.name.ends_with(b"/") {
+                0x40000010 | ((entry.mode % 512) << 16)
+            } else {
+                0x80000000 | ((entry.mode % 512) << 16)
+            },
+            4,
+        )?;
+        out.le(entry.offset, 4)?;
+    }
+    out.bytes(entry.name)
+}
+
+pub fn zip(
+    bytes: &[u8],
+    slots: &mut [Entry],
+    dst: &mut [u8],
+    compressed: bool,
+) -> Result<usize, Error> {
+    check(bytes, slots)?;
+    if slots.len() >= 65535 {
+        return Err(Limit);
+    }
+    let mut out = Out { dst, at: 0 };
+    let mut directory_at = 0usize;
+    for central in [false, true] {
+        let mut offset = 0usize;
+        if central {
+            directory_at = out.at;
+        }
+        for i in 0..slots.len() {
+            let name = slots[i].path(bytes)?;
+            let body = slots[i].body(bytes)?;
+            let size = body.len();
+            let method = if compressed && !name.ends_with(b"/") {
+                8
+            } else {
+                0
+            };
+            let packed = if method == 0 {
+                size
+            } else {
+                packed_size(body)?
+            };
+            let entry = Record {
+                name,
+                method,
+                mode: slots[i].mode,
+                flags: 0,
+                size,
+                packed,
+                offset,
+                crc: crc32(body) as usize,
+            };
+            write_header(&mut out, entry, central)?;
+            if !central {
+                if method == 0 {
+                    out.bytes(body)?;
+                } else {
+                    write(body, &mut out, packed)?;
+                }
+            }
+            offset = offset
+                .checked_add(30 + name.len())
+                .ok_or(Limit)?
+                .checked_add(packed)
+                .ok_or(Limit)?;
+        }
+    }
+    let directory_size = out.at.checked_sub(directory_at).ok_or(Invalid)?;
+    out.le(END, 4)?;
+    out.zeros(4)?;
+    out.le(slots.len(), 2)?;
+    out.le(slots.len(), 2)?;
+    out.le(directory_size, 4)?;
+    out.le(directory_at, 4)?;
+    out.zeros(2)?;
+    Ok(out.at)
+}

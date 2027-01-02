@@ -91,7 +91,7 @@ For translation, use `just mir --upload CRATE` after a changed Rattle crate. `mi
 
 ## Native builds
 
-Native Rattle is the verified x86-64 Linux backend. Measure the final generated Rust or LLVM artifact for a performance claim, since proof results and backend optimizations are separate. Start with algorithm and layout, then allocation and branches, then SIMD and threads. Profile-guided and whole-program builds can change speed without changing a theorem. Record the target, workload and command beside a durable result. Native tools such as stack and trace reports are tested observations, not proofs. `just rs-bench` and `just bench` provide the supported measurements.
+Rattle's own built-in verified machine-code backend (`x86-model`) targets x86-64 Linux, while `snek`'s `mir2llvm` backend compiles portable 64-bit MIR to native libraries (64-bit Linux, Apple, Android, Windows x64/ARM64), hosted executables (x86-64/ARM64 Linux, ARM64 macOS), and WebAssembly (`wasm32`, using runtime 32-bit overflow checks since Rattle's proof covers 64-bit MIR), and `mir2rs` targets Rust crates. Measure the final generated native, LLVM, or Rust artifact for a performance claim, since proof results and backend optimizations are separate. Start with algorithm and layout, then allocation and branches, then SIMD and threads. Profile-guided and whole-program builds can change speed without changing a theorem. Record the target, workload and command beside a durable result. Native tools such as stack and trace reports are tested observations, not proofs. `just rs-bench` and `just bench` provide the supported measurements.
 
 ## Pitfalls
 

@@ -20,7 +20,7 @@ Blocking (`tier = "gate"`) vs async (`tier = "nightly"` / `release-gate`) split:
 - **Stays blocking in `tier = "gate"`:**
   - Fast lint/integrity: `format`, `lint`, `docs`, `quest-check`, `quest-paths` (`--check`), `quest-schema`, `uploaded`, `packaging`, `install`, `site`, `repos`, `remote-sync`.
   - Proofs & kernel: `prove`, `docs-status`, `runner-regressions`, `standalone`, `plans`, `plans-standing`, `prove-end-to-end` core smoke (~30–45s: sound/unsound contracts, MIR hash/check, fetch/upload, `--affected`).
-  - Compilers & SMT: `clippy`, `tools`, `emit`, `crates` (tiered separately), `native`, `mir2llvm`, `mir2llvm-web`, `mir2llvm-tv` (`--fast` + `--check-coverage` + `cargo test -p mir2llvm-tv` unit & negative controls), `snek-tv`, `mir2llvm-fuzz` (Tier 1, ~22s), `mir2llvm-fuzz-rt` (~26s).
+  - Compilers & SMT: `clippy`, `tools`, `emit`, `crates` (full target matrix stays blocking in `tier = "gate"`), `native`, `mir2llvm`, `mir2llvm-web`, `mir2llvm-tv` (`--fast` + `--check-coverage` + `cargo test -p mir2llvm-tv` unit & negative controls), `snek-tv`, `mir2llvm-fuzz` (Tier 1, ~22s), `mir2llvm-fuzz-rt` (~26s).
   - FFI & drivers: `snek-ffi` (unit + ABI lock), narrowed per-language `snek-ffi-{c,libraries,python,kotlin,javascript}`, `ffi`, `[tests.snek-ffi-drivers]` (`snek-ffi/drivers/test.sh` ~30s negative controls, deriving all 8 `courier` + `courier_raw` + `courier_{c,kt,node,node_raw,py,pyraw}` crate paths via `quest_paths.py`), and `cargo test -q -p snek-ffi-fuzz` unit tests (~3s).
 - **Moves to `tier = "nightly"` (and enforced before publish in `release.yml`):**
   - **Target-independent / cross-target (covered on `x86-nightly.yml` immediately):**
@@ -45,7 +45,7 @@ Implementation steps:
 
 3. **Add scheduled ARM64 nightly + enforce pre-release gate in [`.github/workflows/release.yml`](/.github/workflows/release.yml):**
    - Extend [`.github/workflows/x86-nightly.yml`](/.github/workflows/x86-nightly.yml) to run the `nightly` tier tasks alongside its existing x86-64 proving, SIMD, and `rs-bench` checks (splitting into parallel jobs on `public-async` if total runtime approaches 60m).
-   - Add `.github/workflows/arm64-nightly.yml` (scheduled daily + `workflow_dispatch` on `[self-hosted, public-linux-arm64]`, guarded on `github.repository == 'kixel-ai/snek' && github.ref == 'refs/heads/main'`) running `quest test --tier nightly --all` for ARM64 host-dependent suites (`ffi-release-consume`, `snek-ffi-fuzz-live`, `prove-end-to-end-stress`, and `crates-nightly`). Do not demote ARM64-host-dependent suites out of `tier = "gate"` until `arm64-nightly.yml` is allowlisted on `public-linux-arm64` in `kixel-ai/dotfiles` (file/track the allowlist PR or issue before cutting over those suites).
+   - Add `.github/workflows/arm64-nightly.yml` (scheduled daily + `workflow_dispatch` on `[self-hosted, public-linux-arm64]`, guarded on `github.repository == 'kixel-ai/snek' && github.ref == 'refs/heads/main'`) running `quest test --tier nightly --all` for ARM64 host-dependent suites (`ffi-release-consume`, `snek-ffi-fuzz-live`, and `prove-end-to-end-stress`; full `crates` stays blocking in `tier = "gate"`). Do not demote ARM64-host-dependent suites out of `tier = "gate"` until `arm64-nightly.yml` is allowlisted on `public-linux-arm64` in `kixel-ai/dotfiles` (file/track the allowlist PR or issue before cutting over those suites).
    - Add a `require-nightly` job before `publish` in [`.github/workflows/release.yml`](/.github/workflows/release.yml) (on `main`) that queries GitHub Actions via `gh api` and **fails closed** unless `x86-nightly.yml` has a `conclusion == "success"` run on the exact `GITHUB_SHA` being released; add the matching `arm64-nightly.yml` check to `require-nightly` in the exact same cutover PR that activates `arm64-nightly.yml` and moves ARM64-host-dependent suites out of `tier = "gate"` (so releases are neither unguarded nor deadlocked while `arm64-nightly.yml` waits for its runner allowlist).
    - Add `just ci-release` (`quest test --tier release-gate --all`) in [`justfile`](/justfile) and document the exact gate vs nightly vs pre-release matrix in [`docs/development.md`](/docs/development.md) and [`docs/testing.md`](/docs/testing.md).
 
@@ -58,7 +58,8 @@ Implementation steps:
 
 - [Restore x86-64 nightly coverage, fix quest_paths bugs, and replace duplicated [frozen] allowlists](/quest/m9/fix-x86-nightly-coverage-and-quest-paths-hygiene.md) - coordinates `x86-nightly.yml` updates
 - [Add scheduled deep differential fuzzing across MIR, Rattle, ThinLTO, and allocators](/quest/m12/scheduled-deep-differential-fuzzing.md) - separately planned deep nightly fuzzing workflow (currently waiting on `kixel-ai/dotfiles#2035`)
-- [Tier snek test targets between blocking gate and nightly/release sweeps](/quest/m9/tier-snek-test-targets-for-gate-vs-nightly.md) - sibling tiering for `[tests.crates]` sharing `arm64-nightly.yml` and `release.yml` gating
+- [Fast rattle-ir package loading, mir2rs build pipeline, and parallel C/FFI builds](/quest/m9/fast-rattle-ir-loading-and-build-pipeline.md) - supersedes unstarted `tier-snek-test-targets` with root-cause speedups and re-promotes `ffi-release-consume`/`reproduce` once fast
+- [Scale mir2llvm-tv solvers, memoize goal extraction, and deduplicate package loads](/quest/m9/scale-mir2llvm-tv-solvers-and-dedup-loads.md) - re-promotes `mir2llvm-tv-heavy` back to `tier = "gate"` once fast
 
 ## Hosts
 

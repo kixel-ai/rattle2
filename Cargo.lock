@@ -1689,6 +1689,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "snek_archive"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "flate2",
+ "mir2rs",
+ "record",
+ "roxmltree",
+ "semver",
+ "sha1",
+ "tar",
+ "zip",
+]
+
+[[package]]
 name = "snek_json"
 version = "0.0.0"
 dependencies = [
@@ -1739,6 +1754,17 @@ dependencies = [
  "record",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "snek_zstd"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "ruzstd",
+ "swole",
+ "zstd",
 ]
 
 [[package]]

@@ -1,0 +1,182 @@
+//! Literal sections, including the Huffman tree carried over by treeless blocks.
+use crate::bits::{Reverse, byte, log2, number, peek, take};
+use crate::fse::Table;
+use crate::Error;
+use crate::Error::{Invalid, Limit, Truncated};
+
+#[derive(Drop)]
+pub struct Tree {
+    log: usize,
+    symbols: [u8; 2048],
+    widths: [u8; 2048],
+}
+
+impl Tree {
+    pub fn new() -> Self {
+        Self {
+            log: 0,
+            symbols: [0; 2048],
+            widths: [0; 2048],
+        }
+    }
+
+    fn read(&mut self, src: &mut &[u8]) -> Result<(), Error> {
+        let header = byte(src)? as usize;
+        let mut weights = [0usize; 256];
+        let count = if header >= 128 {
+            let n = header - 127;
+            let packed = take(src, (n + 1) / 2)?;
+            for i in 0..n {
+                let b = *packed.get(i / 2).ok_or(Truncated)?;
+                weights[i] = if i % 2 == 0 { b >> 4 } else { b % 16 } as usize;
+            }
+            n
+        } else {
+            Table::new().weights(take(src, header)?, &mut weights[..255])?
+        };
+        // A weight w occupies 2^(w-1) slots. The missing final weight must fill the tree exactly.
+        let mut total = 0usize;
+        for &w in weights.get(..count).ok_or(Invalid)? {
+            if w > 11 {
+                return Err(Invalid);
+            }
+            total = total.checked_add((1usize << w) / 2).ok_or(Invalid)?;
+        }
+        if total == 0 || total >= 2048 {
+            return Err(Invalid);
+        }
+        let log = log2(total)?.checked_add(1).ok_or(Invalid)?;
+        if log > 11 {
+            return Err(Invalid);
+        }
+        let missing = (1usize << log).checked_sub(total).ok_or(Invalid)?;
+        if !missing.is_power_of_two() {
+            return Err(Invalid);
+        }
+        *weights.get_mut(count).ok_or(Invalid)? = log2(missing)?.checked_add(1).ok_or(Invalid)?;
+        let mut at = 0usize;
+        for w in 1..log + 1 {
+            if w > 11 {
+                return Err(Invalid);
+            }
+            for symbol in 0..256 {
+                if weights[symbol] == w {
+                    for _ in 0..(1usize << w) / 2 {
+                        if at >= 2048 {
+                            return Err(Invalid);
+                        }
+                        self.symbols[at] = symbol as u8;
+                        self.widths[at] = (log + 1 - w) as u8;
+                        at += 1;
+                    }
+                }
+            }
+            if w == 1 && (at < 2 || at % 2 != 0) {
+                return Err(Invalid);
+            }
+        }
+        if at != 1 << log {
+            return Err(Invalid);
+        }
+        self.log = log;
+        Ok(())
+    }
+
+    fn stream(&self, input: &[u8], output: &mut [u8]) -> Result<(), Error> {
+        let mut bits = Reverse::new(input)?;
+        let log = self.log;
+        if log == 0 || log > 11 {
+            return Err(Invalid);
+        }
+        for b in output {
+            let n = bits.left.min(log);
+            let slot = peek(input, bits.left - n, n)? << (log - n);
+            if slot >= 2048 {
+                return Err(Invalid);
+            }
+            *b = self.symbols[slot];
+            bits.left = bits
+                .left
+                .checked_sub(self.widths[slot] as usize)
+                .ok_or(Truncated)?;
+        }
+        if bits.left != 0 {
+            return Err(Invalid);
+        }
+        Ok(())
+    }
+
+    fn streams(&self, mut data: &[u8], out: &mut [u8]) -> Result<(), Error> {
+        let a = number(&mut data, 2)?;
+        let b = number(&mut data, 2)?;
+        let c = number(&mut data, 2)?;
+        if out.len() < 6 {
+            return Err(Invalid);
+        }
+        let part = (out.len() + 3) / 4;
+        let mut remain = out;
+        for n in [a, b, c] {
+            if part > remain.len() {
+                return Err(Invalid);
+            }
+            let (chunk, rest) = remain.split_at_mut(part);
+            self.stream(take(&mut data, n)?, chunk)?;
+            remain = rest;
+        }
+        self.stream(data, remain)
+    }
+
+    pub fn decode(&mut self, src: &mut &[u8], out: &mut [u8]) -> Result<usize, Error> {
+        let head = *src.first().ok_or(Truncated)? as usize;
+        let kind = head % 4;
+        let format = (head >> 2) % 4;
+        if kind < 2 {
+            let size = match format {
+                1 => number(src, 2)? >> 4,
+                3 => number(src, 3)? >> 4,
+                _ => number(src, 1)? >> 3,
+            };
+            if size > out.len() {
+                return Err(Limit);
+            }
+            if kind == 0 {
+                let data = take(src, size)?;
+                if data.len() != size {
+                    return Err(Invalid);
+                }
+                out[..size].copy_from_slice(data);
+            } else {
+                out[..size].fill(byte(src)?);
+            }
+            return Ok(size);
+        }
+        let (size, packed) = match format {
+            2 => {
+                let word = number(src, 4)?;
+                ((word >> 4) % 16384, word >> 18)
+            }
+            3 => {
+                let word = number(src, 4)?;
+                let high = byte(src)? as usize;
+                ((word >> 4) % 262144, (word >> 22) | (high << 10))
+            }
+            _ => {
+                let word = number(src, 3)?;
+                ((word >> 4) % 1024, word >> 14)
+            }
+        };
+        if size > out.len() {
+            return Err(Limit);
+        }
+        let mut data = take(src, packed)?;
+        if kind == 2 {
+            self.read(&mut data)?;
+        }
+        if format == 0 {
+            self.stream(data, &mut out[..size])?;
+        } else {
+            self.streams(data, &mut out[..size])?;
+        }
+        Ok(size)
+    }
+}

@@ -1,0 +1,121 @@
+//! RFC 1950 and 1952 headers, trailers and member boundaries.
+use crate::deflate::{deflate, inflate};
+use crate::io::{Out, byte, le, take};
+use crate::Error;
+use crate::Error::{Checksum, Invalid, Limit, Unsupported};
+
+pub fn crc32(src: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for i in 0..256 {
+        let mut x = i as u32;
+        for _ in 0..8 {
+            x = (x >> 1) ^ (if x & 1 == 0 { 0 } else { 0xedb88320 });
+        }
+        table[i] = x;
+    }
+    let mut crc = !0u32;
+    for &b in src {
+        crc = table[((crc ^ b as u32) % 256) as usize] ^ (crc >> 8);
+    }
+    !crc
+}
+
+fn adler32(src: &[u8]) -> u32 {
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for &x in src {
+        a = a.wrapping_add(x as u32) % 65521;
+        b = b.wrapping_add(a) % 65521;
+    }
+    (b << 16) | a
+}
+
+pub fn zlib(src: &[u8], dst: &mut [u8]) -> Result<usize, Error> {
+    let mut out = Out { dst, at: 0 };
+    out.bytes(&[120, 1])?;
+    deflate(src, &mut out)?;
+    out.bytes(&adler32(src).to_be_bytes())?;
+    Ok(out.at)
+}
+
+pub fn unzlib(mut src: &[u8], dst: &mut [u8]) -> Result<usize, Error>
+    ensures bounded { (n : ℕ) → result ≡ Ok n → n ≤ length dst.old }
+{
+    let cmf = byte(&mut src)? as usize;
+    let flg = byte(&mut src)? as usize;
+    if cmf % 16 != 8 || cmf > 127 || (cmf * 256 + flg) % 31 != 0 {
+        return Err(Invalid);
+    }
+    if flg & 32 != 0 {
+        return Err(Unsupported);
+    }
+    let size = inflate(&mut src, dst, 256 << (cmf >> 4))?;
+    if size > dst.len() {
+        return Err(Limit);
+    }
+    if src != &adler32(&dst[..size]).to_be_bytes()[..] {
+        return Err(Checksum);
+    }
+    Ok(size)
+}
+
+pub fn gzip(src: &[u8], dst: &mut [u8]) -> Result<usize, Error> {
+    let mut out = Out { dst, at: 0 };
+    out.bytes(&[31, 139, 8, 0, 0, 0, 0, 0, 0, 255])?;
+    deflate(src, &mut out)?;
+    out.bytes(&crc32(src).to_le_bytes())?;
+    out.bytes(&(src.len() as u64).to_le_bytes()[..4])?;
+    Ok(out.at)
+}
+
+fn header(src: &mut &[u8]) -> Result<(), Error> {
+    let start = *src;
+    if le(src, 3)? != 0x088b1f {
+        return Err(Invalid);
+    }
+    let flags = byte(src)?;
+    if flags & 224 != 0 {
+        return Err(Invalid);
+    }
+    take(src, 6)?;
+    if flags & 4 != 0 {
+        let n = le(src, 2)?;
+        take(src, n)?;
+    }
+    for flag in [8u8, 16] {
+        if flags & flag != 0 {
+            while byte(src)? != 0 {}
+        }
+    }
+    if flags & 2 != 0 {
+        let n = start.len().checked_sub(src.len()).ok_or(Invalid)?;
+        let check = crc32(start.get(..n).ok_or(Invalid)?) % 65536;
+        if le(src, 2)? != check as usize {
+            return Err(Checksum);
+        }
+    }
+    Ok(())
+}
+
+pub fn gunzip(mut src: &[u8], dst: &mut [u8]) -> Result<usize, Error>
+    ensures bounded { (n : ℕ) → result ≡ Ok n → n ≤ length dst.old }
+{
+    let mut at = 0usize;
+    loop {
+        header(&mut src)?;
+        let member = dst.get_mut(at..).ok_or(Limit)?;
+        let n = inflate(&mut src, member, 32768)?;
+        if le(&mut src, 4)? != crc32(member.get(..n).ok_or(Limit)?) as usize
+            || take(&mut src, 4)? != &(n as u64).to_le_bytes()[..4]
+        {
+            return Err(Checksum);
+        }
+        at = at.checked_add(n).ok_or(Limit)?;
+        if at > dst.len() {
+            return Err(Limit);
+        }
+        if src.is_empty() {
+            return Ok(at);
+        }
+    }
+}

@@ -27,10 +27,6 @@ Implementation steps:
      - Benchmark `rattle_ir` parsing the 160 MB `compiler/cli/rattle` package JSON against Rust `rattle-ir`'s recorded 1.21s baseline ([`quest/m19/README.md`](/quest/m19/README.md#plan)) and fix any algorithmic regression before landing.
      - Run `just fix`, `just docs`, and `nix develop --command quest gate just ci`.
 
-## Required
-
-- [Implement proven native-Rattle snek_zstd and snek_archive crates](/quest/m24/rattle-zstd-and-archive-crates.md) - provides `rattle/snek_zstd` for `.rpkg.zst` decompression
-
 ## Related
 
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - defines `MirFile` provenance schema in `rattle-ir/src/pkg.rs`

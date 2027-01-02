@@ -351,11 +351,11 @@ fn only_the_hosted_entry_accepts_a_conditional_mir_verdict_without_an_image() {
         .0;
     let digest = session.outputs(id).unwrap()["proofs/top.mir.axioms"];
     let mut said = verdicts.unwrap().0;
-    if crate::is_native() {
-        assert_eq!(said.pop(), Some(Verdict::Wrong));
-        return;
-    }
-    assert!(matches!(said.pop(), Some(Verdict::Failed(..))), "{said:?}");
+    let comparison = plan
+        .steps()
+        .position(|(_, step)| step.kind == Kind::Axioms)
+        .unwrap();
+    assert_eq!(said.pop(), Some(Verdict::Failed(vec![comparison], vec![])));
     assert!(
         printed
             .texts
@@ -373,6 +373,11 @@ fn only_the_hosted_entry_accepts_a_conditional_mir_verdict_without_an_image() {
     );
     let (said, passed) = world.says(&plan, &asks, Action::Prove);
     assert!(passed, "{said:?}");
+    // Once every step passes, the native runner must still refuse the image-free plan.
+    if crate::is_native() {
+        assert_eq!(said, Verdict::Wrong);
+        return;
+    }
     assert!(
         matches!(said, Verdict::Conditional(ref names, Some(_)) if names == &["top"]),
         "{said:?}"

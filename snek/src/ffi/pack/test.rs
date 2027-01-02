@@ -1156,7 +1156,39 @@ fn wheels_require_the_glibc_versions_they_import() -> Tested {
 }
 
 #[test]
-fn web_js_args_keeps_pack_offline() {
-    let args = super::web_js_args(&["slab".to_owned()], Path::new("bindings/web"));
-    assert_eq!(args, ["js", "slab", "--offline", "--out", "bindings/web"]);
+fn size_flag_is_web_only_and_forwards_to_snek_js() -> Tested {
+    super::check_size(false, &LANGUAGES)?;
+    super::check_size(false, &[Language::Web])?;
+    super::check_size(true, &[Language::Web])?;
+
+    for (languages, expected) in [
+        (&[Language::C][..], "not c"),
+        (&[Language::C, Language::Web][..], "not c"),
+        (&[Language::Python, Language::Node][..], "not python, node"),
+        (
+            &LANGUAGES[..],
+            "not python, swift, kotlin, c, cpp, go, node",
+        ),
+    ] {
+        let error = super::check_size(true, languages)
+            .expect_err("non-web language with --size")
+            .to_string();
+        assert!(
+            error.contains("--size is only supported for --lang web"),
+            "{error}"
+        );
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let crates = vec!["slab".to_owned()];
+    let out = Path::new("/tmp/web");
+    assert_eq!(
+        super::web_js_args(&crates, out, false),
+        ["js", "slab", "--offline", "--out", "/tmp/web"]
+    );
+    assert_eq!(
+        super::web_js_args(&crates, out, true),
+        ["js", "slab", "--size", "--offline", "--out", "/tmp/web"]
+    );
+    Ok(())
 }

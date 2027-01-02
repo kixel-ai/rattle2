@@ -49,6 +49,8 @@ pub(super) struct Request<'a> {
     pub out: Option<PathBuf>,
     /// Only for these. The attestation of each package names those that it has.
     pub targets: Vec<String>,
+    /// Optimize the web package for size (`snek js --size`). Only supported for `--lang web`.
+    pub size: bool,
     /// The commit of the release to compare `api.json` with, instead of that of the last tag.
     pub baseline: Option<String>,
     pub maven_group: Option<String>,
@@ -60,9 +62,16 @@ pub(super) fn run(request: Request) -> Result<()> {
         languages: requested,
         out,
         targets,
+        size,
         baseline,
         maven_group,
     } = request;
+    let languages = if requested.is_empty() {
+        LANGUAGES.to_vec()
+    } else {
+        requested
+    };
+    check_size(size, &languages)?;
     let repo = Repo::find()?;
     ensure!(
         git(&repo.root, ["status", "--porcelain"])?
@@ -94,11 +103,6 @@ pub(super) fn run(request: Request) -> Result<()> {
     };
     crate::glue::stage_for_names(&repo, &manifest, &names)?;
     crate::ensure_named_fresh(&repo, &manifest, &names)?;
-    let languages = if requested.is_empty() {
-        LANGUAGES.to_vec()
-    } else {
-        requested
-    };
     let library = read_library(&folder, &languages)?;
     let mut seen = BTreeSet::new();
     for language in &languages {
@@ -177,6 +181,7 @@ pub(super) fn run(request: Request) -> Result<()> {
             // The `api.json` of this commit has to be of its MIR. A release that breaks an earlier one is another matter.
             breaking: false,
             targets: Vec::new(),
+            size: false,
             baseline: None,
             maven_group: None,
             version: None,
@@ -218,7 +223,7 @@ pub(super) fn run(request: Request) -> Result<()> {
         };
         let mut command = Command::new(std::env::current_exe()?);
         command
-            .args(web_js_args(&crates, &bindings.join("web")))
+            .args(web_js_args(&crates, &bindings.join("web"), size))
             .current_dir(&repo.root);
         mir2llvm::tools::forward(&mut command);
         run_tool(&mut command)?;
@@ -254,12 +259,33 @@ pub(super) fn run(request: Request) -> Result<()> {
     Ok(())
 }
 
-fn web_js_args(crates: &[String], out: &Path) -> Vec<std::ffi::OsString> {
+fn check_size(size: bool, languages: &[Language]) -> Result<()> {
+    if !size {
+        return Ok(());
+    }
+    let unsupported: Vec<_> = languages
+        .iter()
+        .copied()
+        .filter(|it| !matches!(it, Language::Web))
+        .map(language_name)
+        .collect();
+    ensure!(
+        unsupported.is_empty(),
+        "--size is only supported for --lang web, not {}",
+        unsupported.join(", ")
+    );
+    Ok(())
+}
+
+fn web_js_args(crates: &[String], out: &Path, size: bool) -> Vec<std::ffi::OsString> {
     let mut args: Vec<std::ffi::OsString> = vec!["js".into()];
     args.extend(crates.iter().map(Into::into));
+    if size {
+        args.push("--size".into());
+    }
     args.push("--offline".into());
     args.push("--out".into());
-    args.push(out.as_os_str().to_os_string());
+    args.push(out.as_os_str().to_owned());
     args
 }
 

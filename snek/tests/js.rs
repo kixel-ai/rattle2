@@ -182,3 +182,64 @@ fn web_pack_refuses_uncached_external_crate() {
         );
     }
 }
+
+#[test]
+fn size_flag_shrinks_web_output_and_refuses_non_web_pack() {
+    let speed = tempfile::tempdir().unwrap();
+    let size = tempfile::tempdir().unwrap();
+    for (out, flag) in [(speed.path(), false), (size.path(), true)] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_snek"));
+        cmd.args(["js", "slab"]);
+        if flag {
+            cmd.arg("--size");
+        }
+        let output = cmd
+            .arg("--out")
+            .arg(out)
+            .current_dir("..")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let speed_wasm = std::fs::read(speed.path().join("index.wasm")).unwrap();
+    let size_wasm = std::fs::read(size.path().join("index.wasm")).unwrap();
+    assert!(
+        size_wasm.len() < speed_wasm.len(),
+        "expected --size wasm ({}) < default ({})",
+        size_wasm.len(),
+        speed_wasm.len()
+    );
+
+    #[cfg(feature = "ffi")]
+    for (args, expected) in [
+        (
+            &["ffi", "pack", "slab", "--lang", "c", "--size"][..],
+            "--size is only supported for --lang web, not c",
+        ),
+        (
+            &["ffi", "pack", "slab", "--lang", "c,web", "--size"][..],
+            "--size is only supported for --lang web, not c",
+        ),
+        (
+            &["ffi", "pack", "slab", "--size"][..],
+            "--size is only supported for --lang web, not python",
+        ),
+        (
+            &["ffi", "slab", "--lang", "c", "--size"][..],
+            "only `snek ffi pack` takes",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_snek"))
+            .args(args)
+            .current_dir("..")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?} unexpectedly succeeded");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(expected), "{args:?}: {stderr}");
+    }
+}

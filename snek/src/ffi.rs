@@ -88,6 +88,9 @@ pub struct Task {
     /// For `pack`: only have libraries for these targets, such as mac-arm64
     #[arg(long = "target", value_name = "TARGET", value_delimiter = ',')]
     targets: Vec<String>,
+    /// For `pack --lang web`: optimize the web package for size instead of speed
+    #[arg(long)]
+    size: bool,
     /// For `pack`: the commit of the release that this may not break without an incompatible version, instead of the last
     /// NAME-ffi-vVERSION tag
     #[arg(long, value_name = "COMMIT")]
@@ -140,9 +143,10 @@ pub fn run(task: Task) -> Result<()> {
                 && !task.check
                 && !task.breaking
                 && !task.allow_stale_mir
+                && !task.size
                 && task.out.is_none()
                 && task.targets.is_empty(),
-            "snek ffi publish takes no --out, --target, --lock, --check, --breaking or --allow-stale-mir"
+            "snek ffi publish takes no --out, --target, --size, --lock, --check, --breaking or --allow-stale-mir"
         );
         return ffi_publish::run(ffi_publish::Request {
             program,
@@ -183,13 +187,17 @@ pub fn run(task: Task) -> Result<()> {
             languages: task.lang,
             out: task.out,
             targets: task.targets,
+            size: task.size,
             baseline: task.baseline,
             maven_group: task.maven_group,
         });
     }
     ensure!(
-        task.targets.is_empty() && task.baseline.is_none() && task.maven_group.is_none(),
-        "only `snek ffi pack` takes --target, --baseline and --maven-group"
+        task.targets.is_empty()
+            && task.baseline.is_none()
+            && task.maven_group.is_none()
+            && !task.size,
+        "only `snek ffi pack` takes --target, --baseline, --maven-group and --size"
     );
     let [program] = task.programs.as_slice() else {
         bail!("snek ffi CRATE --lang LANGUAGE");

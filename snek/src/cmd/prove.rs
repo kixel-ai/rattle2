@@ -12,6 +12,7 @@ pub(crate) fn run(
     write: bool,
     bootstrap_cases: bool,
     affected: bool,
+    stale: bool,
     upload: bool,
     check: bool,
     hosted: bool,
@@ -157,7 +158,28 @@ pub(crate) fn run(
         print!("{said}");
         return Ok(ExitCode::SUCCESS);
     }
-    let chains = if chosen.crates.is_empty() {
+    let chains = if stale || (affected && chosen.crates.is_empty()) {
+        let programs = affected::stale_programs(&host.repo, &host.manifest)?;
+        if programs.is_empty() {
+            let mut said = "the MIR that Git has of each program that we translate is of these sources, so this proved nothing".to_owned();
+            if upload {
+                said += " and uploaded nothing. If an earlier upload didn't finish, run `snek upload`, or `snek upload --check` to see whether the store lacks any";
+            }
+            if chosen.json || raw {
+                eprintln!("{said}");
+                return finish((Outcome::new(), BTreeMap::new()), chosen.json, raw);
+            }
+            println!("{said}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        let (names, folders): (Vec<_>, Vec<_>) = programs.into_iter().unzip();
+        eprintln!(
+            "these lack the MIR of these sources, or have files of no one proof, so they are proved: {}",
+            names.join(" ")
+        );
+        let chains = folders.iter().map(|it| host.chain(it));
+        chains.collect::<Result<_>>()?
+    } else if chosen.crates.is_empty() {
         ensure!(
             mode == (Mode::Prove { executable: None }),
             "say which crate"
@@ -181,6 +203,24 @@ pub(crate) fn run(
         );
         chains
     };
+    if write {
+        let programs = chains.iter().filter_map(|it| it.program.as_deref());
+        let conflicted = host.repo.conflicted_cases(programs)?;
+        let files = conflicted.iter();
+        let files = files.map(|it| format!("{}/{}", host.repo.path(it), cases::PATH));
+        ensure!(
+            conflicted.is_empty(),
+            "Git has these in conflict, and no proof can choose between the inputs of two sides: {}. Put those of both into each, and `git add` it",
+            files.collect::<Vec<_>>().join(" ")
+        );
+        // A run proves native programs before hosted ones, and must not write the MIR of one before it refuses the cases of another.
+        for folder in chains.iter().filter_map(|it| it.program.as_deref()) {
+            if !bootstrap_cases {
+                let wanted = repo::wanted(&host.manifest, folder)?;
+                host.repo.whole_cases(folder, &wanted)?;
+            }
+        }
+    }
     let ran = host.run(
         &chains,
         &mode,

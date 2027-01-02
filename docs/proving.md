@@ -22,6 +22,7 @@ just lookup length append          # lemmas, specs and contracts of Rattle's lib
 just fmt-rattle --check            # what would change if `snek fmt` formatted the .rt and .antt files that this branch changed
 just prove moq_wire                # prove a crate and all below it, by its name or its folder in rattle/
 just prove --write moq_wire        # and keep its MIR, and rewrite the MIR's hash and the answers, as `just mir` does
+just prove --write --stale         # the same for just the programs whose mir/ is stale, missing or in conflict, as `just mir` without a crate does
 just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ and proofs/, with no Bazel and no sudo
 just prove --tests path/to/lib     # prove its #[test] functions with it, and run them
 just prove --o3 path/to/bin        # prove it, and compile it as fast as Rattle can, to .tmp/proofs/NAME
@@ -301,9 +302,27 @@ The ledger also tracks the settings and tools that produce the MIR and answers.
 - **No bundle's hash is there.** A new host in `[rattle.hosts]`, or a new bundle of the same library, changes no `sources.sha256`. That host's own `compiler` and `stdlib` are in the key of each step, so it proves everything again, and `just ci` compares the MIR with Git.
 - **Tested, not proven**: no proof covers that this list is whole. A bundle that is built from the same commit and definitions with another library in it stales no MIR in Git. Only a host that proves with it notices, if the MIR or an answer differs.
 
+### After a rebase
+
+An edit of a crate on two branches conflicts in `mir/sources.sha256` and `mir/rpkg.sha256` of each program that uses it. Don't choose between those by hand. With `-merge` in [`.gitattributes`](../.gitattributes), Git keeps one side's file whole, and elsewhere it leaves its markers. Both are found:
+
+```bash
+rattle/snek.sh list --stale # a name per line. It proves nothing
+just mir --upload           # prove just those, write their mir/ again, and upload what the store lacks
+```
+
+Then `git add` the `mir/` files that it says it wrote or deleted, and nothing if it fails. It names no file that was already right, which Git may still have in conflict. So once `list --stale` prints nothing, also `git add` what `git diff --name-only --diff-filter=U -- 'rattle/**/mir/*.sha256'` still lists. Never stage all of `rattle/` here: that marks each other conflict below it as resolved, also one that nobody has looked at.
+
+- **Stale** is a program whose `sources.sha256` isn't of these sources, or whose `rpkg.sha256` isn't of the files beside it. One without these two files, or with conflict markers in them, always counts. So does one with a `lines.sha256` that isn't of both. Few programs have that file, and none needs it. And so does one whose `mir/cases.txt` lacks an input or a Miri case of a function that the interpreter runs, as after `--bootstrap-cases`.
+- **`snek prove --write --stale [--upload]`** is what `just mir` runs without a crate, as `--affected` without one means the same. Proofs in `~/.cache/snek` are reused, so a program that only had a conflict takes no step again. If nothing is stale, it proves and uploads nothing. Then `just upload` finishes an upload that stopped halfway. `snek prove --write` without either proves every crate.
+- **Nobody writes over inputs.** `mir/cases.txt` has those that a person or an original gave, so the run fails before it proves or writes anything if that file has markers or lacks a case, or if Git's index still has it in conflict. Put in the inputs of both sides, `git add` it, and run this again.
+- **What `snek ffi` writes** is stale if a crate that it is written from is. Otherwise it is written again from that crate's MIR to compare it. Without that MIR on this host, both commands fail and name the `snek fetch` that gets it.
+
+Which programs it takes, and what it writes over, is **tested**. Rattle still **proves** the 64-bit MIR of each, which is `conditional` where it rests on [contracts of foreign code](#a-crates-snektoml), and `just ci` still compares all of them. Speeding up that proof is the longer-term way out: with it, harnesses that only we use need [no `mir/` in Git](../VISION.md).
+
 ## MIR for hosts without Rattle
 
-Git has the SHA-256 hash of [each crate's package](#the-package-of-a-crate), and `~/.cache/snek/mir` has the package itself. [Beside it](../rattle/spike/mir/rpkg.sha256) are the hashes of the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, ARM64 Linux and ARM64 macOS, `just ci` proves what changed and fails if a hash or an answer differs from what Git has. `just mir` writes these files, for a named crate also those of each program that uses it and has the MIR of other sources, and `just upload` or `just mir --upload` uploads the package to `https://mir.moq.dev` (`SNEK_R2_ENDPOINT`, `SNEK_R2_BUCKET`, `SNEK_R2_ACCESS_KEY_ID`, and `SNEK_R2_SECRET_ACCESS_KEY`), where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if the store lacks it. [The lines of a crate for a debugger](mir2llvm.md#lines-for-a-debugger) go the same way.
+Git has the SHA-256 hash of [each crate's package](#the-package-of-a-crate), and `~/.cache/snek/mir` has the package itself. [Beside it](../rattle/spike/mir/rpkg.sha256) are the hashes of the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, ARM64 Linux and ARM64 macOS, `just ci` proves what changed and fails if a hash or an answer differs from what Git has. `just mir` writes these files for [each program that is stale](#after-a-rebase), or for a named crate and the stale programs that use it, and `just upload` or `just mir --upload` uploads the package to `https://mir.moq.dev` (`SNEK_R2_ENDPOINT`, `SNEK_R2_BUCKET`, `SNEK_R2_ACCESS_KEY_ID`, and `SNEK_R2_SECRET_ACCESS_KEY`), where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if the store lacks it. [The lines of a crate for a debugger](mir2llvm.md#lines-for-a-debugger) go the same way.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands. Comparing against a pre-cutover commit (`--base`) reuses the current checkout's `mir-url`, so packages older than the backfilled set must be cached locally.
 

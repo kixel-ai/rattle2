@@ -190,6 +190,17 @@ impl Keep {
     }
 }
 
+/// The other modes of `prove`. With one of these, clap takes an argument that requires `--write` also without that.
+const NOT_WRITE: [&str; 7] = [
+    "check",
+    "executable",
+    "o3",
+    "tests",
+    "unproved",
+    "foreign",
+    "image",
+];
+
 #[derive(Subcommand)]
 enum Task {
     /// Try the proofs of a crate, in seconds. This proves nothing
@@ -223,12 +234,16 @@ enum Task {
         #[arg(long, group = "mode")]
         write: bool,
         /// Initialize local MIR before picking any interpreter cases. Cannot upload
-        #[arg(long, requires_all = ["write", "crates"], conflicts_with_all = ["upload", "affected"])]
+        #[arg(long, requires_all = ["write", "crates"], conflicts_with_all = ["upload", "affected", "stale"])]
         bootstrap_cases: bool,
         /// Take any crate, and also each program that we translate which uses one of these and whose folder has the MIR of
-        /// other sources
-        #[arg(long, requires = "write")]
+        /// other sources. Without a CRATE, the same as --stale
+        #[arg(long, requires = "write", conflicts_with_all = NOT_WRITE)]
         affected: bool,
+        /// Take just the programs that we translate whose folders lack the MIR of these sources, or have files that a merge
+        /// left in conflict or of two proofs
+        #[arg(long, requires = "write", conflicts_with_all = ["crates", "affected"], conflicts_with_all = NOT_WRITE)]
+        stale: bool,
         /// Then upload the MIR of those programs, as `upload` does
         #[arg(long, requires = "write", conflicts_with_all = ["json", "raw"])]
         upload: bool,
@@ -337,6 +352,11 @@ enum Task {
     List {
         #[arg(value_name = "CRATE")]
         program: Option<String>,
+        /// Only the programs that `prove --write --stale` would prove. Writes nothing to their folders
+        ///
+        /// Fails if this host lacks the MIR that `snek ffi` writes one of them from.
+        #[arg(long, conflicts_with = "program")]
+        stale: bool,
     },
     /// Compare ports with what they were ported from, on random inputs. This proves nothing
     ///
@@ -1344,34 +1364,22 @@ impl Host {
             let printing = match (&chain.program, &mut sources) {
                 (Some(folder), Some(sources)) => {
                     let wanted = repo::wanted(&self.manifest, folder)?;
-                    let cases = self.repo.cases(folder)?;
-                    let bootstrap = answers == Answers::Bootstrap;
-                    ensure!(
-                        !bootstrap || cases.is_empty(),
-                        "{} already has cases; omit --bootstrap-cases",
-                        self.repo.path(folder)
-                    );
+                    let cases = if answers == Answers::Bootstrap {
+                        let cases = self.repo.cases(folder)?;
+                        ensure!(
+                            cases.is_empty(),
+                            "{} already has cases; omit --bootstrap-cases",
+                            self.repo.path(folder)
+                        );
+                        cases
+                    } else {
+                        self.repo.whole_cases(folder, &wanted)?
+                    };
                     let mut inputs = BTreeMap::new();
                     for (function, short) in
                         wanted.interpreted.iter().zip(cases::functions(&wanted))
                     {
                         let own = cases::inputs(&cases, short);
-                        // Before a crate's first MIR, nothing can pick any.
-                        ensure!(
-                            !own.is_empty() || bootstrap,
-                            "{}/{} has no input of {function}. Give it a line `{short} INPUT miri`, or run `snek record {}` (use --write --bootstrap-cases for the first local MIR)",
-                            self.repo.path(folder),
-                            cases::PATH,
-                            module_name(folder)
-                        );
-                        // The test that replays these in Miri fails if it gets none.
-                        ensure!(
-                            cases::has_miri(&cases, short) || bootstrap,
-                            "{}/{} has no Miri case of {function}. End a cheap `{short}` line with ` miri`, or run `snek record {}`",
-                            self.repo.path(folder),
-                            cases::PATH,
-                            module_name(folder)
-                        );
                         inputs.insert(function.clone(), self.store.add_bytes(own.as_bytes())?);
                     }
                     let printing = Printing {
@@ -2369,6 +2377,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             write,
             bootstrap_cases,
             affected,
+            stale,
             upload,
             check,
             hosted,
@@ -2390,6 +2399,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             write,
             bootstrap_cases,
             affected,
+            stale,
             upload,
             check,
             hosted,
@@ -2422,7 +2432,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Inspect(cmd::inspect::Inspect::Wide { catalog, programs }) => {
             cmd::inspect::wide(catalog, programs)
         }
-        Task::List { program } => cmd::host::list(program),
+        Task::List { program, stale } => cmd::host::list(program, stale),
         Task::Init(it) => cmd::init::run(&it),
         Task::Toolchain {
             can_prove: true, ..

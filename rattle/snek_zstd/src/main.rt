@@ -1,0 +1,82 @@
+//! Bounded RFC 8878 frames.
+#![never_panics]
+
+mod bits;
+mod fse;
+mod literals;
+mod sequences;
+pub mod decode;
+pub mod encode;
+mod xxh;
+pub mod error;
+
+pub use error::Error;
+
+/// Compare both directions under the interpreter on small inputs.
+pub fn replay(src: &[u8]) -> u64 {
+    let mut compressed = [0u8; 4096];
+    let mut output = [0u8; 4096];
+    let Some((&mode, data)) = src.split_first() else {
+        return 0;
+    };
+    let frame = if mode == 0 || mode == 4 {
+        data
+    } else {
+        let Ok(n) = encode::encode(data, &mut compressed, mode) else {
+            return 0;
+        };
+        let Some(encoded) = compressed.get(..n) else {
+            return 0;
+        };
+        encoded
+    };
+    let decoded = if mode == 4 {
+        incremental(frame, &mut output)
+    } else {
+        decode::decode(frame, &mut output, 4096)
+    };
+    let Ok(n) = decoded else {
+        return 0;
+    };
+    let Some(decoded) = output.get(..n) else {
+        return 0;
+    };
+    ((xxh::checksum(frame) as u64) << 32) | xxh::checksum(decoded) as u64
+}
+
+// Check that a partial block remains retryable and leaves the input cursor in place.
+fn incremental(mut src: &[u8], dst: &mut [u8]) -> Result<usize, Error> {
+    let mut decoder = decode::Decoder::start(&mut src, dst.len())?;
+    let mut history = [0u8; 4096];
+    let mut at = 0;
+    loop {
+        let prior = decoder.buffered();
+        let mut partial = src.get(..2).ok_or(Error::Truncated)?;
+        match decoder.block(&mut partial, &mut history) {
+            Err(Error::Truncated) => {}
+            _ => return Err(Error::Invalid),
+        }
+        if partial.len() != 2 {
+            return Err(Error::Invalid);
+        }
+        let done = decoder.block(&mut src, &mut history)?;
+        at = sequences::append(
+            dst,
+            at,
+            history.get(prior..decoder.buffered()).ok_or(Error::Limit)?,
+        )?;
+        if let Some(len) = done {
+            if !src.is_empty() || at != len {
+                return Err(Error::Invalid);
+            }
+            return Ok(len);
+        }
+        if decoder.compact(&mut history)? > decoder.window().saturating_add(31) {
+            return Err(Error::Limit);
+        }
+    }
+}
+
+fn main() -> u8 {
+    if replay(&[1, 42]) == 0 { 1 } else { 0 }
+}

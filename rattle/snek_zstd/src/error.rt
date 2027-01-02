@@ -1,0 +1,9 @@
+//! Why an operation was refused. Discard the entire output on error.
+#[derive(Clone, Copy)]
+pub enum Error {
+    Invalid,
+    Truncated,
+    Dictionary,
+    Limit,
+    Checksum,
+}

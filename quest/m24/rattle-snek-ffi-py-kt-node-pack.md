@@ -29,7 +29,6 @@ Implementation steps:
 
 - [Port snek-ffi core and C/C++/Go/Swift generators to proven native Rattle](/quest/m24/rattle-snek-ffi-c-cpp-go-swift.md) - provides `rattle/snek_ffi_core`
 - [Port mir2llvm tool, ThinLTO, and hosted build driver to native Rattle](/quest/m24/rattle-mir2llvm-driver.md) - compiles FFI native/web binaries and foreign drivers
-- [Implement proven native-Rattle snek_zstd and snek_archive crates](/quest/m24/rattle-zstd-and-archive-crates.md) - provides tar/gzip/zip/base64/semver for `snek ffi pack`
 
 ## Related
 

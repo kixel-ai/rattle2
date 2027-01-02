@@ -1,0 +1,13 @@
+//! Bounded RFC 8878 frames.
+#![never_panics]
+
+mod bits;
+mod fse;
+mod literals;
+mod sequences;
+pub mod decode;
+pub mod encode;
+mod xxh;
+pub mod error;
+
+pub use error::Error;

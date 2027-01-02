@@ -31,7 +31,6 @@ Implementation steps:
 ## Required
 
 - [Port snek-manifest and build proven snek_cli parser in native Rattle](/quest/m24/rattle-snek-manifest-and-cli-core.md) - provides `rattle/snek_manifest` and `rattle/snek_cli`
-- [Implement proven native-Rattle snek_zstd and snek_archive crates](/quest/m24/rattle-zstd-and-archive-crates.md) - provides zstd/tar/gzip/zip/semver for store, toolchain, and bundles
 - [Port mir2llvm tool, ThinLTO, and hosted build driver to native Rattle](/quest/m24/rattle-mir2llvm-driver.md) - provides hosted `mir2llvm` building so `snek toolchain` can bootstrap and link ARM64 Linux and macOS `snek_runner` binaries on an empty runner cache
 - [Expand mir2llvm hosted runtime syscall parity and portable Command on Linux and macOS](/quest/m24/hosted-syscall-parity-and-portable-command.md) - provides portable `std::fs` (`flock`, `chmod`, `symlink`), `std::env`, `std::signal`, and `std::process::Command`
 

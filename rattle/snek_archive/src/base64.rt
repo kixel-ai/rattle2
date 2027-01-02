@@ -1,0 +1,91 @@
+//! RFC 4648. Select the alphabet and padding policy explicitly. Reject nonzero unused bits.
+use crate::Error;
+use crate::Error::Invalid;
+use crate::io::Out;
+
+pub fn encode(src: &[u8], dst: &mut [u8], url: bool, pad: bool) -> Result<usize, Error> {
+    let table = if url {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    } else {
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    };
+    let mut out = Out { dst, at: 0 };
+    let mut word = 0usize;
+    let mut bits = 0usize;
+    for &b in src {
+        word = (word << 8) | b as usize;
+        if bits > 5 {
+            return Err(Invalid);
+        }
+        bits += 8;
+        while bits >= 6 {
+            bits -= 6;
+            out.put(table[(word >> (bits % 8)) % 64])?;
+        }
+    }
+    if bits > 0 {
+        if bits > 5 {
+            return Err(Invalid);
+        }
+        out.put(table[(word << (6 - bits)) % 64])?;
+    }
+    if pad {
+        while out.at % 4 != 0 {
+            out.put(b'=')?;
+        }
+    }
+    Ok(out.at)
+}
+
+fn value(b: u8, url: bool) -> Result<usize, Error> {
+    if b >= b'A' && b <= b'Z' {
+        return Ok((b - b'A') as usize);
+    }
+    if b >= b'a' && b <= b'z' {
+        return Ok((b - b'a' + 26) as usize);
+    }
+    if b >= b'0' && b <= b'9' {
+        return Ok((b - b'0' + 52) as usize);
+    }
+    if b == (if url { b'-' } else { b'+' }) {
+        return Ok(62);
+    }
+    if b == (if url { b'_' } else { b'/' }) {
+        return Ok(63);
+    }
+    Err(Invalid)
+}
+
+pub fn decode(mut src: &[u8], dst: &mut [u8], url: bool, pad: bool) -> Result<usize, Error> {
+    if pad {
+        if src.len() % 4 != 0 {
+            return Err(Invalid);
+        }
+        for _ in 0..2 {
+            if let Some((&b'=', rest)) = src.split_last() {
+                src = rest;
+            }
+        }
+    }
+    if src.len() % 4 == 1 {
+        return Err(Invalid);
+    }
+    let mut out = Out { dst, at: 0 };
+    let mut word = 0usize;
+    let mut bits = 0usize;
+    for &b in src {
+        word = (word << 6) | value(b, url)?;
+        if bits > 7 {
+            return Err(Invalid);
+        }
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.put(((word >> bits) % 256) as u8)?;
+        }
+    }
+    if bits > 7 || word % (1 << bits) != 0 {
+        return Err(Invalid);
+    }
+    Ok(out.at)
+}

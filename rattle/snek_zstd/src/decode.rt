@@ -1,0 +1,208 @@
+//! One frame at a time. Retain a bounded sliding window and checksum every discarded stripe.
+use crate::bits::{byte, number, take};
+use crate::sequences::{Codes, append};
+use crate::xxh::Hash;
+use crate::Error;
+use crate::Error::{Checksum, Dictionary, Invalid, Limit, Truncated};
+
+#[derive(Drop)]
+pub struct Decoder {
+    codes: Codes,
+    checksum: bool,
+    size: Option<usize>,
+    window: usize,
+    limit: usize,
+    written: usize,
+    buffered: usize,
+    hash: Hash,
+    closed: bool,
+}
+
+fn window_size(b: u8) -> Result<usize, Error> {
+    let units = 8 + (b % 8) as u64;
+    usize::try_from(units << (7 + (b >> 3))).map_err(|_| Limit)
+}
+
+// Do not carry entropy tables through fallible header parsing.
+fn header(
+    src: &mut &[u8],
+    max_output_bytes: usize,
+) -> Result<(u8, Option<usize>, usize, usize), Error> {
+    if number(src, 4)? != 0xfd2fb528 {
+        return Err(Invalid);
+    }
+    let flags = byte(src)?;
+    if flags & 8 != 0 {
+        return Err(Invalid);
+    }
+    let single = flags & 32 != 0;
+    let window = if single { 0 } else { window_size(byte(src)?)? };
+    let dict = match flags % 4 {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        _ => 4
+    };
+    if number(src, dict)? != 0 {
+        return Err(Dictionary);
+    }
+    let size = match flags >> 6 {
+        0 => if single { Some(number(src, 1)?) } else { None },
+        1 => Some(number(src, 2)?.checked_add(256).ok_or(Limit)?),
+        2 => Some(number(src, 4)?),
+        _ => Some(number(src, 8)?),
+    };
+    let limit = size.unwrap_or(max_output_bytes);
+    if limit > max_output_bytes {
+        return Err(Limit);
+    }
+    Ok((flags, size, if single { limit } else { window }, limit))
+}
+
+impl Decoder {
+    /// Consume a frame header. Dictionary IDs require an external dictionary, unsupported here.
+    pub fn start(src: &mut &[u8], max_output_bytes: usize) -> Result<Self, Error> {
+        let mut rest = *src;
+        let (flags, size, window, limit) = header(&mut rest, max_output_bytes)?;
+        *src = rest;
+        Ok(Self {
+            codes: Codes::new(),
+            checksum: flags & 4 != 0,
+            size,
+            window,
+            limit,
+            written: 0,
+            buffered: 0,
+            hash: Hash::new(),
+            closed: false,
+        })
+    }
+
+    pub fn window(&self) -> usize {
+        self.window
+    }
+
+    /// End of the valid prefix in the caller's current buffer.
+    pub fn buffered(&self) -> usize {
+        self.buffered
+    }
+
+    /// After consuming newly produced bytes, reclaim space for the next block.
+    /// Keep up to 31 extra bytes to align checksum stripes, with no extra allocation.
+    pub fn compact(&mut self, output: &mut [u8]) -> Result<usize, Error> {
+        if self.closed || self.buffered > output.len() {
+            return Err(Invalid);
+        }
+        let drop = self.buffered.saturating_sub(self.window) / 32 * 32;
+        if drop > self.buffered {
+            return Err(Invalid);
+        }
+        if drop != 0 {
+            if self.checksum {
+                self.hash.stripes(&output[..drop]);
+            }
+            output.copy_within(drop..self.buffered, 0);
+            self.buffered -= drop;
+        }
+        Ok(self.buffered)
+    }
+
+    /// Supply a complete block (including the final checksum). On Truncated before a full block,
+    /// nothing is consumed. Discard all output on any frame error.
+    pub fn block(&mut self, src: &mut &[u8], output: &mut [u8]) -> Result<Option<usize>, Error> {
+        if self.closed {
+            return Err(Invalid);
+        }
+        let mut rest = *src;
+        let head = number(&mut rest, 3)?;
+        let last = head & 1 != 0;
+        let kind = (head >> 1) % 4;
+        let size = head >> 3;
+        let block = self.window.min(131072);
+        if size > block || kind == 3 {
+            return Err(Invalid);
+        }
+        let payload = take(&mut rest, if kind == 1 { 1 } else { size })?;
+        let check = if last && self.checksum {
+            number(&mut rest, 4)?
+        } else {
+            0
+        };
+        self.closed = true;
+        let room = self
+            .limit
+            .checked_sub(self.written)
+            .ok_or(Limit)?
+            .min(block);
+        let end = self.buffered.saturating_add(room).min(output.len());
+        let dst = &mut output[..end];
+        let next = match kind {
+            0 => append(dst, self.buffered, payload)?,
+            1 => {
+                let next = self.buffered.checked_add(size).ok_or(Limit)?;
+                dst.get_mut(self.buffered..next)
+                    .ok_or(Limit)?
+                    .fill(*payload.first().ok_or(Truncated)?);
+                next
+            }
+            // A short entropy stream inside a complete block cannot be repaired by more input.
+            _ => match self.codes.block(payload, dst, self.buffered, self.window) {
+                Err(Truncated) => return Err(Invalid),
+                result => result?,
+            },
+        };
+        let produced = next.checked_sub(self.buffered).ok_or(Invalid)?;
+        self.written = self.written.checked_add(produced).ok_or(Limit)?;
+        self.buffered = next;
+        *src = rest;
+        if !last {
+            self.closed = false;
+            return Ok(None);
+        }
+        if self.size.unwrap_or(self.written) != self.written {
+            return Err(Invalid);
+        }
+        if self.checksum
+            && self
+                .hash
+                .finish(dst.get(..self.buffered).ok_or(Limit)?, self.written) as usize
+                != check
+        {
+            return Err(Checksum);
+        }
+        Ok(Some(self.written))
+    }
+}
+
+/// Decode concatenated frames and skip RFC 8878 skippable frames, sharing one output budget.
+pub fn decode(mut src: &[u8], dst: &mut [u8], max_output_bytes: usize) -> Result<usize, Error>
+    ensures bounded { (n : ℕ) → result ≡ Ok n → n ≤ max_output_bytes × n ≤ length dst.old }
+{
+    if src.is_empty() {
+        return Err(Truncated);
+    }
+    let limit = max_output_bytes.min(dst.len());
+    let mut at = 0usize;
+    while !src.is_empty() {
+        let mut probe = src;
+        let magic = number(&mut probe, 4)?;
+        if magic >> 4 == 0x184d2a5 {
+            let len = number(&mut probe, 4)?;
+            take(&mut probe, len)?;
+            src = probe;
+        } else {
+            let frame = dst.get_mut(at..limit).ok_or(Limit)?;
+            let mut decoder = Decoder::start(&mut src, frame.len())?;
+            loop {
+                if let Some(len) = decoder.block(&mut src, frame)? {
+                    at = at.checked_add(len).ok_or(Limit)?;
+                    break;
+                }
+            }
+        }
+    }
+    if at > limit {
+        return Err(Limit);
+    }
+    Ok(at)
+}

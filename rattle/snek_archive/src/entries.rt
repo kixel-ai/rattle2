@@ -1,0 +1,206 @@
+//! An archive is one bounded byte buffer and one slot per entry. Names include the
+//! trailing slash on directories. A failed operation invalidates both buffers.
+use crate::Error;
+use crate::Error::{Duplicate, Invalid, Limit, Path};
+
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub start: usize,
+    pub name_end: usize,
+    pub data: usize,
+    pub end: usize,
+    pub mode: usize,
+    pub hard_link: bool,
+}
+
+impl Entry {
+    pub fn path<'a>(self, bytes: &'a [u8]) -> Result<&'a [u8], Error> {
+        bytes.get(self.start..self.name_end).ok_or(Invalid)
+    }
+
+    pub fn body<'a>(self, bytes: &'a [u8]) -> Result<&'a [u8], Error> {
+        bytes.get(self.data..self.end).ok_or(Invalid)
+    }
+}
+
+fn component(part: &[u8]) -> Result<(), Error> {
+    if part.is_empty() || part.ends_with(b".") || part.ends_with(b" ") {
+        return Err(Path);
+    }
+    // Windows devices remain special even with an extension, including CON.txt.
+    let mut stem = [0u8; 4];
+    let mut n = 0usize;
+    let mut space = false;
+    for &b in part {
+        if b == b'.' {
+            break;
+        }
+        // Win32 also strips spaces immediately before the extension in a device name.
+        if b == b' ' {
+            space = true;
+            continue;
+        }
+        if space {
+            return Ok(());
+        }
+        if n >= 4 {
+            return Ok(());
+        }
+        stem[n] = b.to_ascii_lowercase();
+        n += 1;
+    }
+    if n == 3
+        && (&stem[..3] == &b"con"[..]
+            || &stem[..3] == &b"prn"[..]
+            || &stem[..3] == &b"aux"[..]
+            || &stem[..3] == &b"nul"[..])
+    {
+        return Err(Path);
+    }
+    if n == 4
+        && (&stem[..3] == &b"com"[..] || &stem[..3] == &b"lpt"[..])
+        && stem[3].is_ascii_digit()
+    {
+        return Err(Path);
+    }
+    Ok(())
+}
+
+/// Restrict extraction to portable names. Refuse links at the format boundary. This
+/// operates on bytes only, so an extractor must still use an empty, private directory.
+pub fn validate(path: &[u8]) -> Result<(), Error> {
+    if path.is_empty() {
+        return Err(Path);
+    }
+    let mut rest = path;
+    while !rest.is_empty() {
+        let mut n = rest.len();
+        for i in 0..rest.len() {
+            let b = rest[i];
+            if b == b'/' {
+                n = i;
+                break;
+            }
+            if b < 32
+                || b > 126
+                || b == 92
+                || b == b':'
+                || b == b'?'
+                || b == b'*'
+                || b == 34
+                || b == b'<'
+                || b == b'>'
+                || b == b'|'
+            {
+                return Err(Path);
+            }
+        }
+        component(rest.get(..n).ok_or(Path)?)?;
+        if n == rest.len() {
+            break;
+        }
+        rest = rest.get(n.checked_add(1).ok_or(Path)?..).ok_or(Path)?;
+    }
+    Ok(())
+}
+
+// Sort separators before any other character. Thus a file and the first child
+// trying to traverse it are adjacent, even if the archive also contains "file.txt".
+fn key(b: u8) -> u8 {
+    if b == b'/' { 0 } else { b.to_ascii_lowercase() }
+}
+
+fn order(a: &[u8], b: &[u8]) -> Result<bool, Error> {
+    let n = a.len().min(b.len());
+    for i in 0..n {
+        let x = key(a[i]);
+        let y = key(b[i]);
+        if x != y {
+            return Ok(x < y);
+        }
+    }
+    if a.len() == b.len() || a.get(n) == Some(&b'/') || b.get(n) == Some(&b'/') {
+        return Err(Duplicate);
+    }
+    Ok(a.len() < b.len())
+}
+
+fn sift(bytes: &[u8], slots: &mut [Entry], mut root: usize) -> Result<(), Error> {
+    while root < slots.len() / 2 {
+        let mut child = root * 2 + 1;
+        if child + 1 < slots.len()
+            && order(slots[child].path(bytes)?, slots[child + 1].path(bytes)?)?
+        {
+            child += 1;
+        }
+        if child >= slots.len() {
+            return Err(Invalid);
+        }
+        if !order(slots[root].path(bytes)?, slots[child].path(bytes)?)? {
+            break;
+        }
+        slots.swap(root, child);
+        root = child;
+    }
+    Ok(())
+}
+
+/// Heap sort uses no extra storage and avoids quadratic duplicate scans on hostile archives.
+pub fn check(bytes: &[u8], slots: &mut [Entry]) -> Result<(), Error> {
+    for i in 0..slots.len() {
+        let path = slots[i].path(bytes)?;
+        validate(path)?;
+        if slots[i].mode > 511 {
+            return Err(Invalid);
+        }
+        if path.ends_with(b"/") && !slots[i].body(bytes)?.is_empty() {
+            return Err(Path);
+        }
+    }
+    let mut root = slots.len() / 2;
+    while root > 0 {
+        root -= 1;
+        sift(bytes, slots, root)?;
+    }
+    let mut n = slots.len();
+    while n > 1 {
+        n -= 1;
+        if n >= slots.len() {
+            return Err(Invalid);
+        }
+        slots.swap(0, n);
+        sift(bytes, &mut slots[..n], 0)?;
+    }
+    for i in 1..slots.len() {
+        if !order(slots[i - 1].path(bytes)?, slots[i].path(bytes)?)? {
+            return Err(Duplicate);
+        }
+    }
+    Ok(())
+}
+
+pub fn finish(bytes: &[u8], slots: &mut [Entry], n: usize) -> Result<usize, Error> {
+    check(bytes, slots.get_mut(..n).ok_or(Limit)?)?;
+    Ok(n)
+}
+
+// Look up an exact name in the validated, case-folded ordering. Case-only aliases
+// and attempts to descend through a file are invalid targets.
+pub fn find(bytes: &[u8], slots: &[Entry], name: &[u8]) -> Result<Entry, Error> {
+    let mut lo = 0usize;
+    let mut hi = slots.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let slot = *slots.get(mid).ok_or(Path)?;
+        let path = slot.path(bytes)?;
+        if path == name {
+            return Ok(slot);
+        }
+        if order(path, name)? {
+            lo = mid.checked_add(1).ok_or(Path)?;
+        } else {
+            hi = mid;
+        }
+    }
+    Err(Path)
+}

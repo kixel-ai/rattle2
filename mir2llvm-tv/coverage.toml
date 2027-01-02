@@ -1042,6 +1042,12 @@ unreached = [
   "s306.LEDGER",
 ]
 
+["rattle/snek_archive"]
+unreached = ["f195.to_mut_array", "f344.swap_bytes", "f361.to_mut_array"]
+
+["rattle/snek_archive".wasm32]
+unreached = ["f195.to_mut_array", "f344.swap_bytes", "f361.to_mut_array"]
+
 ["rattle/snek_json"]
 unreached = [
   "f186.empty_mut",
@@ -1099,6 +1105,12 @@ unreached = [
   "f692.to_mut_array",
   "s9.LEDGER",
 ]
+
+["rattle/snek_zstd"]
+unreached = ["f197.to_mut_array", "f199.to_mut_array", "f94.overflow"]
+
+["rattle/snek_zstd".wasm32]
+unreached = ["f197.to_mut_array", "f199.to_mut_array"]
 
 ["rattle/wait"]
 untranslated = [

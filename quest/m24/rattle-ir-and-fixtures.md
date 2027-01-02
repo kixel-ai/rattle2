@@ -27,9 +27,12 @@ Implementation steps:
      - Benchmark `rattle_ir` parsing the 160 MB `compiler/cli/rattle` package JSON against Rust `rattle-ir`'s recorded 1.21s baseline ([`quest/m19/README.md`](/quest/m19/README.md#plan)) and fix any algorithmic regression before landing.
      - Run `just fix`, `just docs`, and `nix develop --command quest gate just ci`.
 
+## Required
+
+- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - defines `MirFile` provenance (`ProvedMir`/`ConditionalMir`/`UnprovedMir`) in `rattle-ir/src/pkg.rs` and `rattle verdict --mir` inherited by Waves 2–4
+- [Prove termination (#![total]), add TOML limits/spans, and tighten JSON escapes in snek_json and snek_toml](/quest/m24/harden-snek-json-and-toml.md) - hardens `rattle/snek_json` (`#![total]`, compact escapes, native throughput baseline) before Wave 2 builds on it
 ## Related
 
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - defines `MirFile` provenance schema in `rattle-ir/src/pkg.rs`
 - [Port rattle-lower to proven native Rattle](/quest/m24/rattle-lower.md) - primary downstream consumer of `rattle/rattle_ir`
 
 ## Hosts

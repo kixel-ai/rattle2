@@ -20,6 +20,16 @@ from Rattle.snek_ledger.types use ledger-Step as Step
 is_that : {steps : List Step} {needs : List ℕ} {id : ℕ} {made wanted : Draft} → made ≡ wanted → Is steps needs id made → Is steps needs id wanted
 is_that {steps} {needs} {id} = subst (Is steps needs id)
 
+pub assumes-lists-returns {𝓁} : needs.assumes-lists-returns-goal {𝓁}
+assumes-lists-returns known listed =
+    let place = known.in-Some-claim.field-0 in
+    let path = sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ listed)
+        ∙ known.deref-2.ensures.value ∙ known.mir_axioms.ensures.value in
+    rw known.if-empty.is
+      (known.in-Conditional-claim.is ∙ ap Conditional known.in-Some-claim.is
+        ∙ ap (λ step. Conditional (Some (record { step = step; path = place.path }))) known.if-step-step.is
+        ∙ ap (λ file. Conditional (Some (record { step = known.args.step; path = file }))) path)
+
 pub assumes-is_joined-returns {𝓁} : needs.assumes-is_joined-returns-goal {𝓁}
 assumes-is_joined-returns known yes_it_is = record {
   place = known.in-Some.field-0;

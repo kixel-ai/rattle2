@@ -1,6 +1,7 @@
 //! What says that a program's proof stands, which has to be there before LLVM is told a fact of it.
 
-use rattle_ir::pkg::VerifiedPackage;
+use rattle_ir::interface::Interface;
+use rattle_ir::pkg::{self, VerifiedPackage};
 use rattle_ir::syntax::Program;
 
 /// A program that nothing says a proof of. It has a translation, but one without [`Facts`](crate::Facts).
@@ -29,22 +30,34 @@ impl<'p> From<&'p VerifiedPackage> for ProvenProgram<'p> {
     }
 }
 
-/// Says that the joined MIR of a build is the one that a verdict is about.
-#[derive(Clone, Copy, Debug)]
-pub struct JoinedProof(());
+/// The actual hosted program, after comparing its joined entry with a verdict.
+/// The witness cannot be used to authorize a different program.
+#[derive(Debug)]
+pub struct JoinedProof(Program);
 
 impl JoinedProof {
-    /// Compares the two, byte for byte.
-    pub fn compare(joined: &[u8], verdict: &[u8]) -> Result<Self, String> {
-        match joined == verdict {
-            true => Ok(Self(())),
-            false => Err("the joined MIR isn't the one that was proven".into()),
-        }
+    pub fn compare(
+        entry: &str,
+        joined: &[u8],
+        verdict: &[u8],
+        package: &[u8],
+        expected: pkg::MirKind,
+    ) -> Result<(Self, Option<Interface>), String> {
+        let (program, interface) = pkg::compare_joined(entry, joined, verdict, package, expected)?;
+        Ok((Self(program), interface))
     }
 
-    /// The program of the package that was made of the same joined MIR.
-    pub fn of(self, program: &Program) -> ProvenProgram<'_> {
-        ProvenProgram(program)
+    pub fn program(&self) -> &Program {
+        &self.0
+    }
+
+    pub fn proven(&self) -> ProvenProgram<'_> {
+        ProvenProgram(&self.0)
+    }
+
+    /// Resolve a checked foreign forwarding call to its C declaration.
+    pub fn name_import(&mut self, path: &str, item: &str) -> Result<(), String> {
+        self.0.name_import(path, item)
     }
 }
 

@@ -40,13 +40,6 @@ cd "$(dirname "$0")/.."
 pins=$(rattle/snek.sh pins)
 eval "$pins"
 commit=$RATTLE_COMMIT
-case "$commit" in
-3237c1496bb7566637d2bacf51c67d8c984d4e56 | 02de178b9799f273b1f11f84d6f565fd8d326263)
-	# These pins cannot build AnTT for another host. This later fork revision keeps their
-	# compiler and AnTT sources and adds only the static ARM64 bootstrap.
-	commit=3956803f0f04276b4a9d2f5acd49ad5a40f0605e
-	;;
-esac
 work=$(mktemp -d "${TMPDIR:-/tmp}/rattle-arm64.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 git init -q "$work/source"

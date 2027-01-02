@@ -86,7 +86,8 @@ def standard_library(source):
 
 def rattle(step, output, *words):
     start = time.monotonic()
-    command = [str(it) for it in [RATTLE, step, "--output", output, *words]]
+    flags = ["--unproved"] if step in ("mir", "object") else []
+    command = [str(it) for it in [RATTLE, step, *flags, "--output", output, *words]]
     done = subprocess.run(command, env=os.environ | {"GLIBC_TUNABLES": TUNING})
     if done.returncode != 0:
         sys.exit(f"error: the {step} step of {Path(output).name} failed")
@@ -213,6 +214,7 @@ def libraries(rule):
         "antt:std": "antt/lib",
         "antt:native": "antt/lib/native",
         "antt:text": "antt/lib/native-text",
+        "antt:solver": "antt/lib/solver",
         "antt:reals": "antt/lib/reals",
         "logic/linux/table": CALL_TABLE,
     }
@@ -261,11 +263,19 @@ def make_stdlib(pool):
     for proved in [prove(it, pool) for it in standard_library(Path("library")).values()]:
         proved.result()
 
+    # The compiler's own header reader and writer use this generated crate. Take the stamp
+    # from the compiler that proved this bundle, including on a native ARM64 bootstrap.
+    with (STDLIB / "crates/core.rti").open("rb") as file:
+        stamp = re.fullmatch(rb"rattle ([0-9a-f]{16}) interface\n", file.readline())
+    if not stamp:
+        sys.exit("error: invalid compiler stamp in core.rti")
+    (STDLIB / "compiler_source.rt").write_bytes(b'pub const HASH: &[u8] = b"' + stamp[1] + b'";\n')
+
 
 def compiler_labels():
     """What most of our tools use of the compiler."""
     labels = ["codegen", "object"]
-    return [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header"]
+    return [f"compiler/backend/{it}" for it in labels] + [f"compiler/{it}" for it in ("base", "encoding", "interpreter", "limits", "mir", "resolve", "syntax", "types")] + ["compiler/backend/bodies:mir_library", "compiler/cli/header:file_header", "compiler/cli", "compiler/backend/link/versions:link_versions"]
 
 
 def make_on_compiler(name, root, labels):
@@ -279,6 +289,8 @@ def make_on_compiler(name, root, labels):
     crates = []
     for line in listed.stdout.splitlines():
         crate, *rest = line.split(" ")
+        if crate == "compiler_source":
+            rest[0] = str(STDLIB / "compiler_source.rt")
         if crate == "table_listings":
             rest[0] = str(STDLIB / "listings.rt")
         crates.append(f"{crate}={','.join(it for it in rest if it)}")

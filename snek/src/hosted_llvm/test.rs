@@ -1,29 +1,99 @@
 use super::*;
+use rattle_ir::syntax::Statement;
 #[cfg(any(
     all(target_os = "linux", target_arch = "x86_64"),
     all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
 ))]
 use std::process::Command;
 
-const FIXTURE: &[u8] = br#"{"hosted_version":1,"program":[{"function":{"body":[{"return":["u8","0"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"fixture::main","parameters":[],"result":"u8","variables":[]}}],"shims":[]}"#;
+const FIXTURE: &[u8] = br#"{"hosted_version":2,"provenance":{"kind":"unproved-mir","axioms":""},"program":[{"function":{"body":[{"return":["u8","0"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"fixture::main","parameters":[],"result":"u8","variables":[]}}],"shims":[]}"#;
 
 #[test]
 fn a_proven_build_needs_the_mir_of_its_proof() {
-    let check = |joined: Option<&str>, verdict: Option<&str>, is_proven| {
-        let [joined, verdict] = [joined, verdict].map(|it| it.map(str::as_bytes));
-        check_proven("a::main", joined, verdict, is_proven).map_err(|it| it.to_string())
+    let fixture: serde_json::Value = serde_json::from_slice(FIXTURE).unwrap();
+    let bare = |entry: &str, kind, axioms| {
+        let mut value = serde_json::json!({
+            "schema_version": pkg::SCHEMA_VERSION,
+            "program": fixture["program"],
+            "provenance": {"kind":kind, "axioms":axioms},
+        });
+        value["program"][0]["function"]["name"] = entry.into();
+        value
     };
-    assert!(check(Some("same"), Some("same"), true).unwrap().is_some());
-    // A proof that nobody asked for gives LLVM no facts.
-    assert!(check(Some("same"), Some("same"), false).unwrap().is_none());
-    assert!(check(None, None, false).unwrap().is_none());
-    for is_proven in [true, false] {
-        let error = check(Some("other"), Some("same"), is_proven).unwrap_err();
-        assert!(error.contains("isn't the one that was proven"), "{error}");
-    }
-    for (joined, verdict) in [(None, None), (Some("same"), None), (None, Some("same"))] {
-        let error = check(joined, verdict, true).unwrap_err();
-        assert!(error.contains("lacks the MIR"), "{error}");
+    for (entry, kind, axioms) in [
+        ("fixture::main", "proved-mir", ""),
+        ("snek_runner::hosted", "conditional-mir", "axiom spawn\n"),
+    ] {
+        let join = bare(entry, "unproved-mir", "");
+        let joined = join.to_string();
+        let verdict = bare(entry, kind, axioms).to_string();
+        let mut changed = join.clone();
+        changed["program"][0]["function"]["body"][0]["return"][1] = "1".into();
+        let changed = changed.to_string();
+        pkg::unproved_program(changed.as_bytes()).unwrap();
+        let check = |package: &str, joined: Option<&str>, verdict: Option<&str>, is_proven| {
+            let [joined, verdict] = [joined, verdict].map(|it| it.map(str::as_bytes));
+            check_proven(entry, package.as_bytes(), joined, verdict, is_proven)
+                .map_err(|it| it.to_string())
+        };
+        let (proof, _) = check(&joined, Some(&joined), Some(&verdict), true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(proof.program().provenance.axioms, axioms);
+        assert!(
+            check(&joined, Some(&joined), Some(&verdict), false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(check(&joined, None, None, false).unwrap().is_none());
+        for is_proven in [true, false] {
+            let error = check(&changed, Some(&changed), Some(&verdict), is_proven).unwrap_err();
+            assert!(error.contains("isn't the one that was proven"), "{error}");
+            let error = check(&changed, Some(&joined), Some(&verdict), is_proven).unwrap_err();
+            assert!(error.contains("hosted package differs"), "{error}");
+            let error = check(&joined, Some(&joined), Some(&joined), is_proven).unwrap_err();
+            assert!(error.contains("UnprovedMir is not a verdict"), "{error}");
+        }
+        let missing = |mut program: serde_json::Value| {
+            program["program"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({"missing":"fixture::absent"}));
+            program
+        };
+        let joined_missing = missing(join.clone());
+        let proven_missing = missing(bare(entry, kind, axioms));
+        let mut injected = joined_missing.clone();
+        injected["program"]
+            .as_array_mut()
+            .unwrap()
+            .push(bare("fixture::absent", "unproved-mir", "")["program"][0].clone());
+        let error = check(
+            &injected.to_string(),
+            Some(&joined_missing.to_string()),
+            Some(&proven_missing.to_string()),
+            true,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("duplicate item in hosted package"),
+            "{error}"
+        );
+        let other = if axioms.is_empty() {
+            bare(entry, "conditional-mir", "axiom foo\n")
+        } else {
+            bare(entry, "proved-mir", "")
+        };
+        let error = check(&joined, Some(&joined), Some(&other.to_string()), true).unwrap_err();
+        assert!(error.contains("expected"), "{error}");
+        for (joined_input, verdict) in [
+            (None, None),
+            (Some(joined.as_str()), None),
+            (None, Some(verdict.as_str())),
+        ] {
+            let error = check(&joined, joined_input, verdict, true).unwrap_err();
+            assert!(error.contains("lacks the MIR"), "{error}");
+        }
     }
 }
 
@@ -287,12 +357,16 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
     };
     args.swap(1, 2);
     assert!(
-        add_snek_runner_imports(&mut wrong, &mut interface)
+        wrong
+            .name_import("snek_runner::foreign::spawn", "#15d65fc119ea594f")
             .unwrap_err()
             .to_string()
             .contains("unsupported foreign call")
     );
-    let binding = add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    for (path, item, ..) in runner_imports() {
+        program.name_import(path, item).unwrap();
+    }
+    let binding = add_snek_runner_imports(&program, &mut interface).unwrap();
     let request = mir2llvm::Request {
         interface: Some(&interface),
         binding: Some(&binding),
@@ -313,13 +387,16 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
 fn snek_runner_imports_refuse_a_changed_mir_signature() {
     let mut interface = Interface::default();
     let mut program = runner_fixture();
-    add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    for (path, item, ..) in runner_imports() {
+        program.name_import(path, item).unwrap();
+    }
+    add_snek_runner_imports(&program, &mut interface).unwrap();
     program
         .functions
         .get_mut("snek_runner::foreign::extern-wait")
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I64);
-    let error = add_snek_runner_imports(&mut program, &mut interface).unwrap_err();
+    let error = add_snek_runner_imports(&program, &mut interface).unwrap_err();
     assert!(
         error
             .to_string()
@@ -330,7 +407,7 @@ fn snek_runner_imports_refuse_a_changed_mir_signature() {
         .get_mut("snek_runner::foreign::extern-wait")
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I32);
-    add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    add_snek_runner_imports(&program, &mut interface).unwrap();
 }
 
 #[test]

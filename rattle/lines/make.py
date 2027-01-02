@@ -44,18 +44,18 @@ def main():
     # Theirs too, since edits to `steps.py` would print the MIR of all programs again.
     script = """
         source bootstrap/steps.sh
-        for crate in $(crates compiler/driver) $(crates library/std); do
+        for crate in $(crates compiler/cli) $(crates library/std); do
             echo "$(name "$crate") $(root "$crate")" $(for dep in $(dependencies "$crate"); do name "$dep"; done)
         done"""
     listed = subprocess.run(["bash", "-euo", "pipefail", "-c", script], check=True, capture_output=True, text=True)
-    roots = {"table_listings": str(steps.STDLIB / "listings.rt"), "lower": str(marked(Path("/tmp/lower")))}
+    roots = {"compiler_source": str(steps.STDLIB / "compiler_source.rt"), "table_listings": str(steps.STDLIB / "listings.rt"), "lower": str(marked(Path("/tmp/lower")))}
     crates = {}
     for line in listed.stdout.splitlines():
         crate, *rest = line.split()
         if crate in roots:
             rest = [roots[crate], *(it for it in rest if not it.endswith(".rt"))]
         crates[crate] = ",".join(rest)
-    uses = "core,std,base,codegen,driver,encoding,engine,files,limits,mir,mir_library,object,pool,resolve,syntax"
+    uses = "core,std,base,cli,codegen,driver,encoding,engine,files,limits,mir,mir_library,object,pool,resolve,syntax"
     crates["lines"] = f"/ours/lines/src/main.rt,{uses}"
     library = ",".join(steps.standard_library(Path("library")))
     words = [f"{name}={rest}" for name, rest in crates.items()]

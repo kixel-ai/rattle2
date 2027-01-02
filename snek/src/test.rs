@@ -168,7 +168,7 @@ fn a_library_for_c_is_kept_and_not_run() {
 }
 
 #[test]
-fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs() -> Result<()> {
+fn a_hosted_proof_with_a_verdict_records_the_program_and_retires_its_outputs() -> Result<()> {
     let krate = |name: &str, root: &str, below: Vec<String>| Crate {
         folder: format!("rattle/{name}"),
         name: name.to_owned(),
@@ -182,12 +182,19 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
     let mut plan = Plan::new().for_hosted(true);
     plan.add(
         &[library, runner],
-        &Mode::HostedLinked { executable: None },
+        &Mode::HostedLinked {
+            executable: None,
+            committed: ("list.axioms".into(), None),
+        },
         &Logic::default(),
         &Tools::default(),
         None,
     )?;
-    assert!(plan.exports().is_empty());
+    assert!(
+        plan.exports()
+            .iter()
+            .any(|it| it.name == "snek_runner.mir.axioms")
+    );
     let programs: Vec<_> = plan
         .aims()
         .iter()
@@ -199,6 +206,7 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
         "helper",
         "snek_runner",
         "snek_runner.mir",
+        "snek_runner.mir.axioms",
         "snek_runner-unproved",
     ] {
         fs::write(out.path().join(name), b"old")?;
@@ -206,6 +214,7 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
     let older = take_outputs(&plan, out.path())?;
     assert!(!out.path().join("snek_runner").exists());
     assert!(!out.path().join("snek_runner.mir").exists());
+    assert!(!out.path().join("snek_runner.mir.axioms").exists());
     assert!(!out.path().join("snek_runner-unproved").exists());
     drop(older);
     assert_eq!(fs::read(out.path().join("helper"))?, b"old");
@@ -328,7 +337,7 @@ stack = 4096
         assert_eq!(is_partial, warns);
         let notes = outcome.notes.into_iter();
         let steps: Vec<_> = notes
-            .filter(|it| it.text.starts_with("its axioms aren't checked here"))
+            .filter(|it| it.text.starts_with("its foreign image is only checked"))
             .map(|it| it.step)
             .collect();
         assert_eq!(is_partial, !steps.is_empty());
@@ -366,6 +375,14 @@ stack = 4096
     host.hosted_requested = true;
     let (linked, _) = host.proving(&calls, None, Reader::Run(&host.store))?;
     assert!(matches!(linked, Mode::Linked(_)));
+    let inputs = host.read(&calls, &mut BTreeMap::new())?;
+    let mut plan = Plan::new();
+    plan.add(&inputs, &linked, &host.logic, &host.tools, None)?;
+    let out = tempfile::tempdir()?;
+    let earlier = out.path().join("calls-unproved");
+    fs::write(&earlier, b"hosted")?;
+    drop(take_outputs(&plan, out.path())?);
+    assert_eq!(fs::read(earlier)?, b"hosted");
     let request = Mode::Prove {
         executable: Some(Level::Default),
     };

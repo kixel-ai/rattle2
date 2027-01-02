@@ -644,10 +644,11 @@ fn proof_program<'a>(plan: &'a Plan, aim: &'a Aim) -> Option<&'a str> {
 
 /// Even a proof with no exports invalidates an earlier executable and MIR.
 fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
-    let exports = plan
-        .exports()
-        .iter()
-        .map(|it| it.name.trim_end_matches(".mir"));
+    let exports = plan.exports().iter().map(|it| {
+        it.name
+            .trim_end_matches(".mir.axioms")
+            .trim_end_matches(".mir")
+    });
     let programs = plan
         .aims()
         .iter()
@@ -656,11 +657,18 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
     for program in exports.chain(programs).collect::<BTreeSet<_>>() {
         older.take(&out.join(program))?;
         older.take(&out.join(format!("{program}.mir")))?;
+        older.take(&out.join(format!("{program}.mir.axioms")))?;
     }
-    // Hosted foreign executables are explicitly unproved. The proof-only
-    // pass has no export yet, but a failure must retire the old build too.
+    // A failed conditional MIR proof must retire the hosted executable too.
     for aim in plan.aims() {
-        if matches!(aim.claim, Claim::Conditional { axioms: None, .. })
+        if matches!(aim.claim, Claim::Conditional { .. })
+            && aim
+                .needs
+                .iter()
+                .filter_map(|id| plan.step(*id))
+                .any(|step| {
+                    step.kind == Kind::Verdict && step.command.iter().any(|word| word == "--mir")
+                })
             && let Some(program) = proof_program(plan, aim)
         {
             older.take(&out.join(format!("{program}-unproved")))?;
@@ -793,7 +801,7 @@ impl Host {
         }
     }
 
-    /// Only hosts that cannot link native images may omit the foreign verdict.
+    /// Only hosts that cannot link native images use a MIR verdict for foreign programs.
     fn hosted_by_default(&self) -> bool {
         !self.tools.native_x64
     }
@@ -848,7 +856,13 @@ impl Host {
         };
         let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
         if self.hosted_by_default() {
-            return Ok((Mode::HostedLinked { executable }, missing));
+            return Ok((
+                Mode::HostedLinked {
+                    executable,
+                    committed: foreign.axioms,
+                },
+                missing,
+            ));
         }
         Ok((Mode::Linked(foreign), missing))
     }
@@ -1446,8 +1460,7 @@ impl Host {
             };
             if let (Mode::HostedLinked { .. }, Some(last), None) = (&own, crates.last(), proved) {
                 foreign_image_unchecked = true;
-                let why =
-                    "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n";
+                let why = "its foreign image is only checked on x86-64 Linux\n";
                 notes.push(Note {
                     step: last.name().to_owned(),
                     text: why.to_owned(),

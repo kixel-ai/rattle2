@@ -84,7 +84,14 @@ impl World {
         let (mut plan, mut asks) = (Plan::new(), Asks::default());
         plan.add(told, mode, &self.host.logic, &self.host.tools, None)
             .expect("a plan");
-        asks.note(&plan, told, mode, None).expect("its crates");
+        let declared = matches!(mode, Mode::HostedLinked { .. }).then(|| manifest::Foreign {
+            image: "unused.sh".into(),
+            sources: vec![],
+            axioms: "list.axioms".into(),
+            stack: 4096,
+        });
+        asks.note(&plan, told, mode, declared.as_ref())
+            .expect("its crates");
         (plan, asks)
     }
 
@@ -257,41 +264,132 @@ fn a_foreign_declaration_can_not_be_hidden() {
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_hosted_program_stays_conditional_after_removing_the_last_extern() {
     let world = World::new(TWO);
-    let (plan, asks) = world.plan(&world.crates(2), &Mode::HostedLinked { executable: None });
-    let (said, passed) = world.says(&plan, &asks, Action::Prove);
-    assert!(passed, "{said:?}");
-    if crate::is_native() {
-        assert_eq!(said, Verdict::Wrong);
-    } else {
-        assert_eq!(said, Verdict::Conditional(vec![], None));
+    // There is no verdict sidecar. Only an explicitly empty committed list agrees.
+    for list in [None, Some(""), Some("axiom top::gone\n")] {
+        let digest = list.map(|text| {
+            fs::write(world.disk.path().join("top/list.axioms"), text).unwrap();
+            world.host.store.add_bytes(text.as_bytes()).unwrap()
+        });
+        let (plan, asks) = world.plan(
+            &world.crates(2),
+            &Mode::HostedLinked {
+                executable: None,
+                committed: ("list.axioms".into(), digest),
+            },
+        );
+        let (said, passed) = world.says(&plan, &asks, Action::Prove);
+        if list != Some("") {
+            let comparison = plan
+                .steps()
+                .position(|(_, step)| step.kind == Kind::Axioms)
+                .unwrap();
+            assert!(!passed, "{list:?}: {said:?}");
+            assert_eq!(said, Verdict::Failed(vec![comparison], vec![]));
+        } else if crate::is_native() {
+            assert!(passed);
+            assert_eq!(said, Verdict::Wrong);
+        } else {
+            assert!(passed);
+            assert_eq!(said, Verdict::Conditional(vec![], None));
+        }
     }
 }
 
 #[test]
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
-fn only_the_hosted_entry_accepts_theorem_and_typing_without_an_image() {
+fn only_the_hosted_entry_accepts_a_conditional_mir_verdict_without_an_image() {
     let world = World::new(TWO);
+    // Use the pinned compiler's assembly proof, adding one C call so the
+    // verdict has both machine code and a named conditional contract.
+    let example = world
+        .host
+        .library
+        .pins
+        .checkout
+        .join("rattle/tests/programs/assembly/fma");
+    let top = world.disk.path().join("top");
+    fs::create_dir(top.join("specs")).unwrap();
+    fs::copy(example.join("specs/Lib.antt"), top.join("specs/Lib.antt")).unwrap();
+    let proof = fs::read_to_string(example.join("proofs/Lib.antt")).unwrap();
     fs::write(
-        world.disk.path().join("top/src/main.rt"),
-        "unsafe extern \"C\" { safe fn far() -> u8; }\nfn main() -> u8 { far() }\n",
+        top.join("proofs/Lib.antt"),
+        proof.replace("Rattle.fma.", "Rattle.top."),
     )
     .unwrap();
+    let source = fs::read_to_string(example.join("src/main.rt")).unwrap();
+    let (functions, _) = source.rsplit_once("#[unconfined]").unwrap();
+    fs::write(
+        top.join("src/main.rt"),
+        format!("{functions}unsafe extern \"C\" {{ safe fn far() -> u8; }}\n#[unconfined]\nfn main() -> u8 {{ if seven() != 0 {{ far() }} else {{ 0 }} }}\n"),
+    ).unwrap();
     let told = world.crates(2);
-    let (plan, asks) = world.plan(&told, &Mode::HostedLinked { executable: None });
+    let (plan, asks) = world.plan(
+        &told,
+        &Mode::HostedLinked {
+            executable: None,
+            committed: ("list.axioms".into(), None),
+        },
+    );
+    let (_, step) = plan
+        .steps()
+        .find(|(_, it)| it.kind == Kind::Verdict)
+        .unwrap();
+    assert!(!step.command.iter().any(|it| it == "--image"));
+    assert_eq!(step.outputs, ["proofs/top.mir", "proofs/top.mir.axioms"]);
+    // The verdict is cached and its list remains available even when the
+    // comparison fails. Supplying that exact list fixes only the last step.
+    let session = Session::new(&plan, world.host.toolchain.clone(), Policy::Reuse, 4);
+    let (session, printed, verdicts) = world
+        .host
+        .drive(session, Action::Prove, &asks, &BTreeMap::new(), |_| {
+            Ok(None)
+        })
+        .unwrap();
+    let id = plan
+        .steps()
+        .find(|(_, it)| it.kind == Kind::Verdict)
+        .unwrap()
+        .0;
+    let digest = session.outputs(id).unwrap()["proofs/top.mir.axioms"];
+    let mut said = verdicts.unwrap().0;
+    let comparison = plan
+        .steps()
+        .position(|(_, step)| step.kind == Kind::Axioms)
+        .unwrap();
+    assert_eq!(said.pop(), Some(Verdict::Failed(vec![comparison], vec![])));
+    assert!(
+        printed
+            .texts
+            .values()
+            .any(|text| text.contains("> axiom top::far"))
+    );
+    let list = fs::read(world.host.store.file(digest).unwrap()).unwrap();
+    fs::write(top.join("list.axioms"), list).unwrap();
+    let (plan, asks) = world.plan(
+        &told,
+        &Mode::HostedLinked {
+            executable: None,
+            committed: ("list.axioms".into(), Some(digest)),
+        },
+    );
     let (said, passed) = world.says(&plan, &asks, Action::Prove);
     assert!(passed, "{said:?}");
+    // Once every step passes, the native runner must still refuse the image-free plan.
     if crate::is_native() {
         assert_eq!(said, Verdict::Wrong);
         return;
     }
-    assert_eq!(said, Verdict::Conditional(vec!["top".to_owned()], None));
+    assert!(
+        matches!(said, Verdict::Conditional(ref names, Some(_)) if names == &["top"]),
+        "{said:?}"
+    );
 
     // The very same theorem bytes from a file do not establish that this plan proved them.
     let cut = world.cut(
         &plan,
         &asks,
         Action::Prove,
-        |step| step.kind == Kind::Typing && step.crate_name == "top",
+        |step| step.kind == Kind::Verdict && step.crate_name == "top",
         "top.theorem",
     );
     let (said, passed) = world.says(&cut, &asks, Action::Prove);

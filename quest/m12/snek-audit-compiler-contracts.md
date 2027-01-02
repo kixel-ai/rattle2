@@ -44,10 +44,6 @@ Implementation steps once `Required` clears:
    - **SMT-validated:** unchanged (`mir2llvm-tv` is untouched).
    - **Tested only:** `no-witness` / `unknown` classification, `contract-list` v1 validation and diffs, `--freeze-specs` (`specs/`, `lemmas/`, `proofs/Impls*`, `Allows.antt`, `Guarantee.antt`, `.axioms`) git diffs, JSON parsing, CLI policy flags, and `just ci`.
 
-## Required
-
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - bumps `[rattle].commit` past `kixel-ai/rattle` PR #52 (`97cb6e22355df27ae912ef9bdeeab06002b8bee3`) with rebuilt 3-platform `stdlib` bundles
-
 ## Closes
 
 - [Add snek audit for weak-contract detection and spec-freeze checking](https://github.com/kixel-ai/snek/issues/838)

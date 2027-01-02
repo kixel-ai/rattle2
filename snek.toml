@@ -14,7 +14,7 @@ skipped = ["rattle/corpus"]
 
 # The Rattle that proves all of them, by its commit in https://github.com/kixel-ai/rattle.
 [rattle]
-commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
+commit = "0944fcab17ab7c394380f1c226e29b43b68deabc"
 
 # For each host, the compiler of that commit, and the bundle of it with its logic and standard library, checked and proven there.
 # `just stdlib` builds the bundles of x86-64 Linux and macOS, and `just packages` and then `just stdlib-arm64` the ARM64 Linux one.
@@ -25,20 +25,20 @@ commit = "02de178b9799f273b1f11f84d6f565fd8d326263"
 #
 # `just bootstrap` built this compiler, and others got the same file: https://github.com/anthropics/rattle/issues/13
 [rattle.hosts.x86_64-linux]
-compiler = "25a3940b57e9a25d235044d48c39a8138f59a3fd089693214806438998d8fd64"
-stdlib = "852cb01cb44b8a28d4e028cf26ba80158e66c068c591477698773abb26357c47"
-manifest = "67989e68802f9173360e779e05470f325068b1f197ec52fb2c105436a2189dba"
+compiler = "615f4b889466c8b01cc9e865d5b1f0548fd45914e8a23af58d22538330cdd877"
+stdlib = "a7ec5a257550f51f44b2d59c15cd3a18b76a3cdc97a98bd9761886fc626ec4b4"
+manifest = "6f1980b00663ab320f754b4b22a9691dd85f6f5aa8a228099cadfcbeadab9d6d"
 
 # `mir2llvm` compiled this one from the MIR of the same source (docs/proving.md#the-arm64-bundle). Its bundle also has our tools.
 [rattle.hosts.aarch64-linux]
-compiler = "3778dbb6ce548530f7918a315d531272d29c4626d535b08f36b1de11710a922b"
-stdlib = "668439bf1ae989a810fc4daec3168a11c45b73d25261eb0b72165c4e4488fbd6"
-manifest = "a872ed8f7f4938785b7da322046c0e0aaf28560ce66e95f3eb010c9a689a8d13"
+compiler = "90881446b3084c2b48eb270aaed5a4bddc3e0b9efedd9ef621c345539f7cf8f7"
+stdlib = "22bc03f49818d7c9a644555c910d9294de406457bebf28779ffcbcd60b1aa439"
+manifest = "864c1c43747e0c024e537929c63f957d3b00c4041248730989819d5af286d97e"
 
 [rattle.hosts.aarch64-darwin]
-compiler = "33302ba6e5e811150b1213bc8830bfbdab4272d8a60b0a5e83bae7ee85c99d2e"
-stdlib = "9518caeb7f86d3f307be9fca9486687d4338137200460a5153ff819e5335aa33"
-manifest = "758140526cb8c600d873b7a6e4ff08dd97c15364f7c625ba955c37fca4f41a23"
+compiler = "8e3957a03f62f250d1a945c9d820347ce9a627226d0602441d27f98962e77247"
+stdlib = "72ad88833cead3f7d9290d792c6fa631467963516927d0032acd3fdb1f42029a"
+manifest = "1ab587015af977fd7a43bd1f3093fa4fd2dcaa8f585514f6325d65cac12b72eb"
 
 # What the crates port, or are compared with, by the commit that each was ported from.
 [upstream.moq]

@@ -3,6 +3,7 @@
 //! It is one line-broken JSON object, whose keys are in order at each level, so one proof has one text and one hash:
 //!
 //! - `schema_version` is [`SCHEMA_VERSION`]. This refuses any other.
+//! - `provenance` carries the authenticated MIR kind and exact axiom list. It is required even for unproved inputs.
 //! - `program` has the items of the MIR, each a function, type, impl, static or thread-local. Their order is that in which
 //!   `mirtext` reached them. Words such as `add.strict` are what Rattle's semantics calls something, and the bits of a
 //!   constant are a string, as they can be more than 64.
@@ -37,7 +38,53 @@ pub use hosted::{HOSTED_VERSION, hosted};
 type Result<T> = std::result::Result<T, String>;
 
 /// The only version that this reads. `SCHEMA_VERSION` in `rattle/mirtext/src/main.rt` is the one that is written.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
+
+/// The kind repeated inside the checksummed MIR payload. A package must itself
+/// come from a trusted verdict or a verified digest before relying on this.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum MirKind {
+    ProvedMir,
+    ConditionalMir,
+    #[default]
+    UnprovedMir,
+}
+
+/// The exact text of the verdict's axiom list travels with its kind.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Provenance {
+    pub kind: MirKind,
+    pub axioms: String,
+}
+
+impl Provenance {
+    fn validate(&self) -> Result<()> {
+        match self.kind {
+            // Rattle permits independently trusted logic axioms on this
+            // kind. Snek has no policy for accepting such assumptions.
+            MirKind::ProvedMir if !self.axioms.is_empty() => {
+                Err("ProvedMir with logic axioms is unsupported".into())
+            }
+            MirKind::ConditionalMir if self.axioms.trim().is_empty() => {
+                Err("ConditionalMir has no axioms".into())
+            }
+            MirKind::UnprovedMir if !self.axioms.is_empty() => {
+                Err("UnprovedMir cannot attest axioms".into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn require_verdict(&self) -> Result<()> {
+        self.validate()?;
+        if self.kind == MirKind::UnprovedMir {
+            return Err("UnprovedMir is not a verdict".into());
+        }
+        Ok(())
+    }
+}
 
 /// The MIR of a proven crate, and its public items.
 #[derive(Clone, Debug)]
@@ -109,11 +156,27 @@ impl Package {
     /// Reads what `mirtext package` wrote.
     pub fn read(json: &[u8]) -> Result<Package> {
         let whole: Whole = parse(json)?;
-        let interface = Interface {
-            targets: whole.targets,
-            ..whole.interface
-        };
-        for (path, it) in &interface.types {
+        whole.provenance.require_verdict()?;
+        Self::decode(whole)
+    }
+
+    /// Explicitly permits a package without a verdict for tooling and tests.
+    pub fn read_unproved(json: &[u8]) -> Result<Package> {
+        Self::decode(parse(json)?)
+    }
+
+    fn decode(mut whole: Whole<'_>) -> Result<Package> {
+        let interface = whole.checked_interface()?;
+        Ok(Package {
+            program: decode::program(&whole.program, whole.provenance)?,
+            interface,
+        })
+    }
+}
+
+impl Whole<'_> {
+    fn checked_interface(&mut self) -> Result<Interface> {
+        for (path, it) in &self.interface.types {
             if it.variances.len() != it.lifetimes.len() {
                 return Err(format!(
                     "this package is damaged: {path} has {} variances for {} lifetimes",
@@ -122,27 +185,104 @@ impl Package {
                 ));
             }
         }
-        Ok(Package {
-            program: decode::program(&whole.program)?,
-            interface,
-        })
+        self.interface.targets = std::mem::take(&mut self.targets);
+        Ok(std::mem::take(&mut self.interface))
     }
 }
 
 /// Reads only what `mirtext program` wrote. Full packages require [`Package::read`].
 pub fn program(json: &[u8]) -> Result<Program> {
-    decode::program(&parse::<Bare>(json)?.program)
+    let bare: Bare = parse(json)?;
+    bare.provenance.require_verdict()?;
+    decode::program(&bare.program, bare.provenance)
+}
+
+/// Explicitly permits unproved entries, including marked MIR and joined bodies.
+pub fn unproved_program(json: &[u8]) -> Result<Program> {
+    let bare: Bare = parse(json)?;
+    decode::program(&bare.program, bare.provenance)
+}
+
+/// Compare every wire item, including missing items and constructs not yet
+/// supported by the translators. The package also contains the thread finalizer.
+pub fn compare_joined(
+    entry: &str,
+    joined: &[u8],
+    verdict: &[u8],
+    package: &[u8],
+    expected: MirKind,
+) -> Result<(Program, Option<Interface>)> {
+    let proven: Bare = parse(verdict)?;
+    proven.provenance.require_verdict()?;
+    if proven.provenance.kind != expected {
+        return Err(format!(
+            "expected {expected:?}, got {:?}",
+            proven.provenance.kind
+        ));
+    }
+    let joined: Bare = parse(joined)?;
+    joined.provenance.validate()?;
+    if joined.provenance.kind != MirKind::UnprovedMir {
+        return Err("the joined bodies must be UnprovedMir".into());
+    }
+    if joined.program != proven.program {
+        return Err("the joined MIR isn't the one that was proven".into());
+    }
+    if !joined
+        .program
+        .iter()
+        .any(|it| matches!(it, wire::Item::Function(f) if f.name == entry))
+    {
+        return Err(format!("the verdict lacks entry {entry}"));
+    }
+    let header: Version = parse(package)?;
+    let (items, provenance, interface) = if header.interface.is_some() {
+        let mut it: Whole = parse(package)?;
+        let interface = it.checked_interface()?;
+        (it.program, it.provenance, Some(interface))
+    } else {
+        let it: Bare = parse(package)?;
+        (it.program, it.provenance, None)
+    };
+    if provenance != joined.provenance {
+        return Err("the hosted package must come from the unproved join".into());
+    }
+    let mut packed = std::collections::HashMap::new();
+    for item in &items {
+        if packed.insert(item.key(), item).is_some() {
+            return Err(format!(
+                "duplicate item in hosted package: {:?}",
+                item.key()
+            ));
+        }
+    }
+    for item in &joined.program {
+        if packed.get(&item.key()) != Some(&item) {
+            return Err(format!(
+                "the hosted package differs from the joined MIR at {:?}",
+                item.key()
+            ));
+        }
+    }
+    Ok((decode::program(&items, proven.provenance)?, interface))
+}
+
+fn items(json: &[u8]) -> Result<(Vec<wire::Item<'_>>, Provenance)> {
+    let header: Version = parse(json)?;
+    if header.interface.is_some() {
+        let it: Whole = parse(json)?;
+        Ok((it.program, it.provenance))
+    } else {
+        let it: Bare = parse(json)?;
+        Ok((it.program, it.provenance))
+    }
 }
 
 /// The text of the MIR in either, as [`crate::parse`] reads it. With `functions`, it is only that of
 /// these, and of the types that they name.
 pub fn text(json: &[u8], functions: &[String]) -> Result<String> {
-    let header: Version = parse(json)?;
-    let items = if header.interface.is_some() {
-        parse::<Whole>(json)?.program
-    } else {
-        parse::<Bare>(json)?.program
-    };
+    let (items, provenance) = items(json)?;
+    provenance.validate()?;
     if functions.is_empty() {
         Ok(text::all(&items))
     } else {
@@ -155,6 +295,7 @@ pub fn text(json: &[u8], functions: &[String]) -> Result<String> {
 struct Whole<'a> {
     #[serde(rename = "schema_version")]
     _version: u32,
+    provenance: Provenance,
     #[serde(borrow)]
     program: Vec<wire::Item<'a>>,
     interface: Interface,
@@ -171,6 +312,7 @@ type Metadata = BTreeMap<String, IgnoredAny>;
 struct Bare<'a> {
     #[serde(rename = "schema_version")]
     _version: u32,
+    provenance: Provenance,
     #[serde(borrow)]
     program: Vec<wire::Item<'a>>,
 }

@@ -632,6 +632,18 @@ static int status_at(unsigned dir, const char *path, struct stat *s, unsigned fl
 }
 #endif
 
+// The standard library probes descriptors 0..2 on entry, replacing closed ones with /dev/null.
+// Only Linux F_GETFD (1) has this signature. Never forward an arbitrary command to variadic fcntl.
+long mir2llvm_sys_fcntl_getfd(unsigned fd, unsigned command) {
+  if (command != 1) return -EINVAL;
+  if (fd > INT_MAX) return -EBADF;
+  return result(fcntl((int)fd, F_GETFD));
+}
+
+long mir2llvm_sys_open(const char *path, unsigned flags, unsigned mode, size_t path_size) {
+  return mir2llvm_sys_openat((unsigned)-100, path, flags, mode, path_size);
+}
+
 // struct stat as read by Rattle, including padding. Its buffer can have byte alignment.
 struct x86_stat {
   uint64_t dev, ino, nlink;

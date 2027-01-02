@@ -16,6 +16,23 @@ pub enum Item<'a> {
     Missing(&'a str),
 }
 
+impl<'a> Item<'a> {
+    pub(super) fn key(&self) -> (std::mem::Discriminant<Self>, &'a str) {
+        let name = match self {
+            // A missing function occupies the same name as a definition.
+            Self::Function(it) => {
+                return (std::mem::discriminant(&Self::Missing(it.name)), it.name);
+            }
+            Self::Type(it) => it.name,
+            Self::Impl(it) => it.name,
+            Self::Static(it) => it.name,
+            Self::ThreadLocal(it) => it.name,
+            Self::Missing(it) => it,
+        };
+        (std::mem::discriminant(self), name)
+    }
+}
+
 #[derive(Debug, PartialEq, Derive)]
 #[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
 pub struct Function<'a> {

@@ -66,7 +66,7 @@ XDG_CACHE_HOME=$compare rattle/snek.sh status --json | jq -S . >"$work/rattle.js
 diff "$work/rust.json" "$work/rattle.json"
 if [ "$arch" = ARM64 ]; then
 	jq -e '[.[] | select(.target == "mir" and (.crate == "rattle/native_ffi" or .crate == "rattle/snek_runner"))]
-		| length == 2 and all(.[]; .foreign_image_unchecked and .status == "conditional" and (has("list") | not))' "$work/rattle.json" >/dev/null
+		| length == 2 and all(.[]; .foreign_image_unchecked and .status == "conditional" and has("list") and (.axioms | length > 0))' "$work/rattle.json" >/dev/null
 fi
 # The same answer with each receipt checked again.
 XDG_CACHE_HOME=$compare rattle/snek.sh status --json | jq -S . | diff "$work/rust.json" -

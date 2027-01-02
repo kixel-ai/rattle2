@@ -115,7 +115,7 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
     let ours = ours.map(|(name, folder)| (format!("crates/{name}/"), folder.clone()));
     let library = ("rattle/rattle/library/".to_owned(), "library".to_owned());
     let folders: Vec<_> = ours.chain([library]).collect();
-    let marked = pkg::program(&read("marked.json")?).map_err(|it| anyhow!(it))?;
+    let marked = pkg::unproved_program(&read("marked.json")?).map_err(|it| anyhow!(it))?;
     let marks = marks::marks(marked, &proven);
     let written = String::from_utf8(read("lines")?)?;
     Lines::joined(marks, &written, &folders).map_err(|it| anyhow!(it))

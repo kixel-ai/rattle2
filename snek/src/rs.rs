@@ -284,7 +284,7 @@ fn fresh_target(repo: &Repo, manifest: &Manifest, target: &Target) -> Result<()>
 
 /// The Rust of these functions, whose MIR `mirtext program` printed.
 fn translate(json: &[u8], entries: &[String]) -> Result<String> {
-    let program = rattle_ir::pkg::program(json).map_err(|it| anyhow!(it))?;
+    let program = rattle_ir::pkg::unproved_program(json).map_err(|it| anyhow!(it))?;
     mir2rs::translate_for_testing(&program, entries).map_err(|it| anyhow!(it))
 }
 

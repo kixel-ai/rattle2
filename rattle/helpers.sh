@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 for helper in join hosted_mir mirtext interpret lines; do
 	case $helper in
 	join) sources=(rattle/corpus/join/src) ;;
-	hosted_mir) sources=(rattle/hosted/make.py rattle/hosted/src rattle/mirtext/src/{json,names,print}.rt) ;;
+	hosted_mir) sources=(rattle/hosted/make.py rattle/hosted/src rattle/mirtext/src/{file,json,names,print}.rt) ;;
 	mirtext) sources=(rattle/mirtext/src) ;;
 	interpret) sources=(rattle/interpret/src rattle/interpret.sh) ;;
 	lines) sources=(rattle/lines/src rattle/lines/make.py) ;;

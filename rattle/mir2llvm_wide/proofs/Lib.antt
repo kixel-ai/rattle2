@@ -398,7 +398,12 @@ unfolding signed_quotient
 __divti3-returns known = grind (signed, known.divrem-quotient.ensures.value, div-add-mod, lt-div-mul-add)
 pub __modti3-returns : __modti3-returns-goal
 unfolding signed_remainder
-__modti3-returns known = grind (signed, known.divrem-rest.ensures.value, div-add-mod, lt-div-mul-add)
+__modti3-returns known nonzero =
+    let rest = known.divrem-rest.result.1 in
+    let exact : rest ≡ magnitude known.args.of % magnitude known.args.by =
+      grind (known.divrem-rest.ensures.value, div-add-mod, lt-div-mul-add) in
+    let fits : rest < 2 ^ 127 = grind (known.divrem-rest.ensures.value) in
+    grind (signed, exact, fits)
 
 pub halves-returns : halves-returns-goal
 halves-returns known = grind (bit_and-two-pow-sub-one 32 known.args.x, div-add-mod known.args.x (2 ^ 32))

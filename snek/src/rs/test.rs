@@ -230,3 +230,58 @@ fn a_package_says_that_its_stand_ins_are_trusted() {
     assert!(root("stand-ins = { tls = \"ours::tls\" }").contains(word));
     assert!(!root("").contains("conditional"));
 }
+
+/// Both production loaders must refuse unproved MIR even with a valid package digest.
+#[cfg(feature = "llvm")]
+#[test]
+fn unproved_mir_cannot_supply_either_translator() -> Result<()> {
+    use rattle_ir::proof;
+    const CHILD: &str = "SNEK_UNPROVED_PACKAGE_TEST";
+    if let Some(folder) = std::env::var_os(CHILD) {
+        let folder = Path::new(&folder);
+        let error = mir2rs::load(folder).unwrap_err();
+        assert!(error.contains("UnprovedMir is not a verdict"), "{error}");
+        let options = mir2llvm::NativeOptions::new(mir2llvm::NativeTarget::LinuxX64);
+        let error = mir2llvm::library::module(folder, &mir2llvm::Binding::default(), &options)
+            .expect_err("an unproved library");
+        assert!(error.contains("UnprovedMir is not a verdict"), "{error}");
+        fs::write(folder.join("rejected"), b"")?;
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let folder = root.path();
+    let store = folder.join("snek/mir");
+    fs::create_dir_all(&store)?;
+    fs::create_dir(folder.join("mir"))?;
+    let mut json: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../mir2llvm/src/mir2llvm_wide.rpkg.json"
+    ))?;
+    json["schema_version"] = rattle_ir::pkg::SCHEMA_VERSION.into();
+    json["provenance"] = serde_json::json!({"kind":"unproved-mir","axioms":""});
+    let bytes = serde_json::to_vec(&json)?;
+    rattle_ir::pkg::Package::read_unproved(&bytes).expect("valid unproved input");
+    let hash = proof::hash_of(&bytes);
+    fs::write(
+        store.join(proof::file_name(&hash)),
+        zstd::encode_all(bytes.as_slice(), 1)?,
+    )?;
+    fs::write(folder.join("mir/sources.sha256"), b"")?;
+    fs::write(
+        folder.join(proof::HASH),
+        format!(
+            "{hash}  rpkg.json\n{}  sources.sha256\n",
+            proof::hash_of(b"")
+        ),
+    )?;
+    assert_eq!(proof::json_from(&store, folder).unwrap(), bytes);
+    let status = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "rs::test::unproved_mir_cannot_supply_either_translator",
+        ])
+        .env(CHILD, folder)
+        .env("XDG_CACHE_HOME", folder)
+        .status()?;
+    assert!(status.success() && folder.join("rejected").exists());
+    Ok(())
+}

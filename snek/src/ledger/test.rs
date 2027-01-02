@@ -41,7 +41,10 @@ fn proof_flag_lists_match_the_rattle_ledger() {
     let options = &known("names_files") | &known("is_setting");
     assert_eq!(options, BTreeSet::from(OPTIONS));
     assert_eq!(known("is_assuming"), BTreeSet::from(ASSUMING));
-    // Each option that it names is in one of those.
+    // Build-only flags are never allowed, even for a conditional proof.
+    assert!(!options.contains("--unproved"));
+    assert!(!known("is_assuming").contains("--unproved"));
+    // Each proof option that it names is in one of those.
     assert_eq!(
         COMMAND.matches("pub const AN_").count(),
         OPTIONS.len() + ASSUMING.len()

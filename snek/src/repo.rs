@@ -572,8 +572,8 @@ impl Repo {
         (!self.root.join(path).join("snek.toml").exists()).then_some(files)
     }
 
-    /// Reads what the crate in this folder says of its foreign code. Also returns what it names that isn't there, which
-    /// makes a proof stale, and without which there is no new one.
+    /// Missing image sources prevent planning. A missing list is an input to the
+    /// axiom comparison so that the verdict can still show what to commit.
     pub fn foreign(
         &self,
         folder: &str,
@@ -595,10 +595,7 @@ impl Repo {
         let axioms = format!("{}/{}", self.path(folder), declared.axioms);
         let list = match fs::read(self.root.join(&axioms)) {
             Ok(it) => Some(store.add_bytes(&it)?),
-            Err(it) if it.kind() == std::io::ErrorKind::NotFound => {
-                missing.push(axioms);
-                None
-            }
+            Err(it) if it.kind() == std::io::ErrorKind::NotFound => None,
             Err(it) => return Err(it).with_context(|| format!("can't read {axioms}")),
         };
         let foreign = Foreign {
@@ -1444,6 +1441,7 @@ pub(crate) fn helper_source_hash(name: &str) -> Result<Digest> {
     if name == "hosted_mir" {
         for path in [
             "hosted/make.py",
+            "mirtext/src/file.rt",
             "mirtext/src/json.rt",
             "mirtext/src/names.rt",
             "mirtext/src/print.rt",
@@ -1516,6 +1514,7 @@ fn helper_source_hash_at(checkout: &Path, name: &str) -> Result<Digest> {
     if name == "hosted_mir" {
         for path in [
             "hosted/make.py",
+            "mirtext/src/file.rt",
             "mirtext/src/json.rt",
             "mirtext/src/names.rt",
             "mirtext/src/print.rt",

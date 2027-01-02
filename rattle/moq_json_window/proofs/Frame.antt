@@ -19,6 +19,7 @@ from Rattle.moq_json_window.crate.needs use
     frame-fields-first-records-requires-goal,
     frame-fields-first-start-requires-goal,
     frame-fields-returns-goal,
+    frame-fields-returns-then-is_empty-goal,
     frame-fields-returns-then-is_empty-2-goal,
     frame-fields-returns-then-is_empty-3-goal,
     frame-fields-returns-then-not-is_empty-goal,
@@ -138,6 +139,14 @@ pub frame-fields-first-offset-requires {𝓁} : frame-fields-first-offset-requir
 frame-fields-first-offset-requires known =
     contents_first 7 _ (contents_of 7 _ known.requires known.if-tag-ne7.is omega)
       (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+
+pub frame-fields-returns-then-is_empty {𝓁} : frame-fields-returns-then-is_empty-goal {𝓁}
+frame-fields-returns-then-is_empty known =
+    (known.if-tag-eq8.is, λ array m is _.
+      elim known.after-if-tag-ne7-2.branch [
+      | inl way ↦ absurd (way.if-tag-ne7.is array)
+      | inr way ↦ place_missed 2 m _ is (is_nil _ _ way.is_empty.ensures.value way.if-is_empty.is)
+      ])
 
 pub frame-fields-returns-then-is_empty-2 {𝓁} : frame-fields-returns-then-is_empty-2-goal {𝓁}
 frame-fields-returns-then-is_empty-2 known =

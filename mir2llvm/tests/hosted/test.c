@@ -288,7 +288,16 @@ static void io_checks(void) {
 }
 
 static void directory_checks(void) {
+  int stream = (int)mir2llvm_sys_open("/dev/null", 0x102, 0, sizeof "/dev/null");
+  assert(stream >= 0 && mir2llvm_sys_fcntl_getfd(stream, 1) == 0);
+  assert(fcntl(stream, F_SETFD, FD_CLOEXEC) == 0);
+  assert(mir2llvm_sys_fcntl_getfd(stream, 1) == 1);
+  assert(mir2llvm_sys_fcntl_getfd(stream, 2) == -EINVAL);
+  assert(!mir2llvm_sys_close(stream));
+  assert(mir2llvm_sys_fcntl_getfd(stream, 1) == -EBADF);
+
   unsigned invalid = (unsigned)INT_MAX + 1;
+  assert(mir2llvm_sys_fcntl_getfd(invalid, 1) == -EBADF);
   unsigned char out[256];
   assert(mir2llvm_sys_openat(invalid, "/", 0, 0, 2) == -EBADF);
   assert(mir2llvm_sys_newfstatat(invalid, "/", out, 0, 2) == -EBADF);

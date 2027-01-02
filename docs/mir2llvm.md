@@ -41,7 +41,7 @@
 
 **`snek c --simd-report` lists each vector operation that goes lane by lane**, by its function and statement in the MIR, with the reason, and with the line for a crate that has a `lines.sha256`. For another processor, take `cargo run -p mir2llvm --example emit -- rattle/CRATE --simd-report --cpu haswell`, or `--features +ssse3`. Only the processors and features on [our lists](../mir2llvm/src/processor.rs) have a name there, and `just llvm gate` compares those with what `clang` says of each. An unknown one is refused, and so is one of another architecture. **A processor by itself also brings its instructions:** `--cpu x86-64-v3` uses `pdep` and `pext`.
 
-**What goes together is checked before LLVM runs, and is tested.** [`Facts`](../mir2llvm/src/options.rs) need a [`ProvenProgram`](../mir2llvm/src/witness.rs), which only a verified package, or joined MIR that equals its verdict's byte for byte, gives. `assume_proven_for_testing` is for tests and measurements, and [clippy](../snek/clippy.toml) refuses it in `snek`. Each `Module` keeps the options that it was written with, and a build with others, or of a library as an executable, is refused by name. No two public names of an image can be the same, whether they come from an export, an import, a shim or the runtime.
+**What goes together is checked before LLVM runs, and is tested.** [`Facts`](../mir2llvm/src/options.rs) need a [`ProvenProgram`](../mir2llvm/src/witness.rs), which comes from a verified package or a checked join. For a join, the decoded items of the `unproved-mir` entry must match the `proved-mir` verdict (or the hosted runner's `conditional-mir` verdict) exactly. The compiled package must contain those same items and can also include the standard library's thread finalizer. `assume_proven_for_testing` is for tests and measurements, and [clippy](../snek/clippy.toml) refuses it in `snek`. Each `Module` keeps the options that it was written with, and a build with others, or of a library as an executable, is refused by name. No two public names of an image can be the same, whether they come from an export, an import, a shim or the runtime.
 
 ## A program that calls Rust
 
@@ -126,12 +126,12 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 **JNI assumptions.** A `jlong` used as an address and accepted by the entry guards designates valid host storage of the required size and access, with separate output buffers. Kotlin keeps direct buffers and lenders alive through the call. The JVM supplies a valid `JNIEnv` whose `JNINativeInterface` slot 230 is [`GetDirectBufferAddress`](https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html#getdirectbufferaddress). It returns the direct buffer address or null without unwinding. Rattle's 64-bit MIR proofs remain conditional on the foreign contracts in [courier_kt](../rattle/courier_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms) and [slab_kt](../rattle/slab_kt/imports.axioms).
 
-**62 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 41 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**62 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 41 of those crates and the files on wasm32.** For `loudness` on wasm32, only the module-wide checks for function pointers and tables count toward the totals. Neither export has LLVM. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C and JNI bindings, and the same on each other native target | 146,274 | 526 | 29 |
-| `wasm32` including web wrappers | 88,759 | 217 | 80 |
+| `linux-x64` including C and JNI bindings, and the same on each other native target | 146,191 | 526 | 29 |
+| `wasm32` including web wrappers | 88,855 | 217 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
@@ -146,7 +146,7 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins. For wasm32 it refuses seven more, which wake a thread, have an `Atomic<u64>` or [a constant past 32 bits](#what-it-refuses-at-32-bits).
 - **Ten exports of `kuic_connection` have no LLVM on either target.** They depend on the [Rust stand-in for `kuic_provider`](../rattle/kuic_connection/README.md). The gate checks each export still lacks a translation. It never substitutes the proof model for the provider.
 - **`fanout`, `lent` and `wait` have ten exports that take a closure**, which no C function or wrapper can pass. Their glue crates pass callbacks another way, below.
-- **More exports have no LLVM on wasm32**, as they wait for or wake a thread, have an `Atomic<u64>`, or use an instruction that it lacks. Both exports of `loudness` need `mul_add`, so that crate has nothing validated there.
+- **More exports have no LLVM on wasm32**, as they wait for or wake a thread, have an `Atomic<u64>`, or use an instruction that it lacks. Both exports of `loudness` need `mul_add`, so neither has a validated body there.
 - An **unreached** item is never called or named on a path MIR allows, usually because a generic argument rules out a branch. There is no verdict about its body.
 
 `just tv --fast` checks the four files and all covered crates but `moq_model`, `moq_route` and `kuic_connection`, on Linux x64 and wasm32, with the C bindings also on Linux ARM64 and Windows x64. It adds the configurations below that name a crate. `just tv --check-coverage --all-targets` is the other CI task, which also runs the validator's own tests.

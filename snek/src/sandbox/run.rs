@@ -42,12 +42,14 @@ pub(super) fn mirtext(
     Ok(0)
 }
 pub(super) fn axioms(work: &Work<'_>, args: &[String], text: &mut String) -> Result<u8> {
-    let [committed, list] = args else {
-        bail!("invalid axioms command")
+    let (committed, listed) = match args {
+        [committed, list] => (committed, fs::read_to_string(work.path(relative(list)?))?),
+        [committed] => (committed, String::new()),
+        _ => bail!("invalid axioms command"),
     };
     let path = work.path(relative(committed)?);
-    let listed = fs::read_to_string(work.path(relative(list)?))?;
-    let expected = if path.try_exists()? {
+    let present = path.try_exists()?;
+    let expected = if present {
         fs::read_to_string(path)?
             .split_inclusive('\n')
             .filter(|s| !s.starts_with("    // Why: "))
@@ -55,8 +57,13 @@ pub(super) fn axioms(work: &Work<'_>, args: &[String], text: &mut String) -> Res
     } else {
         String::new()
     };
+    if !present {
+        text.push_str(&format!(
+            "error: the committed axiom list {committed} is missing\n"
+        ));
+    }
     if listed == expected {
-        return Ok(0);
+        return Ok(u8::from(!present));
     }
     text.push_str(&format!("error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, and test it\n --> {committed}:1:1\n"));
     let expected: std::collections::BTreeSet<_> = expected.lines().collect();

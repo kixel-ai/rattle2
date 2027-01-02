@@ -197,6 +197,7 @@ impl Answer {
 enum Part {
     Library,
     Linked(manifest::Foreign),
+    Hosted(String),
     Joined { image: Digest, axioms: Vec<String> },
 }
 
@@ -240,6 +241,7 @@ impl Asks {
             let is_last = last.folder == aim.folder;
             let part = match (mode, declared) {
                 (Mode::Linked(_), Some(it)) if is_last => Part::Linked(it.clone()),
+                (Mode::HostedLinked { .. }, Some(it)) if is_last => Part::Hosted(it.axioms.clone()),
                 (
                     Mode::Joined {
                         image,
@@ -1075,6 +1077,10 @@ fn write_step(
 fn write_part(out: &mut Message, part: &Part) -> Result<()> {
     match part {
         Part::Library => out.0.push(0),
+        Part::Hosted(path) => {
+            out.0.push(3);
+            out.text(path);
+        }
         Part::Linked(it) => {
             out.0.push(1);
             out.text(&it.image);

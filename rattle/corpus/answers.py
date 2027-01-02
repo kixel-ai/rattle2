@@ -202,7 +202,7 @@ def build(it):
         if it.kind == "rattle_library" and not file(it, "rti").exists():
             run(RATTLE, "interface", *words(it), "--output", file(it, "rti"), "--codegen-output", file(it, "rtc"), *source(it))
         new = file(it, "new")
-        run(RATTLE, "mir", *words(it), "--output", new, *source(it))
+        run(RATTLE, "mir", "--unproved", *words(it), "--output", new, *source(it))
         new.rename(file(it, "mir"))
 
 
@@ -313,7 +313,7 @@ def pruned(root, crate):
     mir = root.with_suffix(".mir")
     for _ in range(ROUNDS):
         try:
-            run(RATTLE, "mir", "--crate-name", crate, "--output", mir, *source(STANDARD, root))
+            run(RATTLE, "mir", "--unproved", "--crate-name", crate, "--output", mir, *source(STANDARD, root))
             return mir
         except Refused as error:
             wrong = {int(it) for it in re.findall(rf"^ *--> {re.escape(str(root))}:(\d+):", str(error), re.M)}

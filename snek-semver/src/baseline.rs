@@ -25,7 +25,7 @@ impl Baseline {
             .schema_version;
         match version {
             SCHEMA_VERSION => Ok(Self::Loaded(Box::new(Package::read(bytes)?))),
-            1..=3 => Ok(Self::Historical {
+            1..=4 => Ok(Self::Historical {
                 version,
                 package: Box::new(historical(bytes, version)?),
             }),
@@ -37,6 +37,9 @@ impl Baseline {
     }
 
     pub fn note(name: &str, version: u32) -> String {
+        if version == 4 {
+            return format!("{name}: its baseline has schema 4, which predates MIR provenance.");
+        }
         let omitted = match version {
             1 => {
                 " C field order, TryFrom errors, derive_where Drop and #[non_exhaustive] are not compared."
@@ -61,19 +64,31 @@ fn historical(json: &[u8], version: u32) -> Result<Package, String> {
     from.end().map_err(damaged)?;
     let object = value.as_object_mut().ok_or("expected a mirtext package")?;
     object.insert("schema_version".into(), Value::from(SCHEMA_VERSION));
+    if object.contains_key("provenance") {
+        return Err(format!("schema v{version} has no MIR provenance"));
+    }
+    // A historical package is usable only for surface comparisons.
+    object.insert(
+        "provenance".into(),
+        serde_json::json!({"kind":"unproved-mir","axioms":""}),
+    );
     let interface = object
         .get_mut("interface")
         .and_then(Value::as_object_mut)
         .ok_or("baseline package has no interface")?;
     // Prior generators could only compare numeric handles and could not
     // distinguish private Owns impls from ordinary private structs.
-    interface.insert("private_owns".into(), Value::Array(Vec::new()));
+    if version < 4 {
+        interface.insert("private_owns".into(), Value::Array(Vec::new()));
+    }
     let types = interface
         .get_mut("types")
         .and_then(Value::as_object_mut)
         .ok_or("baseline package has no interface types")?;
     for shape in types.values_mut().filter_map(Value::as_object_mut) {
-        shape.insert("equality".into(), Value::Null);
+        if version < 4 {
+            shape.insert("equality".into(), Value::Null);
+        }
         if version <= 2 {
             shape.insert("is_non_exhaustive".into(), Value::Bool(false));
         }
@@ -116,5 +131,5 @@ fn historical(json: &[u8], version: u32) -> Result<Package, String> {
             }
         }
     }
-    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
+    Package::read_unproved(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }

@@ -210,7 +210,10 @@ impl Rattle {
             crates.made.join(format!("{name}-main")),
         );
         let (mir, whole) = (stem.with_extension("mir"), stem.with_extension("whole"));
-        run(self.compiler("mir", name, &mir, &stems).arg(&root))?;
+        run(self
+            .compiler("mir", name, &mir, &stems)
+            .arg("--unproved")
+            .arg(&root))?;
         self.metadata(name, &stem, &stems, &root)?;
         let mut join = Command::new(self.tools.join("join"));
         join.arg(&whole).arg(name);
@@ -234,8 +237,8 @@ impl Rattle {
                 .arg(stem.with_extension("rti"));
         }
         let json = run(pack.arg("--").args(exports(&entry)))?;
-        let package =
-            rattle_ir::pkg::Package::read(json.as_bytes()).map_err(|it| format!("{name}: {it}"))?;
+        let package = rattle_ir::pkg::Package::read_unproved(json.as_bytes())
+            .map_err(|it| format!("{name}: {it}"))?;
         Ok(Compiled { package, entry })
     }
 

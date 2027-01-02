@@ -40,7 +40,7 @@ def main():
                 interface = ["--interface", OUT / f"{name}.rti", "--codegen-interface", OUT / f"{name}.rtc"]
                 answers.run(RATTLE, "interface", "--crate-name", name, "--output", interface[1], "--codegen-output", interface[3], *sources)
                 seen += interface
-            jobs.append(pool.submit(answers.run, RATTLE, "mir", "--crate-name", name, "--output", OUT / f"{name}.mir", *sources))
+            jobs.append(pool.submit(answers.run, RATTLE, "mir", "--unproved", "--crate-name", name, "--output", OUT / f"{name}.mir", *sources))
         for it in jobs:
             it.result()
     files = [answers.file(it, "mir") for it in standard] + [OUT / f"{it}.mir" for it in crates]

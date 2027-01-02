@@ -9,7 +9,7 @@ Non-goals: deleting committed `mir/` hashes before upstream incremental verdicts
 ## Plan
 
 Decided 2027-01-02 (Orchestrator, `/quest-import` for [`#905`](https://github.com/kixel-ai/snek/issues/905)):
-- ✅ Plan as a `[M]` `Waiting` quest in `m19` gated on upstream `kixel-ai/rattle` landing incremental per-function verdicts and [`authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) (PR [`#988`](https://github.com/kixel-ai/snek/pull/988)), coordinating with [`rattle-snek-cli-proving-and-store.md`](/quest/m24/rattle-snek-cli-proving-and-store.md) so incremental caching is not implemented twice across Rust and native Rattle, and splitting any actual deletion of committed `mir/` into a reversible follow-up once cross-host measurements and Windows `--from-mir` handoff are settled (rejected: closing `#905` and dropping `VISION.md`'s anti-goal against hiding slow proofs behind committed MIR; retiring committed `mir/` ahead of upstream incrementality and Windows handoff).
+- ✅ Plan as a `[M]` `Waiting` quest in `m19` gated on upstream `kixel-ai/rattle` landing incremental per-function verdicts and `authenticated-proved-mir-handoff.md` (PR [`#988`](https://github.com/kixel-ai/snek/pull/988)), coordinating with [`rattle-snek-cli-proving-and-store.md`](/quest/m24/rattle-snek-cli-proving-and-store.md) so incremental caching is not implemented twice across Rust and native Rattle, and splitting any actual deletion of committed `mir/` into a reversible follow-up once cross-host measurements and Windows `--from-mir` handoff are settled (rejected: closing `#905` and dropping `VISION.md`'s anti-goal against hiding slow proofs behind committed MIR; retiring committed `mir/` ahead of upstream incrementality and Windows handoff).
 
 Verified baseline on `main`:
 - [`VISION.md`](/VISION.md) (line 32) explicitly lists *"No hiding slow proofs behind committed MIR"* as an Anti-goal.
@@ -20,7 +20,7 @@ Verified baseline on `main`:
 Implementation steps:
 
 1. **Wire incremental per-function verdict artifacts into the proved kernel (`snek_ledger`, `snek_plan`, `snek_standing`), `snek_runner`, and `snek`'s store:**
-   - Once upstream [`kixel-ai/rattle` `quest/m2/incremental-per-fn-verdicts.md`](https://github.com/kixel-ai/rattle/blob/main/quest/m2/incremental-per-fn-verdicts.md) ships incremental per-function verdicts and [`authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) lands, update the step rules and theorems in [`rattle/snek_ledger`](/rattle/snek_ledger), [`rattle/snek_plan`](/rattle/snek_plan) (`nothing_is_stale` and `nothing_else_is_read` in [`rattle/snek_plan/lemmas/Current.antt`](/rattle/snek_plan/lemmas/Current.antt)), and [`rattle/snek_standing`](/rattle/snek_standing) (`nothing_is_stale` in [`rattle/snek_standing/lemmas/Current.antt`](/rattle/snek_standing/lemmas/Current.antt)), plus `rattle/snek_runner` and `snek`'s store/planner (coordinating with [`rattle-snek-cli-proving-and-store.md`](/quest/m24/rattle-snek-cli-proving-and-store.md)) to cache and reuse per-function verdict artifacts safely.
+   - Once upstream [`kixel-ai/rattle` `quest/m2/incremental-per-fn-verdicts.md`](https://github.com/kixel-ai/rattle/blob/main/quest/m2/incremental-per-fn-verdicts.md) ships incremental per-function verdicts and `authenticated-proved-mir-handoff.md` lands, update the step rules and theorems in [`rattle/snek_ledger`](/rattle/snek_ledger), [`rattle/snek_plan`](/rattle/snek_plan) (`nothing_is_stale` and `nothing_else_is_read` in [`rattle/snek_plan/lemmas/Current.antt`](/rattle/snek_plan/lemmas/Current.antt)), and [`rattle/snek_standing`](/rattle/snek_standing) (`nothing_is_stale` in [`rattle/snek_standing/lemmas/Current.antt`](/rattle/snek_standing/lemmas/Current.antt)), plus `rattle/snek_runner` and `snek`'s store/planner (coordinating with [`rattle-snek-cli-proving-and-store.md`](/quest/m24/rattle-snek-cli-proving-and-store.md)) to cache and reuse per-function verdict artifacts safely.
 2. **Verify direct-vs-cached parity and fail-closed negative controls:**
    - Confirm identical verdicts and byte-identical MIR between cold direct proving and warm incremental proving across `snek`'s permanent crates.
    - Add negative controls proving stale, truncated, tampered, or wrong-commit per-function verdict artifacts are rejected fail-closed by `snek_runner` and `snek`.
@@ -34,10 +34,6 @@ Implementation steps:
 ## Closes
 
 - [Adopt incremental per-function verdicts and plan retirement of committed mir/ once CI proves directly](https://github.com/kixel-ai/snek/issues/905)
-
-## Required
-
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - prerequisite authenticated MIR handoff
 
 ## Waiting
 

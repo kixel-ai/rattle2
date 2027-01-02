@@ -507,6 +507,8 @@ pub struct Shim {
 
 #[derive(Clone, Debug, Default)]
 pub struct Program {
+    /// What the MIR file attests. Synthetic and hand-written programs start unproved.
+    pub provenance: crate::pkg::Provenance,
     pub functions: BTreeMap<String, Function>,
     pub definitions: BTreeMap<String, Definition>,
     pub impls: BTreeMap<String, Impl>,
@@ -611,5 +613,46 @@ pub fn in_rvalue<'a>(rvalue: &'a Rvalue, read: &mut Vec<&'a Operand>) {
         | Rvalue::TablePointer(_)
         | Rvalue::StaticPointer(_)
         | Rvalue::ThreadLocalPointer(_) => {}
+    }
+}
+
+impl Program {
+    /// Joined bodies contain a forwarding function and an unresolved item ID
+    /// for each C import. Give the checked calls the names
+    /// expected by the foreign import lowering. Their types come from the MIR.
+    pub fn name_import(&mut self, path: &str, item: &str) -> Result<(), String> {
+        let name = crate::interface::declared(path);
+        if self.functions.contains_key(&name) {
+            return Ok(());
+        }
+        let wrapper = self
+            .functions
+            .get_mut(path)
+            .ok_or_else(|| format!("missing import {path}"))?;
+        let Ok(
+            [
+                Statement::Call(dst, Callee::Function(callee, generics, _), args),
+                Statement::Return(Operand::Copy(result)),
+            ],
+        ) = wrapper.body.as_deref_mut()
+        else {
+            return Err(format!("unsupported foreign wrapper for {path}"));
+        };
+        if !(callee == item
+            && generics.is_empty()
+            && dst == result
+            && *dst == wrapper.parameters
+            && args
+                .iter()
+                .copied()
+                .eq((0..wrapper.parameters).map(Operand::Copy)))
+        {
+            return Err(format!("unsupported foreign call in {path}"));
+        }
+        *callee = name.clone();
+        let mut import = wrapper.clone();
+        import.body = Err(format!("unbound C import {path}"));
+        self.functions.insert(name, import);
+        Ok(())
     }
 }

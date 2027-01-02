@@ -2,12 +2,12 @@
 
 use crate::words::{IMAGE, decimal, say_all};
 use snek_key::request::Digest;
-use snek_ledger::command::{AN_AXIOM, AN_CRATE_NAME, AN_FOREIGN_STACK, AN_IMAGE, AN_LIBRARY_CRATES, AN_O3, AN_WHOLE_PROGRAM};
+use snek_ledger::command::{AN_AXIOM, AN_CRATE_NAME, AN_FOREIGN_STACK, AN_IMAGE, AN_LIBRARY_CRATES, AN_MIR, AN_O3, AN_WHOLE_PROGRAM};
 use snek_ledger::ledger::{Source, copy};
 use snek_plan::crates::{Crate, File, Logic};
 use snek_plan::draft::{Draft, joined};
 use snek_plan::steps::{
-    ACCESS, ALL_OF_LIBRARY, ALLOC, ARENA, CORE, GLOBAL, HEAP, IN_CRATES, OS, Planned, RTB, SLASH, STD, in_library, in_proofs, links, named, opens_verdict,
+    ACCESS, ALL_OF_LIBRARY, ALLOC, AN_UNPROVED, ARENA, CORE, DOT_MIR, GLOBAL, HEAP, IN_CRATES, OS, Planned, RTB, SLASH, STD, in_library, in_proofs, links, named, opens_verdict,
     option, root, sources, start,
 };
 
@@ -18,12 +18,17 @@ pub struct Foreign {
     pub image: Vec<u8>,
     /// The files that it is made of, by theirs, with the script.
     pub sources: Vec<File>,
-    /// The path of the committed list of axioms in the crate's folder.
-    pub axioms: Vec<u8>,
-    /// What is there now, if anything is.
-    pub list: Option<Digest>,
+    /// The list the verdict is checked against.
+    pub axioms: AxiomList,
     /// How many bytes of stack that code can count on.
     pub stack: u64,
+}
+
+/// A hosted verdict needs only the committed list, never an image script.
+#[derive(Drop)]
+pub struct AxiomList {
+    pub path: Vec<u8>,
+    pub digest: Option<Digest>,
 }
 
 /// How many bytes of stack that code can count on, if nothing says. A TLS handshake needs more than Rattle's own 100 KiB.
@@ -42,6 +47,7 @@ pub fn object(it: &Crate, below: &[Planned], compiled: usize) -> Draft
     ensures { result ≡ specs.object it.now below.now compiled }
 {
     let mut draft = start(&OBJECT, &object_of(it));
+    draft.say(&AN_UNPROVED);
     option(&mut draft, &AN_CRATE_NAME, &it.name);
     option(&mut draft, &AN_LIBRARY_CRATES, &ALL_OF_LIBRARY);
     draft.say(&AN_O3);
@@ -145,7 +151,7 @@ pub fn image(foreign: &Foreign, written: &[Written]) -> Draft
 pub fn link(it: &Crate, compiled: usize, image: Digest) -> Draft {
     let object = object_of(it);
     let mut draft = start(b"link", &unproved_of(it));
-    say_all(&mut draft, &[b"--unproved", b"--crate-name", &it.name, b"--image", &IMAGE, b"--foreign-stack", &decimal(STACK), &object]);
+    say_all(&mut draft, &[&AN_UNPROVED, b"--crate-name", &it.name, b"--image", &IMAGE, b"--foreign-stack", &decimal(STACK), &object]);
     draft.read(&object, Source::Step(compiled));
     draft.read(&IMAGE, Source::File(image));
     draft
@@ -157,27 +163,31 @@ pub fn unproved_of(it: &Crate) -> Vec<u8> {
 }
 
 /// Where the committed axioms of a program are, in the sandbox.
-fn committed_of(it: &Crate, foreign: &Foreign) -> Vec<u8>
+fn committed_of(it: &Crate, foreign: &AxiomList) -> Vec<u8>
     ensures { result ≡ specs.committed_of it.now foreign.now }
 {
-    joined(&IN_CRATES, &it.name, &SLASH, &foreign.axioms)
+    joined(&IN_CRATES, &it.name, &SLASH, &foreign.path)
 }
 
 pub const AXIOMS: [u8; 6] = *b"axioms";
 
 /// Compares the axioms of a verdict, which this step listed there, with the committed ones.
-pub fn axioms(it: &Crate, foreign: &Foreign, joined: usize, list: &[u8]) -> Draft
-    ensures { result ≡ specs.axioms it.now foreign.now joined list.now }
+pub fn axioms(it: &Crate, foreign: &AxiomList, joined: usize, list: &[u8], empty: bool) -> Draft
+    ensures { result ≡ specs.axioms it.now foreign.now joined list.now empty }
 {
     let committed = committed_of(it, foreign);
     let mut draft = Draft::new();
     draft.say(&AXIOMS);
     draft.say(&committed);
-    draft.say(list);
-    if let Some(digest) = foreign.list {
+    if !empty {
+        draft.say(list);
+    }
+    if let Some(digest) = foreign.digest {
         draft.read(&committed, Source::File(digest));
     }
-    draft.read(list, Source::Step(joined));
+    if !empty {
+        draft.read(list, Source::Step(joined));
+    }
     draft
 }
 
@@ -188,6 +198,31 @@ pub struct Joining {
     pub stack: u64,
     /// The crates or functions whose contracts the verdict may take as axioms.
     pub axioms: Vec<Vec<u8>>,
+}
+
+pub const MIR_AXIOMS: [u8; 11] = *b".mir.axioms";
+
+/// The list beside a conditional MIR verdict, which never needs a linked image.
+pub fn mir_axioms(it: &Crate) -> Vec<u8>
+    ensures { result ≡ specs.mir_axioms it.now }
+{
+    in_proofs(&it.name, &MIR_AXIOMS)
+}
+
+/// Without declarations the verdict still checks the program and writes only MIR.
+pub fn hosted(it: &Crate, logics: &Logic, made: &[Planned], own: (usize, usize), names: &[Vec<u8>]) -> Draft
+    ensures { result ≡ specs.hosted it.now logics.now made.now own.0 own.1 names.now }
+{
+    let mut draft = opens_verdict(it, logics, &in_proofs(&it.name, &DOT_MIR));
+    draft.say(&AN_MIR);
+    for axiom in names {
+        option(&mut draft, &AN_AXIOM, axiom);
+    }
+    links(&mut draft, it, made, own);
+    if !names.is_empty() {
+        draft.write(&mir_axioms(it));
+    }
+    draft
 }
 
 /// Links the theorems of a program, and adds it to its foreign code. The verdict lists the axioms that it took.

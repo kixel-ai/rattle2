@@ -104,6 +104,11 @@ mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}�
         (omega only (step.1.count, known.ranges.self-invariant.valid.few)) (λ _ e. absurd (grind only e)) (let own : weighs (λ it. it.cost) (owner_of old.attempts known.args.id) ≡ known.in_ok-cost.field-0.cost = ap (weighs (λ it. it.cost)) was in
           omega only (own, fits)) (omega only known.ranges.self-invariant.valid.total) }
 
+  pub attempts-impl-Attempts-T-push-overflow_sub-each : needs.attempts-impl-Attempts-T-push-overflow_sub-each-goal {𝓁}
+  attempts-impl-Attempts-T-push-overflow_sub-each _ known =
+      let found = sym (known.get-attempt.ensures.value default_hasher) ∙ ap referent known.in-Some.is in
+      (known.ranges.self-invariant.valid.each known.args.id known.in-Some.field-0.now found).1
+
   pub attempts-impl-Attempts-T-push-invariant_of-self : needs.attempts-impl-Attempts-T-push-invariant_of-self-goal {𝓁}
   attempts-impl-Attempts-T-push-invariant_of-self _ known =
       let old = known.args.self.old in
@@ -131,7 +136,7 @@ mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}�
         (omega only (known.if-cost-total.is, valid.total)) }
 
   -- An attempt was lent, and costs what it did.
-  kept : {T : Type 0} {hash : ℕ → ℕ → Type 0} (limits : Limits) (all id : ℕ) (got : MutValue (Attempt T)) (old new : List (ℕ × Attempt T)) (result : Option (MutValue (Attempt T)))
+  kept : {T : Type 0} {S : Type 0} {hash : S → ℕ → ℕ → Type 0} (limits : Limits) (all id : ℕ) (got : MutValue (Attempt T)) (old new : List (ℕ × Attempt T)) (result : Option (MutValue (Attempt T)))
       → Bounded limits all old
       → Lends same_id hash (λ key. same_id id key) old new result → result ≡ some got
       → got.new.cost ≡ got.old.cost → cost_of got.new.items ≡ cost_of got.old.items → Bounded limits all new

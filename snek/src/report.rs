@@ -86,7 +86,7 @@ impl Line {
             None => {
                 let mut text = describe(&self.standing, self.target, folders);
                 if self.foreign_image_unchecked {
-                    text.push_str(" (foreign image and axioms unchecked)");
+                    text.push_str(" (foreign image unchecked)");
                 }
                 if let Some(rust) = self.rust {
                     let _ = write!(text, "; its Rust, which is only tested: {rust}");
@@ -479,9 +479,7 @@ impl Outcome {
             let _ = writeln!(text, "{warning}");
         }
         if self.foreign_image_unchecked {
-            text.push_str(
-                "WARNING: [foreign] images and their axiom lists were not checked on this host.\n",
-            );
+            text.push_str("WARNING: [foreign] images were not checked on this host.\n");
         }
         // Two steps may refuse the same line. Two crates may lack the same prefix, and then have other names.
         let mut said = BTreeSet::new();

@@ -65,7 +65,7 @@ of_program as_program program =
 -- The step of a role that checks the program's proofs, if it is one.
 last_of : {steps : List Step} {aim : Aim} {of : Subject} (role : Role) (given : Assumes steps aim of role) → IsLast steps aim.needs of given.made
 last_of Library given = inl (given.last.0, given.last.1)
-last_of Hosted given = inr (given.last.program, given.last.is_last.0, (given.last.one, given.last.is_last.1, given.last.checked, given.last.has_theorem))
+last_of (Hosted _) given = inr (given.last.program, given.last.is_last.0, (given.last.one, given.last.is_last.1, given.last.checked, given.last.has_theorem))
 last_of (Joined joining) given = of_program given.last.0 given.last.1
 last_of (Linked foreign) given = of_program given.last.0 given.last.2
 

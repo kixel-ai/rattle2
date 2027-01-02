@@ -26,7 +26,7 @@ nothing none _ = refl
 nothing (some _) e = absurd (grind only e)
 
 -- An owner's value changed, and no more.
-pub lent_same : {V : Type 0} {hash : ℕ → ℕ → Type 0} (id : ℕ) (got : MutValue V) (old new : List (ℕ × V)) (result : Option (MutValue V))
+pub lent_same : {V : Type 0} {S : Type 0} {hash : S → ℕ → ℕ → Type 0} (id : ℕ) (got : MutValue V) (old new : List (ℕ × V)) (result : Option (MutValue V))
     → Lends same_id hash (λ key. same_id id key) old new result → result ≡ some got → SameKeys old new
 lent_same id got old new result step is =
     let lends = lent _ got step is in

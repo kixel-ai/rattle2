@@ -15,7 +15,7 @@ Verified baseline on `main`:
 Implementation steps:
 
 1. **Port core MIR model, parser, and `.rpkg.zst` decoder (`rattle/rattle_ir`):**
-   - Port `syntax`, `interface`, `pkg` (using `rattle/snek_json` and `rattle/snek_zstd`, enforcing fail-closed `SCHEMA_VERSION` and `ProvedMir`/`ConditionalMir`/`UnprovedMir` provenance checks landed in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md)), and `parse` (hand-written `.mir` parser for tests and `mir2llvm` fixtures).
+   - Port `syntax`, `interface`, `pkg` (using `rattle/snek_json` and `rattle/snek_zstd`, enforcing fail-closed `SCHEMA_VERSION` and `ProvedMir`/`ConditionalMir`/`UnprovedMir` provenance checks landed in `/quest/m12/authenticated-proved-mir-handoff.md`), and `parse` (hand-written `.mir` parser for tests and `mir2llvm` fixtures).
    - Port `types`, `layout` (all 64-bit, 32-bit, and big-endian layouts), `join`, `arms`, `marks`, `modules`, `stdlib`, `unwind`, `surface`, `words`, `written`, and pure `proof` hash/sibling verification (using `rattle/sha256`).
    - Add `specs/Allows.antt` proving zero syscalls and zero panics across the entire pure `rattle_ir` library.
 2. **Port `rattle-ir/fixtures` → `rattle/rattle_fixtures`:**
@@ -29,7 +29,6 @@ Implementation steps:
 
 ## Required
 
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - defines `MirFile` provenance (`ProvedMir`/`ConditionalMir`/`UnprovedMir`) in `rattle-ir/src/pkg.rs` and `rattle verdict --mir` inherited by Waves 2–4
 - [Prove termination (#![total]), add TOML limits/spans, and tighten JSON escapes in snek_json and snek_toml](/quest/m24/harden-snek-json-and-toml.md) - hardens `rattle/snek_json` (`#![total]`, compact escapes, native throughput baseline) before Wave 2 builds on it
 ## Related
 

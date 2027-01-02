@@ -115,6 +115,7 @@ fn v1_baseline_adapter_compares_with_current() {
     let bytes = rattle_ir::proof::json(&root.join("rattle/boundary")).expect("package");
     let current = Package::read(&bytes).expect("current package");
     let mut old: Value = serde_json::from_slice(&bytes).expect("package JSON");
+    old.as_object_mut().unwrap().remove("provenance");
     old["schema_version"] = Value::from(1);
     let interface = old["interface"].as_object_mut().expect("interface");
     interface.remove("declared");
@@ -212,6 +213,7 @@ fn v2_baseline_accepts_deep_bodies() {
     }
     let bytes = rattle_ir::proof::json(&root.join("rattle/boundary")).expect("package");
     let mut old: Value = serde_json::from_slice(&bytes).expect("package JSON");
+    old.as_object_mut().unwrap().remove("provenance");
     old["schema_version"] = Value::from(2);
     let interface = old["interface"].as_object_mut().expect("interface");
     for shape in interface["types"]
@@ -1880,6 +1882,33 @@ fn rust_debug_and_non_exhaustive_use_the_same_value_surface() {
 }
 
 #[test]
+fn v4_has_equality_and_ownership_but_no_verdict() {
+    let bytes = rattle_ir::proof::json(std::path::Path::new("../rattle/mir2rs_portability"))
+        .expect("package");
+    let current = Package::read(&bytes).unwrap();
+    let mut old: Value = serde_json::from_slice(&bytes).unwrap();
+    old["schema_version"] = 4.into();
+    let why = Baseline::read(&serde_json::to_vec(&old).unwrap()).unwrap_err();
+    assert!(why.contains("schema v4 has no MIR provenance"), "{why}");
+    old.as_object_mut().unwrap().remove("provenance");
+    let baseline = prior(&serde_json::to_vec(&old).unwrap(), 4);
+    assert_eq!(
+        baseline.program.provenance.kind,
+        rattle_ir::pkg::MirKind::UnprovedMir
+    );
+    assert_eq!(
+        baseline.interface.private_owns,
+        current.interface.private_owns
+    );
+    assert!(
+        baseline.interface.types["mir2rs_portability::equality::Scope"]
+            .equality
+            .is_some()
+    );
+    assert_eq!(diff(&baseline, &current).level, Level::None);
+}
+
+#[test]
 fn v3_predates_comparisons_but_preserves_non_exhaustive() {
     let bytes = rattle_ir::proof::json(std::path::Path::new("../rattle/mir2rs_portability"))
         .expect("package");
@@ -1888,6 +1917,7 @@ fn v3_predates_comparisons_but_preserves_non_exhaustive() {
     let scope = "mir2rs_portability::equality::Scope";
     let level = "mir2rs_portability::equality::Level";
     let query = "mir2rs_portability::equality::Query";
+    old.as_object_mut().unwrap().remove("provenance");
     old["schema_version"] = 3.into();
     let interface = old["interface"].as_object_mut().unwrap();
     interface.remove("private_owns");
@@ -1898,6 +1928,10 @@ fn v3_predates_comparisons_but_preserves_non_exhaustive() {
     let json = serde_json::to_vec(&old).unwrap();
     assert!(Package::read(&json).unwrap_err().contains("only reads"));
     let mut old = prior(&json, 3);
+    assert_eq!(
+        old.program.provenance.kind,
+        rattle_ir::pkg::MirKind::UnprovedMir
+    );
     assert!(old.interface.private_owns.is_empty());
     assert!(old.interface.types[scope].is_non_exhaustive);
     old.interface

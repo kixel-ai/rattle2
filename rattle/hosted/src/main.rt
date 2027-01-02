@@ -6,27 +6,19 @@
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
+mod file;
 mod json;
 mod names;
 mod print;
 mod shims;
 
-use base::{IdVec, ItemId};
-use codegen::Unit;
 use crate::json::object;
-use limits::CompilationConfig;
-use mir_library::Bodies;
-use object::Rope;
-use std::fs;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-/// As in `compiler/cli/src/mir_file.rt`: the limits and `main`, then the crates and an optimizer's hints.
-type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
-
 /// The one that `rattle-ir/src/pkg/hosted.rs` reads. It stands where a crate's package has a `schema_version`, so that neither
 /// reader takes the other's.
-const HOSTED_VERSION: u32 = 1;
+const HOSTED_VERSION: u32 = 2;
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -49,18 +41,12 @@ fn execute(words: &[String]) -> Result<String, String> {
         return Err(String::from("usage: hosted_mir FILE FUNCTION..."));
     }
     let path = &words[0];
-    let bytes = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
-    let Ok(file) = encoding::from_bytes::<MirFile>(&bytes) else {
-        return Err(format!("{path} isn't a file of MIR"));
-    };
-    let (_, (crates, hints)) = file;
+    let (_, crates, hints, provenance) = file::read(path)?;
     let units = crates.as_slice();
-    let Ok(hints) = encoding::list_from_bytes::<Bodies>(hints.to_vec().as_slice()) else {
-        return Err(format!("the hints in {path} are damaged"));
-    };
 
     let wanted = &words[1..];
     let parts = [
+        (String::from("provenance"), provenance),
         (String::from("hosted_version"), format!("{HOSTED_VERSION}")),
         (String::from("program"), print::items(units, &hints, wanted)?),
         (String::from("shims"), shims::reached(units, wanted)?),

@@ -98,6 +98,11 @@ git = "https://github.com/moq-dev/moq"
 rev = "9dd3241656edb30e1981e8c5eaa56519959e6092"
 path = "rattle/rangemap"
 
+[external.slab_store]
+git = "https://github.com/moq-dev/moq"
+rev = "9dd3241656edb30e1981e8c5eaa56519959e6092"
+path = "rattle/slab_store"
+
 [external.kodecs_h265]
 git = "https://github.com/moq-dev/kodecs"
 rev = "b1bdd46b74bd151ac62ec91a73fdcd7dbb747470"

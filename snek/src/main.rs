@@ -2147,6 +2147,13 @@ fn fetch(words: &[String]) -> Result<()> {
     let chains = folders.iter().filter_map(|it| manifest.chain(it));
     let chains: Vec<_> = chains.flatten().collect();
     let generated = glue::among(&manifest, chains.iter().map(String::as_str));
+    #[cfg(feature = "ffi")]
+    {
+        let external_roots = ffi::external_roots_for_generated(&repo, &manifest, &generated)?;
+        if !external_roots.is_empty() {
+            external::resolve_for(repo.manifest()?, &cache()?, &external_roots, &[])?;
+        }
+    }
     glue::write_all(&repo, &manifest, &generated)?;
     ensure_fresh(&repo, &manifest, folders.iter().filter(|it| !whole(it)))
 }

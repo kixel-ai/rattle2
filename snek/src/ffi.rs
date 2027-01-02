@@ -16,6 +16,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) mod pack;
+#[cfg(test)]
+mod test;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub(crate) enum Language {
@@ -488,16 +490,134 @@ fn differing(
     Ok(differ.iter().map(|it| repo.path(it)).collect())
 }
 
-/// How another crate names what these have, and those below them. `snek fetch` asks this too, on hosts that get no other repository,
-/// so it reads none.
+/// Whether this library's exported FFI surface references any crate outside its local and bundled
+/// crates (and Rattle's standard library), requiring cached `[external]` sources to resolve paths.
+pub(crate) fn needs_external_sources(manifest: &Manifest, library: &Library) -> Result<bool> {
+    let mut local = BTreeSet::new();
+    let mut has_outside = false;
+    for name in &library.api.crates {
+        let chain = manifest
+            .declared(manifest.folder(name)?)
+            .with_context(|| format!("no crate is named {name}"))?;
+        for folder in chain {
+            if manifest.outside(&folder).is_some() {
+                has_outside = true;
+            } else {
+                local.insert(module_name(&folder));
+            }
+        }
+    }
+    if !has_outside {
+        return Ok(false);
+    }
+    let is_external = |path: &String| {
+        let root = path.split("::").next().unwrap_or_default();
+        !root.is_empty()
+            && !local.contains(root)
+            && rattle_ir::stdlib::LIBRARY.iter().all(|(it, _)| *it != root)
+    };
+    Ok(library.sources.types.values().any(is_external)
+        || library.sources.functions.values().any(is_external))
+}
+
+/// Source crate folders of `generated` glue crates whose exported FFI surface references an
+/// `[external]` crate. `snek fetch` fetches only these external commits before regenerating glue,
+/// leaving crates whose FFI surface stays local completely MIR-only.
+pub(crate) fn external_roots_for_generated(
+    repo: &Repo,
+    manifest: &Manifest,
+    folders: &BTreeSet<&str>,
+) -> Result<Vec<String>> {
+    let groups: BTreeSet<&Generated> = folders
+        .iter()
+        .filter_map(|it| manifest.generated(it))
+        .collect();
+    let mut roots = BTreeSet::new();
+    for it in groups {
+        let caller = match it.lang {
+            Glue::C => Caller::C,
+            Glue::Python => Caller::Python,
+            Glue::Node => Caller::JavaScript,
+            Glue::Kotlin => Caller::Kotlin,
+            _ => bail!("a new language"),
+        };
+        let (folder, _) = place(repo, manifest, &it.from)?;
+        let library = bindings(&folder, caller)?;
+        if needs_external_sources(manifest, &library)? {
+            for name in &library.api.crates {
+                roots.insert(manifest.folder(name)?.to_owned());
+            }
+        }
+    }
+    Ok(roots.into_iter().collect())
+}
+
+/// How another crate names what these have, and those below them. Only libraries whose exported
+/// FFI surface references an `[external]` crate read cached external sources, using commit-verified
+/// bytes from `external::resolve_cached` / `Externals::files()`.
 fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
+    names_with_cache(repo, manifest, library, &crate::cache()?)
+}
+
+pub(crate) fn names_with_cache(
+    repo: &Repo,
+    manifest: &Manifest,
+    library: &Library,
+    cache: &Path,
+) -> Result<Names> {
     let mut names = Names::default();
+    let brought = tempfile::tempdir()?;
+    if needs_external_sources(manifest, library)? {
+        let roots: Vec<String> = library
+            .api
+            .crates
+            .iter()
+            .map(|name| {
+                manifest
+                    .folder(name)
+                    .map(str::to_owned)
+                    .with_context(|| format!("no crate is named {name}"))
+            })
+            .collect::<Result<_>>()?;
+        // Resolve from a fresh unresolved manifest so callers holding an already-resolved
+        // manifest (such as `Host`) still open commit-verified `Externals`.
+        let (resolved, externals) =
+            crate::external::resolve_cached(repo.manifest()?, cache, &roots)?;
+        let mut folders = BTreeSet::new();
+        for root in &roots {
+            let chain = resolved
+                .chain(root)
+                .with_context(|| format!("no crate is named {root}"))?;
+            folders.extend(chain);
+        }
+        for it in folders {
+            if resolved.outside(&it).is_some() {
+                let name = module_name(&it);
+                let files = externals.files(&it)?;
+                let added = if resolved.root().external.contains_key(&name) {
+                    names.add_files(&name, &files)
+                } else {
+                    names.add_transitive_files(&name, &files)
+                };
+                added.map_err(|it| anyhow!(it))?;
+                continue;
+            }
+            let folder = match resolved.is_brought(&it) {
+                true => {
+                    bundle::unpack_crate(it.strip_prefix("rattle/").unwrap_or(&it), brought.path())?
+                }
+                false => repo.folder(&it),
+            };
+            let added = names.add(&module_name(&it), &folder);
+            added.map_err(|it| anyhow!(it))?;
+        }
+        return Ok(names);
+    }
     let mut folders = BTreeSet::new();
     for name in &library.api.crates {
         let chain = manifest.declared(manifest.folder(name)?);
         folders.extend(chain.with_context(|| format!("no crate is named {name}"))?);
     }
-    let brought = tempfile::tempdir()?;
     for it in folders {
         if manifest.outside(&it).is_some() {
             names.add_outside(&module_name(&it));

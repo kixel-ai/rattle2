@@ -67,7 +67,7 @@ impl Writer<'_> {
     pub(super) fn public(&self, path: &str) -> Result<String> {
         if self.names.is_outside(path) {
             return Err(format!(
-                "{path} is of an `[external]` crate, which `snek ffi` doesn't read, so no export can have it"
+                "{path} is of an `[external]` crate whose cached source wasn't loaded; run `snek fetch --sources`"
             ));
         }
         let found = self.names.public(path);

@@ -510,31 +510,35 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
         assert_eq!(mir2rs::build(), std::process::ExitCode::SUCCESS);
         return;
     }
-    let it = Consumer::new("slab", &["slab_store", "record"], &[]);
+    let it = Consumer::new(
+        "moq_json",
+        &["moq_json_doc", "moq_json_patch", "moq_json_window"],
+        &[],
+    );
     // `snek test` asks Cargo for workspace metadata before reaching its
     // freshness gate. Supply the smallest workspace manifest for this
     // one-package checkout, and commit it so `ffi pack` still sees a clean
     // checkout when it performs its own freshness check.
     fs::write(
         it.root().join("Cargo.toml"),
-        "[workspace]\nmembers = [\"rattle/slab\"]\nexclude = []\ndependencies = {}\nresolver = \"3\"\n",
+        "[workspace]\nmembers = [\"rattle/moq_json\"]\nexclude = []\ndependencies = {}\nresolver = \"3\"\n",
     )
     .unwrap();
     // Let Cargo write the exact lockfile shape this synthetic workspace
     // expects. The command under test then uses `--locked`.
     it.run(Command::new("cargo").arg("generate-lockfile"), true);
     let commands: &[&[&str]] = &[
-        &["ffi", "pack", "slab"],
-        &["rs", "emit", "slab"],
-        &["rs", "materialize", "slab"],
-        &["rs", "verify-package", "slab"],
-        &["c", "slab"],
-        &["js", "slab"],
-        &["ffi", "slab", "--lang", "c"],
+        &["ffi", "pack", "moq_json"],
+        &["rs", "emit", "moq_json"],
+        &["rs", "materialize", "moq_json"],
+        &["rs", "verify-package", "moq_json"],
+        &["c", "moq_json"],
+        &["js", "moq_json"],
+        &["ffi", "moq_json", "--lang", "c"],
         &["test", "--no-cache"],
-        &["upload", "slab", "--check"],
+        &["upload", "moq_json", "--check"],
     ];
-    let cargo = it.root().join("generated/slab");
+    let cargo = it.root().join("generated/moq_json");
     fs::create_dir_all(&cargo).unwrap();
     fs::copy(it.package().join("Cargo.toml"), cargo.join("Cargo.toml")).unwrap();
     let build = |why: Option<&str>, edit: &str| {
@@ -546,7 +550,7 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
                 "--nocapture",
             ])
             .env("CARGO_MANIFEST_DIR", &cargo)
-            .env("CARGO_PKG_NAME", "slab")
+            .env("CARGO_PKG_NAME", "moq_json")
             .env("OPT_LEVEL", "0")
             .env("OUT_DIR", out.path())
             .env("MIR2RS_TEST_BUILD", "1")
@@ -560,10 +564,10 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
             assert!(!out.path().join("lib.rs").exists());
         } else {
             for input in [
-                "slab/mir/sources.sha256",
-                "slab/src/lib.rt",
-                "slab_store/lemmas/Steps.antt",
-                "slab_store/snek.toml",
+                "moq_json/mir/sources.sha256",
+                "moq_json/src/main.rt",
+                "moq_json_doc/lemmas/Order.antt",
+                "moq_json_doc/snek.toml",
             ] {
                 assert!(
                     said.contains(&format!(
@@ -577,7 +581,7 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
     };
     build(None, "before edits");
     // No crate above reads what only a dependency's program has, so neither `snek` nor Cargo may call it stale.
-    let program = it.root().join("rattle/slab_store/src/main.rt");
+    let program = it.root().join("rattle/moq_json_doc/src/main.rt");
     fs::write(&program, "fn main() {}\n").unwrap();
     build(None, "a dependency's program");
     it.snek(&["rs", "emit"], true);
@@ -585,14 +589,14 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
     // Commit each mutation so that ffi pack sees a clean checkout.
     it.snek(&["rs", "emit"], true);
     for file in [
-        "rattle/slab/src/lib.rt",
-        "rattle/slab/specs/Lib.antt",
-        "rattle/slab/proofs/Lib.antt",
-        "rattle/slab_store/lemmas/Steps.antt",
-        "rattle/slab_store/src/store.rt",
-        "rattle/slab_store/src/new.rt",
-        "rattle/slab/src/new.rt",
-        "rattle/slab/snek.toml",
+        "rattle/moq_json/src/main.rt",
+        "rattle/moq_json/specs/Lib.antt",
+        "rattle/moq_json/proofs/Lib.antt",
+        "rattle/moq_json_doc/lemmas/Order.antt",
+        "rattle/moq_json_doc/src/value.rt",
+        "rattle/moq_json_doc/src/new.rt",
+        "rattle/moq_json/src/new.rt",
+        "rattle/moq_json/snek.toml",
         "snek.toml",
     ] {
         let path = it.root().join(file);
@@ -604,7 +608,9 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
                 root["rattle"]["commit"] = "1".repeat(40).into();
                 toml::to_string(&root).unwrap()
             }
-            "rattle/slab/snek.toml" => text.replace("  \"slab::cache::impl-Cache::advance\",", ""),
+            "rattle/moq_json/snek.toml" => {
+                text.replace("  \"moq_json::decoder::impl-Decoder::delta\",", "")
+            }
             _ => format!("{text}\n"),
         };
         assert_ne!(text, changed);
@@ -632,7 +638,7 @@ fn every_translation_and_publish_command_refuses_stale_mir() {
                 false,
             );
             assert!(
-                said.contains("the MIR that Git has of slab is of other sources"),
+                said.contains("the MIR that Git has of moq_json is of other sources"),
                 "{file} {words:?}: {said}"
             );
         }

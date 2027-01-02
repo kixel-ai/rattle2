@@ -286,6 +286,18 @@ pub fn resolve(
     })
 }
 
+/// Fetch only the external crates that these crates use, including transitive dependencies.
+pub fn resolve_for(
+    manifest: Manifest,
+    cache: &Path,
+    roots: &[String],
+    config: &[String],
+) -> Result<(Manifest, Externals)> {
+    resolve_with(manifest, Some(roots), |lease, from| {
+        Tree::open(leased(lease, cache)?, from, config)
+    })
+}
+
 /// The same for what these crates use, whose folders these are, and without fetching: a commit that this host lacks is an
 /// error. The manifest keeps no other crate, as nothing was read of what those use.
 pub fn resolve_cached(

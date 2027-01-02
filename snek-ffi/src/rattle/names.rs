@@ -4,7 +4,7 @@
 //! This reads no more of a source than its `mod` and `use`. A path that it gets wrong names nothing, or an item with another type, and
 //! Rattle's compiler refuses either.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -17,7 +17,11 @@ type Place = Vec<String>;
 #[derive(Default)]
 pub struct Names {
     modules: HashMap<Place, Module>,
-    /// The crates of other repositories, whose sources no host needs for this.
+    /// Crates that generated glue may name directly in `deps = [...]`.
+    /// Transitive-only external crates are parsed into `modules` so re-exports through
+    /// directly dependable crates resolve, without becoming direct roots themselves.
+    roots: HashSet<String>,
+    /// Crates of other repositories whose sources were not loaded.
     outside: HashSet<String>,
 }
 
@@ -35,6 +39,50 @@ struct Use {
     name: Option<String>,
 }
 
+/// Where a crate's `.rt` module files are read from.
+enum Source<'a> {
+    Disk(PathBuf),
+    Bytes(&'a BTreeMap<String, Vec<u8>>, String),
+}
+
+impl<'a> Source<'a> {
+    fn child(&self, name: &str) -> Self {
+        match self {
+            Source::Disk(folder) => Source::Disk(folder.join(name)),
+            Source::Bytes(files, dir) => Source::Bytes(files, format!("{dir}/{name}")),
+        }
+    }
+
+    fn module_text(&self, name: &str) -> Result<Option<String>> {
+        match self {
+            Source::Disk(folder) => {
+                let files = [
+                    folder.join(format!("{name}.rt")),
+                    folder.join(name).join("mod.rt"),
+                ];
+                let Some(path) = files.into_iter().find(|it| it.exists()) else {
+                    return Ok(None);
+                };
+                std::fs::read_to_string(&path)
+                    .map(Some)
+                    .map_err(|it| format!("{}: {it}", path.display()))
+            }
+            Source::Bytes(files, dir) => {
+                let candidates = [format!("{dir}/{name}.rt"), format!("{dir}/{name}/mod.rt")];
+                let Some((path, bytes)) = candidates
+                    .into_iter()
+                    .find_map(|path| files.get(&path).map(|bytes| (path, bytes)))
+                else {
+                    return Ok(None);
+                };
+                let text = std::str::from_utf8(bytes)
+                    .map_err(|it| format!("{path}: invalid UTF-8: {it}"))?;
+                Ok(Some(text.to_owned()))
+            }
+        }
+    }
+}
+
 impl Names {
     /// Reads the crate in this folder.
     pub fn add(&mut self, name: &str, folder: &Path) -> Result<()> {
@@ -47,28 +95,67 @@ impl Names {
                 "{folder} is no library, which its glue needs: give it a `src/lib.rt` beside its `src/main.rt`"
             ));
         }
-        self.file(vec![name.to_string()], &root, &source)
+        let text =
+            std::fs::read_to_string(&root).map_err(|it| format!("{}: {it}", root.display()))?;
+        self.items(
+            vec![name.to_string()],
+            &tokens(&text),
+            &Source::Disk(source),
+        )?;
+        self.outside.remove(name);
+        self.roots.insert(name.to_string());
+        Ok(())
     }
 
-    /// Notes a crate of another repository, so that a type of it is refused for that.
+    /// Reads a directly dependable crate from commit-verified in-memory bytes, keyed by crate-relative paths (`src/lib.rt`, ...).
+    pub fn add_files(&mut self, name: &str, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+        self.add_bytes(name, files, true)
+    }
+
+    /// Reads a transitive-only crate from commit-verified in-memory bytes so re-exports through
+    /// directly dependable crates resolve without letting glue depend on this crate directly.
+    pub fn add_transitive_files(
+        &mut self,
+        name: &str,
+        files: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<()> {
+        self.add_bytes(name, files, false)
+    }
+
+    fn add_bytes(
+        &mut self,
+        name: &str,
+        files: &BTreeMap<String, Vec<u8>>,
+        is_root: bool,
+    ) -> Result<()> {
+        let Some(root) = files.get("src/lib.rt") else {
+            return Err(format!(
+                "{name} is no library, which its glue needs: give it a `src/lib.rt` beside its `src/main.rt`"
+            ));
+        };
+        let text = std::str::from_utf8(root)
+            .map_err(|it| format!("{name}/src/lib.rt: invalid UTF-8: {it}"))?;
+        let source = Source::Bytes(files, "src".to_string());
+        self.items(vec![name.to_string()], &tokens(text), &source)?;
+        self.outside.remove(name);
+        if is_root {
+            self.roots.insert(name.to_string());
+        }
+        Ok(())
+    }
+
+    /// Notes a crate of another repository whose sources were not loaded.
     pub fn add_outside(&mut self, name: &str) {
         self.outside.insert(name.to_string());
     }
 
-    /// Whether what the source has at this path is of a crate of another repository.
+    /// Whether what the source has at this path is of a crate of another repository whose sources were not loaded.
     pub fn is_outside(&self, path: &str) -> bool {
         self.outside
             .contains(path.split("::").next().unwrap_or_default())
     }
 
-    /// Reads a module, whose own modules are in `folder`.
-    fn file(&mut self, place: Place, path: &Path, folder: &Path) -> Result<()> {
-        let text =
-            std::fs::read_to_string(path).map_err(|it| format!("{}: {it}", path.display()))?;
-        self.items(place, &tokens(&text), folder)
-    }
-
-    fn items(&mut self, place: Place, tokens: &[String], folder: &Path) -> Result<()> {
+    fn items(&mut self, place: Place, tokens: &[String], source: &Source<'_>) -> Result<()> {
         let mut module = Module::default();
         let mut at = 0;
         let mut is_public = false;
@@ -83,7 +170,7 @@ impl Names {
                 "mod" => {
                     let name = tokens.get(at).ok_or("a `mod` without a name")?.clone();
                     let inner: Place = place.iter().chain([&name]).cloned().collect();
-                    let below = folder.join(&name);
+                    let below = source.child(&name);
                     module.inside.push((name.clone(), is_public));
                     match tokens.get(at + 1).map(String::as_str) {
                         Some("{") => {
@@ -92,11 +179,9 @@ impl Names {
                             at = end;
                         }
                         _ => {
-                            let files = [folder.join(format!("{name}.rt")), below.join("mod.rt")];
-                            let found: Option<PathBuf> = files.into_iter().find(|it| it.exists());
                             // One with a `#[path]` or a `#[cfg(test)]` leads to nothing here.
-                            if let Some(it) = found {
-                                self.file(inner, &it, &below)?;
+                            if let Some(text) = source.module_text(&name)? {
+                                self.items(inner, &self::tokens(&text), &below)?;
                             }
                         }
                     }
@@ -124,7 +209,11 @@ impl Names {
         let mut left: VecDeque<(Place, Place)> = VecDeque::new();
         let mut seen = HashSet::new();
         let mut found: Vec<Place> = Vec::new();
-        let mut roots: Vec<&Place> = self.modules.keys().filter(|it| it.len() == 1).collect();
+        let mut roots: Vec<&Place> = self
+            .modules
+            .keys()
+            .filter(|it| it.len() == 1 && self.roots.contains(&it[0]))
+            .collect();
         roots.sort();
         left.extend(roots.into_iter().map(|it| (it.clone(), it.clone())));
         // Each public name of a module, with where its source is.

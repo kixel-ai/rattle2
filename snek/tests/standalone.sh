@@ -27,16 +27,18 @@ run() { "$snek" "$@" >"$work/log" 2>&1 || fail "snek $*"; }
 # `cargo` sets it, and `snek` would take our repository for the one that it is in.
 unset CARGO_MANIFEST_DIR
 mkdir -p "$work/other/rattle"
-cp -r rattle/{slab,slab_store,slab_c,slab_node,slab_node_raw,slab_py,slab_pyraw,spike} "$work/other/rattle"
+cp -r rattle/{slab,slab_c,slab_node,slab_node_raw,slab_py,slab_pyraw,spike} "$work/other/rattle"
 cd "$work/other"
 # This repository pins no original, and what a crate ports isn't in its MIR.
-for crate in slab slab_store; do
-	sed -i.old '/^# What it is a port of/,$d' "rattle/$crate/snek.toml" && rm "rattle/$crate/snek.toml.old"
-done
+sed -i.old '/^# What it is a port of/,$d' rattle/slab/snek.toml && rm rattle/slab/snek.toml.old
 git init -q
 echo .tmp/ >.gitignore
 printf 'rattle/** -text\n' >.gitattributes
-printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\n' >snek.toml
+slab_store_block=$(awk '/^\[external\.slab_store\]/{flag=1} flag{print} flag && /^path = /{exit}' "$ours/snek.toml")
+[ -n "$slab_store_block" ] || fail "root snek.toml lacks [external.slab_store]"
+slab_store_rev=$(printf '%s\n' "$slab_store_block" | sed -n 's/^rev = "\([^"]*\)"/\1/p')
+[ -n "$slab_store_rev" ] || fail "root snek.toml [external.slab_store] lacks rev"
+printf 'repository = "kixel-ai/snek"\nmir-url = "https://mir.moq.dev"\n\n%s\n' "$slab_store_block" >snek.toml
 
 # Its sources are those that our MIR is of only if this `snek` prints as ours does.
 run fetch spike
@@ -111,7 +113,7 @@ else
 	# tools are on PATH. Even the Python wheels must be built without running Python.
 	(
 		mkdir -p "$work/pack/rattle/corpus" "$work/tools"
-		cp -r rattle/{slab,slab_store,slab_c,slab_py,slab_pyraw} "$work/pack/rattle"
+		cp -r rattle/{slab,slab_c,slab_py,slab_pyraw} "$work/pack/rattle"
 		cp snek.toml .gitignore "$work/pack"
 		cd "$work/pack"
 		cat >rattle/slab/Cargo.toml <<'TOML'
@@ -136,46 +138,18 @@ TOML
 		' "$work/dist/metadata.json" >/dev/null || fail "wrong standalone metadata"
 		[ -s "$work/dist/slab-1.2.3-c.tar.gz" ] && [ -s "$work/dist/slab-web-1.2.3.tgz" ] || fail "missing standalone archive"
 	)
-	# Move this checkout's exact slab_store sources into a separate Git repository.
-	# slab still needs the bundled record crate, and its proof names the external files by commit.
+	# Verify `snek js` reads pinned external `slab_store` sources from the cache and rejects a corrupted hash.
 	(
-		mkdir -p "$work/dependency/rattle" "$work/js/rattle" "$work/cache/snek"
+		mkdir -p "$work/js/rattle" "$work/cache/snek"
 		ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/mir" "$work/cache/snek/mir"
+		ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/git" "$work/cache/snek/git"
 		export XDG_CACHE_HOME=$work/cache
-		cd "$work/dependency"
-		git init -q
-		touch snek.toml
-		cp -r "$work/other/rattle/slab_store" rattle/
-		git add .
-		git -c user.name=test -c user.email=test@example.com -c commit.gpgSign=false -c core.hooksPath=/dev/null commit -qm dependency
-		rev=$(git rev-parse HEAD)
-		export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.$PWD.insteadOf GIT_CONFIG_VALUE_0=https://example.com/dependency
+		rev=$slab_store_rev
 		cd "$work/js"
 		git init -q
 		printf 'rattle/** -text\n' >.gitattributes
 		cp -r "$work/other/rattle/slab" rattle/
 		cp "$work/other/snek.toml" .
-		cat >>snek.toml <<TOML
-
-[external.slab_store]
-git = "https://example.com/dependency"
-rev = "$rev"
-path = "rattle/slab_store"
-TOML
-		sha=$(sha256sum "$work/other/rattle/slab_store/snek.toml" | cut -d' ' -f1)
-		root_sha=$(sha256sum "$work/dependency/snek.toml" | cut -d' ' -f1)
-		sed -i.old "s|  rattle/slab_store/|  $rev:rattle/slab_store/|" rattle/slab/mir/sources.sha256
-		rm rattle/slab/mir/sources.sha256.old
-		awk -v sha="$sha" -v rev="$rev" '
-			/rattle\/slab_store\/specs\/Allows[.]antt$/ { print sha "  " rev ":rattle/slab_store/snek.toml" }
-			{ print }
-		' rattle/slab/mir/sources.sha256 >rattle/slab/mir/sources.sha256.new
-		mv rattle/slab/mir/sources.sha256.new rattle/slab/mir/sources.sha256
-		printf '%s  %s:snek.toml\n' "$root_sha" "$rev" >>rattle/slab/mir/sources.sha256
-		sources_sha=$(sha256sum rattle/slab/mir/sources.sha256 | cut -d' ' -f1)
-		awk -v hash="$sources_sha" '{ if ($2 == "sources.sha256") print hash "  sources.sha256"; else print }' \
-			rattle/slab/mir/rpkg.sha256 >rattle/slab/mir/rpkg.sha256.new
-		mv rattle/slab/mir/rpkg.sha256.new rattle/slab/mir/rpkg.sha256
 		run js slab --size --allow-stale-mir --out "$work/package"
 		[ -s "$work/package/index.wasm" ] || fail "snek js wrote no external package"
 		sed -i.old "/$rev:.*[.]rt$/s/^[^ ]*/bad/" rattle/slab/mir/sources.sha256
@@ -326,7 +300,7 @@ ln -s main.rt proofs/rt/c_abi_models/src/link.rt
 if "$snek" prove --check >"$work/log" 2>&1; then fail "a link in a source was taken"; fi
 says 'link.rt is no file or folder'
 cd "$work/other"
-rm -r rattle/{slab,slab_store,slab_c,spike}
+rm -r rattle/{slab,slab_c,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt
 cat >rattle/doubled/snek.toml <<'TOML'

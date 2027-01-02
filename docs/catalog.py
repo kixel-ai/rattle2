@@ -64,7 +64,7 @@ COUNTS = (
         r".* The other (\S+) crates are C, CPython, JNI and Node-API bindings\b",
         "covered",
     ),
-    ("docs/mir2llvm.md", r"\*\*`just ci` validates (\S+) crates and (\S+) files for wasm32\*\*", "covered_wasm32"),
+    ("docs/mir2llvm.md", r"\*\*`just ci-release` validates (\S+) crates and (\S+) files for wasm32\*\*", "covered_wasm32"),
     ("docs/mir2llvm.md", r"\bin exactly one place\. Of (\S+) crates:$", "placed"),
     ("docs/mir2llvm.md", r"^\| Covered \| (\S+) \|", "covered_crates"),
     ("docs/mir2llvm.md", r"^\| `excluded` \| (\S+) \|", "excluded_crates"),

@@ -215,6 +215,11 @@ class Lists(unittest.TestCase):
         self.refuses({"quest.toml": needless}, f"[tests.ffi] {wanted}")
         self.refuses(edit(quest_paths.EXTRA, "ffi-examples = [", 'gone = ["x"]\nffi-examples = ['), "has gone, which is no setup step")
 
+    def test_driver_inputs(self):
+        task = '[tests.snek-ffi-drivers]\ntier = "gate"\ncache = false\nrun = ".tmp/debug/snek status slab"\n\n[tests.lint]'
+        self.refuses(edit("quest.toml", "[tests.lint]", task),
+                     "[tests.snek-ffi-drivers] misses rattle/courier_raw/**")
+
     def test_clippy_workspace(self):
         text, _ = self.now
         lint = tomllib.loads(text)["tests"]["clippy"]

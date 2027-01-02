@@ -15,6 +15,7 @@ Run `just` with no arguments to list all recipes with full descriptions (defined
 ```bash
 nix develop --command just ci   # run diff-scoped gate checks (proves changed crates on x86-64/ARM64 Linux and ARM64 macOS)
 nix develop --command just ci --all # run the full gate sweep
+nix develop --command just ci-release # run the gate and nightly checks on this host
 just fix                        # update quest paths, then format all files checked by `just ci`
 just fmt-check                  # check formatting without modifying files
 just quest-paths                # regenerate quest.toml paths and inputs
@@ -45,6 +46,14 @@ The merge queue runs its gate on the ARM64 `public-linux-arm64` runner. The sche
 [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs proofs, native runner regressions, proof status checks,
 standalone tests, mir2llvm translation and fuzzing, C, Python, Kotlin and JavaScript bindings,
 mir2rs code generation and instruction counts, and AVX2 fallback tests on `public-async`.
+It also runs the [nightly validation matrix](testing.md#validation-tiers), including all-target SMT validation
+and two fresh package builds. ARM64 package replay, live FFI fuzzing and proof stress tests still block the queue.
+
+Before publishing, run `gh workflow run x86-nightly.yml --ref main` if the scheduled run has not tested the
+release commit. Wait for it to pass and dispatch [release.yml](../.github/workflows/release.yml) on that
+same main commit. If main advances, test the new commit first. The publisher checks GitHub Actions for
+the exact SHA and rejects skipped jobs. Branch builds only test packaging. A local `just ci-release`
+does not satisfy the publisher.
 
 The [hygiene gate](../scripts/hygiene.py) compares additions against the merge base with `origin/main`
 (or Quest’s `QUEST_BASE`). New handwritten Rattle crates must declare their permanent role in their `snek.toml`
@@ -66,7 +75,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 62 crates and four MIR fixtures on native targets and for 41 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The gate **SMT-validates** pre-optimization LLVM IR for [representative configurations](mir2llvm.md#each-function-against-its-mir) and checks coverage completeness. The nightly extends validation to all covered configurations for 62 crates and four MIR fixtures on native targets and for 41 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 

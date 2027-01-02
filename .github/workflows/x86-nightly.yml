@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2 # HEAD~1 on the first successful run
+          fetch-depth: 0 # The driver tests clone a local, unreferenced commit with --shared.
       - name: Run x86-64 proofs, runner, code generation, fuzzing and ABI tests
         run: >-
           exec nix develop --command quest test --tier gate --all
@@ -35,6 +35,11 @@ jobs:
           --only snek-ffi-kotlin --only snek-ffi-javascript
       - name: Run x86-64 SIMD targets
         run: exec nix develop --command rattle/snek.sh test --strict-targets --target avx2 --target no-avx2 --target no-fma
+      - name: Validate all LLVM targets and test FFI packages, drivers and live bindings
+        run: >-
+          exec nix develop --command quest test --tier nightly --all
+          --only mir2llvm-tv-heavy --only ffi-release-reproduce
+          --only ffi-release-consume --only snek-ffi-drivers --only snek-ffi-fuzz-live
       - name: Resolve the last green x86-64 nightly on main
         env:
           GH_TOKEN: ${{ github.token }}

@@ -74,7 +74,7 @@ files = [
   "nix/rattle-root.nix",
 ]
 
-[snek-ffi-fuzz]
+[snek-ffi-fuzz-live]
 # `stage.sh` stages some of these, and hashes the others for an ARM64 bundle. `src/run.rs` enters the two shells.
 files = [
   "nix/rattle-root.nix",
@@ -224,13 +224,13 @@ files = ["mir2llvm/bench/**"]
 names = ["mir2llvm/tests/web.rs"]
 
 [mir2llvm-tv]
+# Coverage also reads the manifests of any newly bound crates.
+files = ["rattle/**/snek.toml"]
 names = ["mir2llvm-tv/coverage.toml"]
 # Those of `mir2llvm-tv-heavy`.
 except = ["kuic_connection", "moq_model", "moq_route"]
 
 [mir2llvm-tv-heavy]
-# `--check-coverage` looks for each crate with a binding, also one that `coverage.toml` lacks.
-files = ["rattle/**/snek.toml"]
 names = ["mir2llvm-tv/coverage.toml"]
 
 [snek-tv]
@@ -401,13 +401,14 @@ misses = [
   "runner-regressions",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "tools",
 ]
 
 [[scope]]
 files = ["snek-ffi/examples/replay/c.rs"]
-reaches = ["snek-ffi-fuzz"]
+reaches = ["snek-ffi-fuzz", "snek-ffi-fuzz-live"]
 
 # What only the whole `snek` has, and not the one that fetches and proves.
 [[scope]]
@@ -442,6 +443,7 @@ reaches = [
   "snek-ffi-c",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "snek-ffi-kotlin",
   "snek-ffi-libraries",
@@ -459,6 +461,7 @@ misses = [
   "ffi-release-reproduce",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "snek-ffi-kotlin",
   "snek-ffi-libraries",
@@ -474,6 +477,7 @@ misses = [
   "ffi-release-reproduce",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "snek-ffi-kotlin",
   "snek-ffi-libraries",
@@ -490,6 +494,7 @@ misses = [
   "snek-ffi-c",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "snek-ffi-kotlin",
   "snek-ffi-libraries",
@@ -505,6 +510,7 @@ misses = [
   "snek-ffi-c",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "snek-ffi-libraries",
   "snek-ffi-python",
@@ -520,6 +526,7 @@ misses = [
   "snek-ffi-c",
   "snek-ffi-drivers",
   "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-kotlin",
   "snek-ffi-libraries",
   "snek-ffi-python",
@@ -532,7 +539,7 @@ files = [
   "snek-ffi/go/replay_test.go",
   "snek-ffi/replay/test.h",
 ]
-reaches = ["snek-ffi-c", "snek-ffi-fuzz", "snek-ffi-libraries"]
+reaches = ["snek-ffi-c", "snek-ffi-fuzz-live", "snek-ffi-libraries"]
 misses = ["snek-ffi-javascript", "snek-ffi-kotlin", "snek-ffi-python"]
 
 [[scope]]
@@ -542,13 +549,13 @@ files = [
   "snek-ffi/python/replay.py",
   "snek-ffi/replay/test.h",
 ]
-reaches = ["ffi-release-consume", "snek-ffi-fuzz"]
+reaches = ["ffi-release-consume", "snek-ffi-fuzz-live"]
 
 [[scope]]
 files = ["snek-ffi/asan.sh"]
 reaches = [
   "snek-ffi-drivers",
-  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
   "snek-ffi-javascript",
   "snek-ffi-python",
 ]
@@ -564,13 +571,22 @@ reaches = [
 
 [[scope]]
 files = ["mir2llvm/tests/replay.mjs", "mir2llvm/tests/shared.mjs"]
-reaches = ["ffi", "ffi-release-consume", "snek-ffi-fuzz", "snek-ffi-javascript"]
+reaches = [
+  "ffi",
+  "ffi-release-consume",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+]
 
 # The facade of a driver, with the raw crates that its glue uses.
 [[scope]]
 files = [
   "rattle/courier/driver.rs",
+  "rattle/courier_c/imports.axioms",
+  "rattle/courier_kt/imports.axioms",
   "rattle/courier_node/imports.axioms",
+  "rattle/courier_py/imports.axioms",
   "rattle/courier_raw/src/lib.rt",
   "snek-ffi/drivers/calls.py",
 ]

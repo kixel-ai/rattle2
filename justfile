@@ -12,6 +12,12 @@ default:
 ci *args:
     {{ if args =~ "--no-cache" { "SNEK_NO_CACHE=1" } else { "" } }} quest test --tier gate {{ args }}
 
+# Run the entire local gate and nightly suites for this host.
+[group('core')]
+[env("MBX_LEARNED_INCREMENTAL", "false")]
+ci-release:
+    quest test --tier release-gate --all
+
 # Write the lists of files in quest.toml, and format all that `just ci` wants formatted, as nix/fmt.nix lists it.
 [group('core')]
 fix: quest-paths

@@ -1,0 +1,29 @@
+name: ARM64 nightly
+
+# Verify runner admission by dispatch before scheduling this workflow and requiring it for releases.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-nightly
+  cancel-in-progress: false
+
+jobs:
+  arm64:
+    if: github.repository == 'kixel-ai/snek' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, public-linux-arm64]
+    timeout-minutes: 90
+    steps:
+      - name: Require the exact main ref before checkout
+        run: '[[ "$GITHUB_REF" == refs/heads/main ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # Package tests can clone a local commit with --shared.
+      - name: Test ARM64 packages, live bindings and proof stress cases
+        run: >-
+          exec nix develop --command quest test --tier nightly --all
+          --only ffi-release-consume --only snek-ffi-fuzz-live --only prove-end-to-end

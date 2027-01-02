@@ -279,6 +279,16 @@ phase = "fast"
 paths = ["rattle/on.sh", "rattle/test_on.sh"]
 run = "rattle/test_on.sh"
 
+[tests.release-nightly]
+tier = "gate"
+phase = "fast"
+paths = [
+  ".github/workflows/release.yml",
+  ".github/workflows/x86-nightly.yml",
+  "scripts/require-nightly*.sh",
+]
+run = "scripts/require-nightly.test.sh"
+
 [tests.lint]
 tier = "gate"
 phase = "fast"
@@ -394,11 +404,20 @@ paths = [
 cache = false
 run = 'SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek" rattle/snek.sh upload --check'
 
+# Bootstrap the native runner on x86-64 Linux before either proof suite needs it.
+[setup.proof-tools]
+after = ["ffi-tools"]
+inputs = ["rattle/**/snek.toml", "rattle/snek.sh"]
+run = """
+export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
+if rattle/snek.sh toolchain --can-prove; then rattle/snek.sh toolchain; fi
+"""
+
 # What proves our crates, on x86-64 Linux, ARM64 Linux and ARM64 macOS. A step whose inputs passed on this host, in any checkout, doesn't run again.
 # Other hosts can only check that these files belong together.
 [tests.prove]
 tier = "gate"
-after = ["ffi-tools"]
+after = ["proof-tools"]
 cpus = 16
 memory = "45G"
 paths = [
@@ -419,7 +438,6 @@ cache = false
 run = """
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 if rattle/snek.sh toolchain --can-prove; then
-  rattle/snek.sh toolchain
   rattle/zlib/check.sh
   # Elsewhere, an edit of one of our tools has `mir2llvm` compile it again, with the LLVM of its shell.
   if [ "$(uname -m)" = x86_64 ]; then
@@ -471,7 +489,6 @@ paths = [
   "nix/shells/llvm.nix",
   "nix/with-llvm.sh",
   "rattle-ir/fixtures/src/**",
-  "rattle/**/snek.toml",
   "rattle/test_for_tests.sh",
   "rattle/test_library.sh",
   "rattle/test_runner_regressions.sh",
@@ -530,7 +547,6 @@ paths = [
   ".gitignore",
   "ffi/api.json",
   "ffi/library.toml",
-  "rattle/**/snek.toml",
   "rattle/c_abi/**",
   "rattle/c_abi_models/**",
   "rattle/c_abi_raw/**",
@@ -833,8 +849,44 @@ else
 fi
 '''
 
-# Random APIs of Rattle, called by every language that `snek ffi` and `snek js` write bindings for. Fixed seeds, so that a failure is of the change. First it has to find the bugs that its own tests put into a binding. `just fuzz-ffi` runs other seeds.
 [tests.snek-ffi-fuzz]
+tier = "gate"
+cache = false
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "mir2llvm-fuzz/src/rng.rs",
+  "mir2llvm-tv/src/**",
+  "mir2llvm/src/**",
+  "mir2llvm/tests/replay.mjs",
+  "mir2llvm/tests/shared.mjs",
+  "mir2llvm/web.mjs",
+  "rattle-ir/fixtures/Cargo.toml",
+  "rattle-ir/src/**",
+  "rattle-lower/src/**",
+  "rattle/steps.py",
+  "record/marks/Cargo.toml",
+  "rust-toolchain.toml",
+  "snek-ffi-fuzz/**",
+  "snek-ffi/examples/replay/c.rs",
+  "snek-ffi/examples/replay/cpp.rs",
+  "snek-ffi/examples/replay/go.rs",
+  "snek-ffi/examples/replay/kotlin.rs",
+  "snek-ffi/examples/replay/python.rs",
+  "snek-ffi/examples/replay/swift.rs",
+  "snek-ffi/examples/replay/walk.rs",
+  "snek-ffi/include/snek/std.h",
+  "snek-ffi/include/snek/std.hpp",
+  "snek-ffi/javascript/replay.mjs",
+  "snek-ffi/src/**",
+  "snek-manifest/src/**",
+  "snek-ts/src/**",
+]
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi-fuzz" cargo test -q -p snek-ffi-fuzz'
+
+# Random APIs of Rattle, called by every language that `snek ffi` and `snek js` write bindings for. Fixed seeds, so that a failure is of the change. First it has to find the bugs that its own tests put into a binding. `just fuzz-ffi` runs other seeds.
+[tests.snek-ffi-fuzz-live]
 tier = "gate"
 cpus = 8
 memory = "6G"
@@ -903,9 +955,8 @@ paths = [
   "snek-ffi/replay/test.h",
 ]
 run = '''
-export CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi-fuzz"
+export CARGO_TARGET_DIR="$PWD/.tmp/targets/snek-ffi-fuzz-live"
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
-cargo test -q -p snek-ffi-fuzz
 if [ "$(uname -s)" = Linux ] && rattle/snek.sh toolchain --can-prove; then
   snek-ffi-fuzz/run.sh --test
   snek-ffi-fuzz/run.sh --start 1 --seeds 2
@@ -921,8 +972,7 @@ tier = "gate"
 cpus = 5
 memory = "18G"
 cache = false
-# The inputs of `snek` are in this key, with all that is bundled in it and what its runner is made of. `prove` has set that up.
-after = ["prove", "snek"]
+after = ["proof-tools", "snek"]
 paths = [
   ".gitattributes",
   "ffi/api.json",
@@ -932,7 +982,6 @@ paths = [
   "nix/rattle-root.nix",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
-  "rattle/**/snek.toml",
   "rattle/kixel_net/**",
   "rattle/moq_auth/**",
   "rattle/moq_coding/**",
@@ -944,12 +993,11 @@ paths = [
   "rattle/sandbox.sh",
   "rattle/slab/**",
   "rattle/slab_store/**",
-  "rattle/snek.sh",
   "rattle/test.sh",
 ]
 run = '''
 if [ "$(uname -s)" = Linux ] && SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek" rattle/snek.sh toolchain --can-prove; then
-  CARGO_TARGET_DIR="$PWD/.tmp/targets/setup" rattle/test.sh
+  CARGO_TARGET_DIR="$PWD/.tmp/targets/setup" rattle/test.sh --stress
 else
   echo "Skipped: rattle/test.sh needs x86-64 or ARM64 Linux"
 fi
@@ -1292,14 +1340,15 @@ paths = [
   "ffi/library.toml",
   "flake.lock",
   "flake.nix",
-  "mir2llvm-tv/coverage.toml",
-  "mir2llvm-tv/src/**",
+  "mir2llvm-tv/**",
+  "mir2llvm/tests/bits.mir",
   "mir2llvm/tests/local.mir",
   "mir2llvm/tests/pointers.mir",
   "mir2llvm/tests/small.mir",
   "mir2llvm/tests/wide.mir",
   "nix/shells/default.nix",
   "nix/shells/tv.nix",
+  "rattle-ir/fixtures/src/**",
   "rattle/av1_sequence/**",
   "rattle/bit_loops/**",
   "rattle/boundary/**",
@@ -1548,14 +1597,13 @@ exclude = ["rattle/**/README.md"]
 after = ["external-sources"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
-cargo build -p mir2llvm-tv
-nix develop .#tv --command "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --fast
+cargo test -p mir2llvm-tv --no-run
+nix develop .#tv --command bash -ec 'cargo test -p mir2llvm-tv && "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --check-coverage --fast'
 """
 
-# All of it: that `coverage.toml` has every crate with a binding, and each of those for every target, feature and unit configuration,
-# which share their solver queries. The validator's own tests and negative controls run first.
+# Every covered crate and fixture for every target, feature and unit configuration.
 [tests.mir2llvm-tv-heavy]
-tier = "gate"
+tier = "nightly"
 cpus = 10
 memory = "31G"
 paths = [
@@ -1563,15 +1611,14 @@ paths = [
   "ffi/library.toml",
   "flake.lock",
   "flake.nix",
-  "mir2llvm-tv/**",
-  "mir2llvm/tests/bits.mir",
+  "mir2llvm-tv/coverage.toml",
+  "mir2llvm-tv/src/**",
   "mir2llvm/tests/local.mir",
   "mir2llvm/tests/pointers.mir",
   "mir2llvm/tests/small.mir",
   "mir2llvm/tests/wide.mir",
   "nix/shells/default.nix",
   "nix/shells/tv.nix",
-  "rattle-ir/fixtures/src/**",
   "rattle/av1_sequence/**",
   "rattle/bit_loops/**",
   "rattle/boundary/**",
@@ -1824,8 +1871,8 @@ exclude = ["rattle/**/README.md"]
 after = ["external-sources"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv-heavy"
-cargo test -p mir2llvm-tv --no-run
-nix develop .#tv --command bash -ec 'cargo test -p mir2llvm-tv && "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --check-coverage --all-targets'
+cargo build -p mir2llvm-tv
+nix develop .#tv --command "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --all-targets
 """
 
 # Exercise the optional CLI in an isolated consumer with spike's committed MIR.
@@ -2321,7 +2368,7 @@ snek-ffi/javascript/test.sh
 
 # That two checkouts give the same bytes of each package of `slab`, for every target.
 [tests.ffi-release-reproduce]
-tier = "gate"
+tier = "nightly"
 paths = [
   "ffi/release/reproduce.sh",
   "flake.lock",
@@ -2452,7 +2499,6 @@ paths = [
   "nix/shells/go.nix",
   "nix/shells/llvm.nix",
   "nix/shells/nightly.nix",
-  "rattle/**/snek.toml",
   "rattle/courier/**",
   "rattle/courier_c/**",
   "rattle/courier_kt/**",
@@ -2461,13 +2507,12 @@ paths = [
   "rattle/courier_py/**",
   "rattle/courier_pyraw/**",
   "rattle/courier_raw/**",
-  "rattle/snek.sh",
   "snek-ffi/asan.sh",
   "snek-ffi/drivers/**",
   "stand-ins/**",
 ]
 exclude = ["rattle/**/README.md"]
-after = ["mir"]
+after = ["mir", "proof-tools"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 snek-ffi/drivers/test.sh

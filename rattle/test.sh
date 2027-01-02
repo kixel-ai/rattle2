@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Tests `snek` with the pinned Rattle, on small crates in a checkout and a cache of their own: what holds is proven, once for
 # all checkouts, and what doesn't leaves nothing proven. It needs the toolchain.
+# --stress (the default) runs the whole suite, including the --smoke checks.
 set -euo pipefail
+mode=${1---stress}
+if (($# > 1)) || [[ $mode != --smoke && $mode != --stress ]]; then
+	echo "usage: $0 [--smoke|--stress]" >&2
+	exit 2
+fi
 # `just ci --no-cache` sets it.
 unset SNEK_NO_CACHE SNEK_SEED_CACHE
 
 cd "$(dirname "$0")/.."
 # Elsewhere `mir2llvm` makes the executables, with the LLVM of its shell.
-if [ "$(uname -m)" != x86_64 ] && [ -z "${MIR2LLVM_CLANG:-}" ]; then exec nix develop .#llvm --command rattle/test.sh; fi
+if [ "$(uname -m)" != x86_64 ] && [ -z "${MIR2LLVM_CLANG:-}" ]; then exec nix develop .#llvm --command rattle/test.sh "$@"; fi
 here=$PWD
 work=$(mktemp -d)
 # Nobody can write to a checkout in the cache, so `rm` alone can't empty one.
@@ -124,189 +130,196 @@ runs() {
 	[ "$status" = 6 ] || fail "$1 exits with $status"
 }
 
-# The sandbox asks Nix for its root once, also when many start together, and again when the root is gone.
-pins=$("$snek" pins)
-eval "$pins"
-new=$work/new/snek/rattle/$RATTLE_COMMIT
-mkdir -p "$new" "$work/bin"
-ln -s "$RATTLE_CACHE/src" "$new/src"
-printf '#!/usr/bin/env bash\necho nix >>"%s"\nexec "%s" "$@"\n' "$work/nix.log" "$(command -v nix)" >"$work/bin/nix"
-chmod +x "$work/bin/nix"
-# The root's loader path differs between the two supported Linux hosts.
-case "$(uname -m)" in
-x86_64)
-	loader=ld-linux-x86-64.so.2
-	libdir=lib64
-	;;
-aarch64)
-	loader=ld-linux-aarch64.so.1
-	libdir=lib
-	;;
-*) fail "unsupported architecture $(uname -m)" ;;
-esac
-sandboxes() {
-	local job jobs=()
-	for _ in {1..8}; do
-		# They have the loader's cache, and none can write to it.
-		# shellcheck disable=SC2016 # The inner Bash expands them.
-		PATH=$work/bin:$PATH XDG_CACHE_HOME=$work/new "$here/rattle/sandbox.sh" --offline bash -euc "
-			cache=\$(dirname \"\$(dirname \"\$(realpath /$libdir/$loader)\")\")/etc/ld.so.cache
-			ldconfig -p -C \"\$cache\" | grep \"libstdc++.so.6 .* => /usr/$libdir/\"
-			if echo >>\"\$cache\"; then exit 1; fi
-		" >>"$work/log" 2>&1 &
-		jobs+=($!)
-	done
-	for job in "${jobs[@]}"; do wait "$job" || fail "a sandbox $1"; done
-	[ "$(wc -l <"$work/nix.log")" = "$2" ] || fail "the sandboxes $1 asked Nix $(wc -l <"$work/nix.log") times in all, not $2"
-}
-sandboxes "without a root" 1
-sandboxes "with a root" 1
-ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/snek/rattle/roots/rattle-root-*[0-9a-f]
-sandboxes "whose root is gone" 2
-
-# Only the scripts build the loader cache. A concurrent status never needs it.
-ln -s "$work/cache/snek/runners" "$work/new/snek/runners"
-library "$new"
-roots=$work/new/snek/rattle/roots
-cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
-cold "$snek" status || fail "a status with a new cache"
-for _ in {1..10}; do
-	rm "$roots"/*.ld.so.cache
-	jobs=()
-	for _ in {1..4}; do
-		cold "$here/rattle/sandbox.sh" --offline bash -c 'sleep 0.1 && ldconfig --version' &
-		jobs+=($!)
-		cold "$snek" status &
-		jobs+=($!)
-	done
-	for job in "${jobs[@]}"; do wait "$job" || fail "a sandbox that starts with others without the loader's cache"; done
-done
-[ -z "$(find "$roots" -name '*.ld.so.cache.??????')" ] || fail "a loader's cache was left half made"
-
-prove --executable || fail "a true contract across two crates"
-says 'rattle/test_program: proven'
-[ -s "$mir" ] || fail "no MIR"
-runs test_program
-cp "$mir" "$work/mir"
-
-# `--write` plans the real print and interpreter steps. Their helper binaries are inputs to the
-# sandbox, not public proof exports, so recover the freshly recorded object by its output path.
-# The print step runs the program, which has to end well.
-cp "$program" "$work/main.rt"
-sed -i 's/result ≡ 6/result ≡ 0/; s/double(3) as u8/(double(3) - 6) as u8/' "$program"
-prove --write || fail "write answers"
-says 'rattle/test_program: proven'
-helper() {
-	local name=$1 entry digest packed
-	for entry in "$work/cache/snek/steps"/*; do
-		[ -f "$entry" ] || continue
-		digest=$(sed '1d' "$entry" | jq -r --arg path "proofs/$name" '.outputs[$path] // empty')
-		[ -n "$digest" ] || continue
-		packed="$work/cache/snek/objects/$digest.zst"
-		if [ -f "$work/cache/snek/unpacked/$digest" ]; then
-			cp "$work/cache/snek/unpacked/$digest" "$work/$name"
-		else
-			zstd -q -d -c "$packed" >"$work/$name"
-		fi
-		chmod +x "$work/$name"
-		return 0
-	done
-	fail "the cache has no $name helper"
-}
-helper mirtext
-helper interpret
-
-# The standalone interpreter accepts both the old positional seed and the explicit option. Its
-# reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really
-# injects a short read or EINTR over a small seed range.
-slice=$work/test_program.bytes_len.slice
-"$work/mirtext" slice "$mir" test_program::bytes_len "$slice" >"$work/mirtext.log" 2>&1 || {
-	cat "$work/mirtext.log" >&2
-	fail "slice for interpret"
-}
-printf '00\n0102\n' >"$work/interpreter.cases"
-for mode in positional named unreliable; do
-	case $mode in
-	positional) args=("$slice" test_program::bytes_len 1) ;;
-	named) args=(--seed 1 "$slice" test_program::bytes_len) ;;
-	unreliable) args=(--unreliable --seed 1 "$slice" test_program::bytes_len) ;;
+if [[ $mode == --smoke ]]; then
+	echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
+	prove || fail "a true contract across two crates"
+	says 'rattle/test_program: proven'
+	cp "$mir" "$work/mir"
+else
+	# The sandbox asks Nix for its root once, also when many start together, and again when the root is gone.
+	pins=$("$snek" pins)
+	eval "$pins"
+	new=$work/new/snek/rattle/$RATTLE_COMMIT
+	mkdir -p "$new" "$work/bin"
+	ln -s "$RATTLE_CACHE/src" "$new/src"
+	printf '#!/usr/bin/env bash\necho nix >>"%s"\nexec "%s" "$@"\n' "$work/nix.log" "$(command -v nix)" >"$work/bin/nix"
+	chmod +x "$work/bin/nix"
+	# The root's loader path differs between the two supported Linux hosts.
+	case "$(uname -m)" in
+	x86_64)
+		loader=ld-linux-x86-64.so.2
+		libdir=lib64
+		;;
+	aarch64)
+		loader=ld-linux-aarch64.so.1
+		libdir=lib
+		;;
+	*) fail "unsupported architecture $(uname -m)" ;;
 	esac
-	"$work/interpret" "${args[@]}" <"$work/interpreter.cases" >"$work/interpreter.$mode" 2>"$work/log" || fail "interpret $mode"
-done
+	sandboxes() {
+		local job jobs=()
+		for _ in {1..8}; do
+			# They have the loader's cache, and none can write to it.
+			# shellcheck disable=SC2016 # The inner Bash expands them.
+			PATH=$work/bin:$PATH XDG_CACHE_HOME=$work/new "$here/rattle/sandbox.sh" --offline bash -euc "
+				cache=\$(dirname \"\$(dirname \"\$(realpath /$libdir/$loader)\")\")/etc/ld.so.cache
+				ldconfig -p -C \"\$cache\" | grep \"libstdc++.so.6 .* => /usr/$libdir/\"
+				if echo >>\"\$cache\"; then exit 1; fi
+			" >>"$work/log" 2>&1 &
+			jobs+=($!)
+		done
+		for job in "${jobs[@]}"; do wait "$job" || fail "a sandbox $1"; done
+		[ "$(wc -l <"$work/nix.log")" = "$2" ] || fail "the sandboxes $1 asked Nix $(wc -l <"$work/nix.log") times in all, not $2"
+	}
+	sandboxes "without a root" 1
+	sandboxes "with a root" 1
+	ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/snek/rattle/roots/rattle-root-*[0-9a-f]
+	sandboxes "whose root is gone" 2
 
-read_slice=$work/test_program.read_once.slice
-"$work/mirtext" slice "$mir" test_program::read_once "$read_slice" >"$work/mirtext.log" 2>&1 || {
-	cat "$work/mirtext.log" >&2
-	fail "slice for unreliable interpret"
-}
-printf '00\n' >"$work/read.cases"
-faulted=
-for seed in {0..31}; do
-	"$work/interpret" --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.reliable" 2>"$work/log" || fail "reliable read seed $seed"
-	printf '0\n' >"$work/read.expected"
-	diff -u "$work/read.expected" "$work/read.reliable" >"$work/log" || fail "reliable read seed $seed answers"
-	"$work/interpret" --unreliable --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.unreliable" 2>"$work/log" || fail "unreliable read seed $seed"
-	if grep -qx '1' "$work/read.unreliable"; then faulted=$seed; fi
-done
-[ -n "$faulted" ] || fail "unreliable mode injected no read fault over seeds 0..31"
-printf '1\n2\n' >"$work/interpreter.expected"
-for mode in positional named unreliable; do
-	diff -u "$work/interpreter.expected" "$work/interpreter.$mode" >"$work/log" || fail "interpret $mode answers"
-done
-
-# The fixture manifest above only exists to make Snek build its real interpreter helper. Return to
-# the ordinary proof-only fixture before the rest of this script exercises release and fetch flows.
-echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
-cp "$work/main.rt" "$program"
-
-# `--notes` deliberately reruns only diagnostic steps after a cached pass. The JSON output makes
-# that coordination observable even when this small fixture has no optimizer declines to print.
-if [ "$(uname -m)" = x86_64 ]; then
-	"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.first" 2>"$work/log" || fail "first notes run"
-	"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.second" 2>"$work/log" || fail "repeated notes run"
-	jq -e '.ran | length > 0' "$work/notes.second" >/dev/null || fail "notes did not rerun a diagnostic step"
-	for options in --no-fallback '--notes --no-fallback'; do
-		# shellcheck disable=SC2086 # They are words.
-		prove --o3 $options || fail "prove --o3 $options"
-		says 'rattle/test_program: proven'
+	# Only the scripts build the loader cache. A concurrent status never needs it.
+	ln -s "$work/cache/snek/runners" "$work/new/snek/runners"
+	library "$new"
+	roots=$work/new/snek/rattle/roots
+	cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
+	cold "$snek" status || fail "a status with a new cache"
+	for _ in {1..10}; do
+		rm "$roots"/*.ld.so.cache
+		jobs=()
+		for _ in {1..4}; do
+			cold "$here/rattle/sandbox.sh" --offline bash -c 'sleep 0.1 && ldconfig --version' &
+			jobs+=($!)
+			cold "$snek" status &
+			jobs+=($!)
+		done
+		for job in "${jobs[@]}"; do wait "$job" || fail "a sandbox that starts with others without the loader's cache"; done
 	done
-fi
+	[ -z "$(find "$roots" -name '*.ld.so.cache.??????')" ] || fail "a loader's cache was left half made"
 
-# Hosted ARM64 refuses the native-only diagnostics before it reads a crate.
-if [ "$(uname -m)" = aarch64 ]; then
-	for option in --notes --no-fallback; do
-		if "$snek" prove --o3 "$option" rattle/test_program >"$work/log" 2>&1; then
-			fail "hosted prove accepted $option"
-		fi
-		says "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend"
+	prove --executable || fail "a true contract across two crates"
+	says 'rattle/test_program: proven'
+	[ -s "$mir" ] || fail "no MIR"
+	runs test_program
+	cp "$mir" "$work/mir"
+
+	# `--write` plans the real print and interpreter steps. Their helper binaries are inputs to the
+	# sandbox, not public proof exports, so recover the freshly recorded object by its output path.
+	# The print step runs the program, which has to end well.
+	cp "$program" "$work/main.rt"
+	sed -i 's/result ≡ 6/result ≡ 0/; s/double(3) as u8/(double(3) - 6) as u8/' "$program"
+	prove --write || fail "write answers"
+	says 'rattle/test_program: proven'
+	helper() {
+		local name=$1 entry digest packed
+		for entry in "$work/cache/snek/steps"/*; do
+			[ -f "$entry" ] || continue
+			digest=$(sed '1d' "$entry" | jq -r --arg path "proofs/$name" '.outputs[$path] // empty')
+			[ -n "$digest" ] || continue
+			packed="$work/cache/snek/objects/$digest.zst"
+			if [ -f "$work/cache/snek/unpacked/$digest" ]; then
+				cp "$work/cache/snek/unpacked/$digest" "$work/$name"
+			else
+				zstd -q -d -c "$packed" >"$work/$name"
+			fi
+			chmod +x "$work/$name"
+			return 0
+		done
+		fail "the cache has no $name helper"
+	}
+	helper mirtext
+	helper interpret
+
+	# The standalone interpreter accepts both the old positional seed and the explicit option. Its
+	# reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really
+	# injects a short read or EINTR over a small seed range.
+	slice=$work/test_program.bytes_len.slice
+	"$work/mirtext" slice "$mir" test_program::bytes_len "$slice" >"$work/mirtext.log" 2>&1 || {
+		cat "$work/mirtext.log" >&2
+		fail "slice for interpret"
+	}
+	printf '00\n0102\n' >"$work/interpreter.cases"
+	for mode in positional named unreliable; do
+		case $mode in
+		positional) args=("$slice" test_program::bytes_len 1) ;;
+		named) args=(--seed 1 "$slice" test_program::bytes_len) ;;
+		unreliable) args=(--unreliable --seed 1 "$slice" test_program::bytes_len) ;;
+		esac
+		"$work/interpret" "${args[@]}" <"$work/interpreter.cases" >"$work/interpreter.$mode" 2>"$work/log" || fail "interpret $mode"
 	done
+
+	read_slice=$work/test_program.read_once.slice
+	"$work/mirtext" slice "$mir" test_program::read_once "$read_slice" >"$work/mirtext.log" 2>&1 || {
+		cat "$work/mirtext.log" >&2
+		fail "slice for unreliable interpret"
+	}
+	printf '00\n' >"$work/read.cases"
+	faulted=
+	for seed in {0..31}; do
+		"$work/interpret" --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.reliable" 2>"$work/log" || fail "reliable read seed $seed"
+		printf '0\n' >"$work/read.expected"
+		diff -u "$work/read.expected" "$work/read.reliable" >"$work/log" || fail "reliable read seed $seed answers"
+		"$work/interpret" --unreliable --seed "$seed" "$read_slice" test_program::read_once <"$work/read.cases" >"$work/read.unreliable" 2>"$work/log" || fail "unreliable read seed $seed"
+		if grep -qx '1' "$work/read.unreliable"; then faulted=$seed; fi
+	done
+	[ -n "$faulted" ] || fail "unreliable mode injected no read fault over seeds 0..31"
+	printf '1\n2\n' >"$work/interpreter.expected"
+	for mode in positional named unreliable; do
+		diff -u "$work/interpreter.expected" "$work/interpreter.$mode" >"$work/log" || fail "interpret $mode answers"
+	done
+
+	# The fixture manifest above only exists to make Snek build its real interpreter helper. Return to
+	# the ordinary proof-only fixture before the rest of this script exercises release and fetch flows.
+	echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
+	cp "$work/main.rt" "$program"
+
+	# `--notes` deliberately reruns only diagnostic steps after a cached pass. The JSON output makes
+	# that coordination observable even when this small fixture has no optimizer declines to print.
+	if [ "$(uname -m)" = x86_64 ]; then
+		"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.first" 2>"$work/log" || fail "first notes run"
+		"$snek" prove --o3 --notes --json rattle/test_program >"$work/notes.second" 2>"$work/log" || fail "repeated notes run"
+		jq -e '.ran | length > 0' "$work/notes.second" >/dev/null || fail "notes did not rerun a diagnostic step"
+		for options in --no-fallback '--notes --no-fallback'; do
+			# shellcheck disable=SC2086 # They are words.
+			prove --o3 $options || fail "prove --o3 $options"
+			says 'rattle/test_program: proven'
+		done
+	fi
+
+	# Hosted ARM64 refuses the native-only diagnostics before it reads a crate.
+	if [ "$(uname -m)" = aarch64 ]; then
+		for option in --notes --no-fallback; do
+			if "$snek" prove --o3 "$option" rattle/test_program >"$work/log" 2>&1; then
+				fail "hosted prove accepted $option"
+			fi
+			says "--notes and --no-fallback apply only to Rattle's x86-64 -O3 backend"
+		done
+	fi
+
+	# The write-only pass removes executable exports, and `--o3` makes another one. Restore this output before the
+	# cache-hit check below, so that the check compares two identical executable plans.
+	prove --executable || fail "restore executable after write"
+	says 'rattle/test_program: proven'
+
+	# The same again writes neither the MIR, nor an executable, nor an unpacked object.
+	inodes() { find .tmp/proofs "$work/cache/snek/unpacked" -type f -printf '%p %i\n' | sort; }
+	inodes >"$work/inodes"
+	prove --executable || fail "the same again"
+	says '0 steps ran'
+	inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
+
+	# Changing the loader cache of the separate corpus sandbox has no effect on proof keys.
+	find "$work/new/snek" -mindepth 1 -maxdepth 1 ! -name rattle -exec rm -rf {} +
+	for entry in "$work/cache/snek"/*; do
+		name=${entry##*/}
+		if [ "$name" != rattle ]; then ln -s "$entry" "$work/new/snek/$name"; fi
+	done
+	cold_status() { XDG_CACHE_HOME=$work/new "$snek" status rattle/test_program --target mir >"$work/log" 2>&1 || true; }
+	cold_status
+	says 'rattle/test_program mir: proven'
+	chmod u+w "$roots"/*.ld.so.cache
+	echo >>"$(echo "$roots"/*.ld.so.cache)"
+	cold_status
+	says 'rattle/test_program mir: proven'
 fi
-
-# The write-only pass removes executable exports, and `--o3` makes another one. Restore this output before the
-# cache-hit check below, so that the check compares two identical executable plans.
-prove --executable || fail "restore executable after write"
-says 'rattle/test_program: proven'
-
-# The same again writes neither the MIR, nor an executable, nor an unpacked object.
-inodes() { find .tmp/proofs "$work/cache/snek/unpacked" -type f -printf '%p %i\n' | sort; }
-inodes >"$work/inodes"
-prove --executable || fail "the same again"
-says '0 steps ran'
-inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
-
-# Changing the loader cache of the separate corpus sandbox has no effect on proof keys.
-find "$work/new/snek" -mindepth 1 -maxdepth 1 ! -name rattle -exec rm -rf {} +
-for entry in "$work/cache/snek"/*; do
-	name=${entry##*/}
-	if [ "$name" != rattle ]; then ln -s "$entry" "$work/new/snek/$name"; fi
-done
-cold_status() { XDG_CACHE_HOME=$work/new "$snek" status rattle/test_program --target mir >"$work/log" 2>&1 || true; }
-cold_status
-says 'rattle/test_program mir: proven'
-chmod u+w "$roots"/*.ld.so.cache
-echo >>"$(echo "$roots"/*.ld.so.cache)"
-cold_status
-says 'rattle/test_program mir: proven'
 
 # Another checkout has the same cache.
 cp -r . "$work/two"
@@ -550,6 +563,15 @@ rm -r "$beside" && cp -r "$work/beside" "$beside"
 cp "$work/lines" "$lines"
 sed -i 1d "$double"
 "$snek" prove --check >"$work/log" 2>&1 || fail "--check of the old sources again"
+
+if [[ $mode == --smoke ]]; then
+	sed -i 's/result ≡ 6/result ≡ 7/' "$program"
+	if prove; then fail "a false contract was proven"; fi
+	says 'rattle/test_program: FAILED at test_program.theorem'
+	none_proven
+	echo "snek smoke passes"
+	exit 0
+fi
 
 # The same files again take that pass and say what it said, until something asks for more, another file is there, or the MIR is gone.
 checked='nothing changed since this host checked all of this'

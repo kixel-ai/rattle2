@@ -1154,3 +1154,9 @@ fn wheels_require_the_glibc_versions_they_import() -> Tested {
     assert!(super::python::linux_tag(old, "Name: GLIBC_PRIVATE").is_err());
     Ok(())
 }
+
+#[test]
+fn web_js_args_keeps_pack_offline() {
+    let args = super::web_js_args(&["slab".to_owned()], Path::new("bindings/web"));
+    assert_eq!(args, ["js", "slab", "--offline", "--out", "bindings/web"]);
+}

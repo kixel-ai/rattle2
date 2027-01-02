@@ -199,6 +199,13 @@ pub(super) fn run(request: Request) -> Result<()> {
     let tools = ToolsBundle::of(Some(settings), crate::cache()?);
     let wanted = wanted(&languages, &targets)?;
     let has_web = languages.contains(&Language::Web);
+    if has_web {
+        let web_folders: Vec<_> = names
+            .iter()
+            .map(|name| manifest.folder(name).map(str::to_owned))
+            .collect::<std::result::Result<_, _>>()?;
+        crate::js::resolve_externals(repo.manifest()?, &crate::cache()?, &web_folders, true)?;
+    }
     let has_drivers =
         |kind: &Kind| crate::c::has_drivers(&manifest, &format!("{package_name}_{}", kind.suffix));
     tools.ready(&needs(&wanted, has_web, has_drivers)?)?;
@@ -211,10 +218,7 @@ pub(super) fn run(request: Request) -> Result<()> {
         };
         let mut command = Command::new(std::env::current_exe()?);
         command
-            .arg("js")
-            .args(crates)
-            .arg("--out")
-            .arg(bindings.join("web"))
+            .args(web_js_args(&crates, &bindings.join("web")))
             .current_dir(&repo.root);
         mir2llvm::tools::forward(&mut command);
         run_tool(&mut command)?;
@@ -248,6 +252,15 @@ pub(super) fn run(request: Request) -> Result<()> {
         output.display()
     );
     Ok(())
+}
+
+fn web_js_args(crates: &[String], out: &Path) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = vec!["js".into()];
+    args.extend(crates.iter().map(Into::into));
+    args.push("--offline".into());
+    args.push("--out".into());
+    args.push(out.as_os_str().to_os_string());
+    args
 }
 
 fn check_output(output: &Path, is_default_output: bool) -> Result<()> {

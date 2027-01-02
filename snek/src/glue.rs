@@ -101,6 +101,15 @@ pub fn try_write(
     manifest: &Manifest,
     folders: &BTreeSet<&str>,
 ) -> BTreeMap<String, String> {
+    try_write_with(repo, manifest, folders, false)
+}
+
+fn try_write_with(
+    repo: &Repo,
+    manifest: &Manifest,
+    folders: &BTreeSet<&str>,
+    fetch_external: bool,
+) -> BTreeMap<String, String> {
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for folder in folders {
         if let Some(it) = manifest.generated(folder) {
@@ -108,7 +117,9 @@ pub fn try_write(
         }
     }
     let groups: Vec<_> = groups.into_iter().collect();
-    let done = parallel(&groups, |(it, own)| write(repo, manifest, it, own));
+    let done = parallel(&groups, |(it, own)| {
+        write(repo, manifest, it, own, fetch_external)
+    });
     let failed = groups.iter().zip(done).filter_map(|(group, done)| {
         let why = format!("{:#}", done.err()?);
         Some(
@@ -121,9 +132,28 @@ pub fn try_write(
     failed.flatten().collect()
 }
 
-/// Writes all of these for this run.
+/// Writes all of these for this run using only cached external sources.
 pub fn write_all(repo: &Repo, manifest: &Manifest, folders: &BTreeSet<&str>) -> Result<()> {
-    let failed = try_write(repo, manifest, folders);
+    write_all_with(repo, manifest, folders, false)
+}
+
+/// Writes all of these for `snek fetch`, fetching external commits on demand only for generated
+/// glue crates whose exported FFI surface references an `[external]` crate.
+pub fn write_all_fetching(
+    repo: &Repo,
+    manifest: &Manifest,
+    folders: &BTreeSet<&str>,
+) -> Result<()> {
+    write_all_with(repo, manifest, folders, true)
+}
+
+fn write_all_with(
+    repo: &Repo,
+    manifest: &Manifest,
+    folders: &BTreeSet<&str>,
+    fetch_external: bool,
+) -> Result<()> {
+    let failed = try_write_with(repo, manifest, folders, fetch_external);
     if failed.is_empty() {
         return Ok(());
     }
@@ -133,7 +163,13 @@ pub fn write_all(repo: &Repo, manifest: &Manifest, folders: &BTreeSet<&str>) -> 
 }
 
 /// Writes the crates of one library for one language.
-fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> Result<()> {
+fn write(
+    repo: &Repo,
+    manifest: &Manifest,
+    it: &Generated,
+    folders: &[&str],
+    fetch_external: bool,
+) -> Result<()> {
     let failed = || {
         let folders: Vec<_> = folders.iter().map(|it| repo.path(it)).collect();
         format!(
@@ -141,7 +177,7 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
             folders.join(" and ")
         )
     };
-    let files = files(repo, manifest, it).with_context(failed)?;
+    let files = files(repo, manifest, it, fetch_external).with_context(failed)?;
     let on_disk = |path: &str| {
         path.split_once('/')
             .and_then(|(folder, inside)| {
@@ -198,11 +234,16 @@ fn write(repo: &Repo, manifest: &Manifest, it: &Generated, folders: &[&str]) -> 
 }
 
 #[cfg(feature = "ffi")]
-fn files(repo: &Repo, manifest: &Manifest, it: &Generated) -> Result<Vec<(String, String)>> {
-    crate::ffi::generated(repo, manifest, it)
+fn files(
+    repo: &Repo,
+    manifest: &Manifest,
+    it: &Generated,
+    fetch_external: bool,
+) -> Result<Vec<(String, String)>> {
+    crate::ffi::generated(repo, manifest, it, fetch_external)
 }
 
 #[cfg(not(feature = "ffi"))]
-fn files(_: &Repo, _: &Manifest, _: &Generated) -> Result<Vec<(String, String)>> {
+fn files(_: &Repo, _: &Manifest, _: &Generated, _: bool) -> Result<Vec<(String, String)>> {
     bail!("this `snek` was built without its `ffi` feature")
 }

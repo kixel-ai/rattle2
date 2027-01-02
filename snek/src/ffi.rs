@@ -369,7 +369,12 @@ fn refuse_polls(manifest: &Manifest, library: &Library) -> Result<()> {
 }
 
 /// All files of the crates that this says how to write, by their paths in rattle/.
-pub fn generated(repo: &Repo, manifest: &Manifest, it: &Generated) -> Result<Files> {
+pub fn generated(
+    repo: &Repo,
+    manifest: &Manifest,
+    it: &Generated,
+    fetch_external: bool,
+) -> Result<Files> {
     let caller = match it.lang {
         Glue::C => Caller::C,
         Glue::Python => Caller::Python,
@@ -382,7 +387,7 @@ pub fn generated(repo: &Repo, manifest: &Manifest, it: &Generated) -> Result<Fil
     if is_several && caller == Caller::Kotlin {
         refuse_polls(manifest, &library)?;
     }
-    let names = names(repo, manifest, &library)?;
+    let names = names_with_options(repo, manifest, &library, &crate::cache()?, fetch_external)?;
     let mut files = glue::crossing(&library, &names, caller).map_err(|it| anyhow!(it))?;
     glue::mark(&mut files, &it.from, caller);
     Ok(files)
@@ -520,50 +525,29 @@ pub(crate) fn needs_external_sources(manifest: &Manifest, library: &Library) -> 
         || library.sources.functions.values().any(is_external))
 }
 
-/// Source crate folders of `generated` glue crates whose exported FFI surface references an
-/// `[external]` crate. `snek fetch` fetches only these external commits before regenerating glue,
-/// leaving crates whose FFI surface stays local completely MIR-only.
-pub(crate) fn external_roots_for_generated(
-    repo: &Repo,
-    manifest: &Manifest,
-    folders: &BTreeSet<&str>,
-) -> Result<Vec<String>> {
-    let groups: BTreeSet<&Generated> = folders
-        .iter()
-        .filter_map(|it| manifest.generated(it))
-        .collect();
-    let mut roots = BTreeSet::new();
-    for it in groups {
-        let caller = match it.lang {
-            Glue::C => Caller::C,
-            Glue::Python => Caller::Python,
-            Glue::Node => Caller::JavaScript,
-            Glue::Kotlin => Caller::Kotlin,
-            _ => bail!("a new language"),
-        };
-        let (folder, _) = place(repo, manifest, &it.from)?;
-        let library = bindings(&folder, caller)?;
-        if needs_external_sources(manifest, &library)? {
-            for name in &library.api.crates {
-                roots.insert(manifest.folder(name)?.to_owned());
-            }
-        }
-    }
-    Ok(roots.into_iter().collect())
-}
-
 /// How another crate names what these have, and those below them. Only libraries whose exported
 /// FFI surface references an `[external]` crate read cached external sources, using commit-verified
 /// bytes from `external::resolve_cached` / `Externals::files()`.
 fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
-    names_with_cache(repo, manifest, library, &crate::cache()?)
+    names_with_options(repo, manifest, library, &crate::cache()?, false)
 }
 
+#[cfg(test)]
 pub(crate) fn names_with_cache(
     repo: &Repo,
     manifest: &Manifest,
     library: &Library,
     cache: &Path,
+) -> Result<Names> {
+    names_with_options(repo, manifest, library, cache, false)
+}
+
+fn names_with_options(
+    repo: &Repo,
+    manifest: &Manifest,
+    library: &Library,
+    cache: &Path,
+    fetch_external: bool,
 ) -> Result<Names> {
     let mut names = Names::default();
     let brought = tempfile::tempdir()?;
@@ -581,8 +565,11 @@ pub(crate) fn names_with_cache(
             .collect::<Result<_>>()?;
         // Resolve from a fresh unresolved manifest so callers holding an already-resolved
         // manifest (such as `Host`) still open commit-verified `Externals`.
-        let (resolved, externals) =
-            crate::external::resolve_cached(repo.manifest()?, cache, &roots)?;
+        let (resolved, externals) = if fetch_external {
+            crate::external::resolve_for(repo.manifest()?, cache, &roots, &[])?
+        } else {
+            crate::external::resolve_cached(repo.manifest()?, cache, &roots)?
+        };
         let mut folders = BTreeSet::new();
         for root in &roots {
             let chain = resolved

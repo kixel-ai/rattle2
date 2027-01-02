@@ -32,6 +32,29 @@ pub struct Task {
     /// Allow compiling stale MIR for local debugging.
     #[arg(long)]
     allow_stale_mir: bool,
+    /// Refuse to download external Git repositories; require cached commits.
+    #[arg(long)]
+    offline: bool,
+}
+
+pub(crate) fn resolve_externals(
+    manifest: Manifest,
+    cache: &Path,
+    folders: &[String],
+    offline: bool,
+) -> Result<(Manifest, crate::external::Externals)> {
+    let needs_external = folders
+        .iter()
+        .flat_map(|it| manifest.declared(it).into_iter().flatten())
+        .any(|it| manifest.outside(&it).is_some());
+    if !needs_external {
+        return Ok((manifest, crate::external::Externals::default()));
+    }
+    if offline {
+        crate::external::resolve_cached(manifest, cache, folders)
+    } else {
+        crate::external::resolve_for(manifest, cache, folders, &[])
+    }
 }
 
 pub fn run(task: Task) -> Result<()> {
@@ -45,15 +68,8 @@ pub fn run(task: Task) -> Result<()> {
         .iter()
         .map(|name| manifest.folder(name).map(str::to_owned))
         .collect::<std::result::Result<_, _>>()?;
-    let needs_external = folders
-        .iter()
-        .flat_map(|it| manifest.chain(it).into_iter().flatten())
-        .any(|it| manifest.outside(&it).is_some());
-    let (manifest, externals) = if needs_external {
-        crate::external::resolve(manifest, &crate::caches()?.join("snek"), &[])?
-    } else {
-        (manifest, crate::external::Externals::default())
-    };
+    let (manifest, externals) =
+        resolve_externals(manifest, &crate::cache()?, &folders, task.offline)?;
     let chains: Vec<_> = folders.iter().filter_map(|it| manifest.chain(it)).collect();
     let generated = crate::glue::among(&manifest, chains.iter().flatten().map(String::as_str));
     crate::glue::write_all(&repo, &manifest, &generated)?;

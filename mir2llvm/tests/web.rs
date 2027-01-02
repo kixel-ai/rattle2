@@ -246,6 +246,24 @@ fn slab() {
     agrees("slab", None);
 }
 
+#[test]
+fn snek_zstd() {
+    agrees("snek_zstd", None);
+}
+
+#[test]
+fn snek_zstd_roundtrip_and_negative_controls() {
+    let folder = source("snek_zstd");
+    let exports = Crate::read(&folder).expect("its MIR").exports;
+    let source = Source::read(&folder, exports).expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "snekZstd", "folder": out.path() });
+    for seen in everywhere(&Engine::ALL, &given) {
+        assert_eq!(seen, json!(true));
+    }
+}
+
 /// Reads a crate whose web exports are declared under `[js.exports]`, rather than `[rs]`.
 fn js_exports(folder: &Path) -> Vec<String> {
     let text = fs::read_to_string(folder.join("snek.toml")).expect("its manifest");

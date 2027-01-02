@@ -1,7 +1,9 @@
 //! Differential tests of the translated MIR, separate from the Rattle safety proof.
 use ruzstd::decoding::StreamingDecoder;
 use snek_zstd::{decode, decoder_scratch_size, encode, encode_bound, encode_scratch_size};
-use std::io::{Read, Write};
+use std::io::Read;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::Write;
 
 fn check(frame: &[u8], data: &[u8]) {
     let mut dst = vec![0xaa; data.len() + 1];
@@ -23,6 +25,7 @@ fn roundtrip(data: &[u8]) {
         let n = encode(data, &mut buf, &mut scratch, level).expect("compression");
         let frame = &buf[..n];
         check(frame, data);
+        #[cfg(not(target_arch = "wasm32"))]
         assert_eq!(zstd::decode_all(frame).unwrap(), data);
         let mut theirs = Vec::new();
         StreamingDecoder::new(frame)
@@ -30,13 +33,16 @@ fn roundtrip(data: &[u8]) {
             .read_to_end(&mut theirs)
             .unwrap();
         assert_eq!(theirs, data);
-        let mut c = zstd::Encoder::new(Vec::new(), level.into()).unwrap();
-        c.include_checksum(true).unwrap();
-        c.write_all(data).unwrap();
-        let mut packed = c.finish().unwrap();
-        check(&packed, data);
-        *packed.last_mut().unwrap() ^= 1;
-        assert!(decode(&packed, &mut buf, data.len()).is_err());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut c = zstd::Encoder::new(Vec::new(), level.into()).unwrap();
+            c.include_checksum(true).unwrap();
+            c.write_all(data).unwrap();
+            let mut packed = c.finish().unwrap();
+            check(&packed, data);
+            *packed.last_mut().unwrap() ^= 1;
+            assert!(decode(&packed, &mut buf, data.len()).is_err());
+        }
     }
 }
 
@@ -74,7 +80,16 @@ fn differential() {
 
 #[test]
 fn aggregate_limit_and_truncation() {
+    #[cfg(not(target_arch = "wasm32"))]
     let frame = zstd::encode_all(&b"abc"[..], 3).unwrap();
+    #[cfg(target_arch = "wasm32")]
+    let frame = {
+        let mut f = vec![0; encode_bound(3).unwrap()];
+        let mut sc = vec![0; encode_scratch_size(3, 3).unwrap()];
+        let n = encode(b"abc", &mut f, &mut sc, 3).unwrap();
+        f.truncate(n);
+        f
+    };
     for n in 0..frame.len() {
         assert!(decode(&frame[..n], &mut [0; 3], 3).is_err());
     }
@@ -113,6 +128,7 @@ fn aggregate_limit_and_truncation() {
     assert!(encode(b"abc", &mut buf, &mut small_scratch[..10], 1).is_err());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn retain_history_and_checksum() {
     let data: Vec<_> = (0..4012)
@@ -168,7 +184,10 @@ fn cross_block_huffman_and_negative_controls() {
     let mut buf = vec![0; encode_bound(skewed.len()).unwrap()];
     let mut scratch = vec![0; encode_scratch_size(skewed.len(), 3).unwrap()];
     let n = encode(&skewed, &mut buf, &mut scratch, 3).unwrap();
-    assert!(n < skewed.len() / 2, "Huffman + LZ77 should compress skewed text well: {n}");
+    assert!(
+        n < skewed.len() / 2,
+        "Huffman + LZ77 should compress skewed text well: {n}"
+    );
 
     // 3. Cross-block repetition separated by >128 KiB (verifies >32 KiB cross-block sliding window).
     let mut block_a = Vec::with_capacity(64_000);
@@ -196,6 +215,7 @@ fn cross_block_huffman_and_negative_controls() {
         "cross-block history did not match 224 KiB back: encoded {cn} bytes for {} input",
         cross.len()
     );
+    #[cfg(not(target_arch = "wasm32"))]
     assert_eq!(zstd::decode_all(&cbuf[..cn]).unwrap(), cross);
 
     // 4. Negative controls: explicit error variants.
@@ -210,7 +230,11 @@ fn cross_block_huffman_and_negative_controls() {
         Err(Error::Dictionary)
     ));
     assert!(matches!(
-        decode(&[40, 181, 47, 253, 35, 1, 0, 0, 0, 0, 1, 0, 0], &mut out, 64),
+        decode(
+            &[40, 181, 47, 253, 35, 1, 0, 0, 0, 0, 1, 0, 0],
+            &mut out,
+            64
+        ),
         Err(Error::Dictionary)
     ));
     // Corrupt checksum:

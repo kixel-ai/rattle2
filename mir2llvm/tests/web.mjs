@@ -287,7 +287,137 @@ async function bundle({ folder }) {
 	return true;
 }
 
+async function snekZstd({ folder }, host) {
+	const { api, live } = await started(folder, host);
+	api.region(0, 0);
+	const before = live();
+	const { decode, decoder_scratch_size, encode, encode_bound, encode_scratch_size, Error: ZstdError } = api.snek_zstd;
+	const { Result_usize_snek_zstd_error_Error: Res } = api.types;
+
+	const unwrapOk = (res, label) => {
+		const parts = Res.split(res);
+		if (parts.tag !== "Ok") {
+			const errTag = ZstdError.split(parts.fields._0).tag;
+			throw new Error(`${label}: expected Ok, got Err(${errTag})`);
+		}
+		return parts.fields._0;
+	};
+	const expectErr = (res, expectedTag, label) => {
+		const parts = Res.split(res);
+		if (parts.tag !== "Err") {
+			throw new Error(`${label}: expected Err(${expectedTag}), got Ok(${parts.fields._0})`);
+		}
+		const errTag = ZstdError.split(parts.fields._0).tag;
+		if (errTag !== expectedTag) {
+			throw new Error(`${label}: expected Err(${expectedTag}), got Err(${errTag})`);
+		}
+	};
+
+	if (unwrapOk(decoder_scratch_size(32768n), "scratch 32K") !== 65567n) {
+		throw new Error("decoder_scratch_size(32768) mismatch");
+	}
+	if (unwrapOk(decoder_scratch_size(1048576n), "scratch 1M") !== 1179679n) {
+		throw new Error("decoder_scratch_size(1048576) mismatch");
+	}
+	expectErr(decoder_scratch_size(0xffffffffn), "Limit", "decoder_scratch_size overflow");
+
+	const skewed = new Uint8Array(16384);
+	const alpha = new TextEncoder().encode("etaoin shrdlu\n");
+	for (let i = 0; i < skewed.length; i++) {
+		skewed[i] = i % 19 === 0 ? i & 255 : alpha[i % alpha.length];
+	}
+	const samples = [
+		new Uint8Array(0),
+		new TextEncoder().encode("hello world zstd"),
+		new TextEncoder().encode("alpha beta gamma delta\n".repeat(180)),
+		skewed,
+	];
+
+	let lastGoodFrame = null;
+	let lastGoodPlain = null;
+	for (const plain of samples) {
+		for (const level of [1, 2, 3]) {
+			const bound = Number(unwrapOk(encode_bound(BigInt(plain.length)), "encode_bound"));
+			const scratchLen = Number(unwrapOk(encode_scratch_size(BigInt(plain.length), level), "encode_scratch_size"));
+			const src = api.reserve(plain.length);
+			src.write(plain);
+			const dst = api.reserve(bound);
+			const scratch = api.reserve(scratchLen);
+			const written = Number(unwrapOk(encode(src, dst, scratch, level), `encode len=${plain.length} lvl=${level}`));
+			const frame = dst.readBytes().slice(0, written);
+			if (plain.length >= 4000 && written >= plain.length) {
+				throw new Error(`expected compression for len=${plain.length} lvl=${level}, got ${written}`);
+			}
+			const fReg = api.reserve(frame.length);
+			fReg.write(frame);
+			const out = api.reserve(plain.length + 1);
+			out.write(new Uint8Array(plain.length + 1).fill(0xaa));
+			const decLen = Number(unwrapOk(decode(fReg, out, BigInt(plain.length)), `decode len=${plain.length} lvl=${level}`));
+			const decBytes = out.readBytes();
+			if (decLen !== plain.length || decBytes[plain.length] !== 0xaa) {
+				throw new Error(`decoded length/sentinel mismatch for len=${plain.length}`);
+			}
+			for (let i = 0; i < plain.length; i++) {
+				if (decBytes[i] !== plain[i]) throw new Error(`byte mismatch at ${i}`);
+			}
+			if (plain.length === 16 && level === 3) {
+				lastGoodFrame = frame;
+				lastGoodPlain = plain;
+			}
+			api.release(out);
+			api.release(fReg);
+			api.release(scratch);
+			api.release(dst);
+			api.release(src);
+		}
+	}
+
+	const checkDecodeErr = (bytes, maxOut, expectedTag, label) => {
+		const fReg = api.reserve(bytes.length);
+		fReg.write(bytes);
+		const out = api.reserve(64);
+		out.write(new Uint8Array(64).fill(0x55));
+		expectErr(decode(fReg, out, BigInt(maxOut)), expectedTag, label);
+		api.release(out);
+		api.release(fReg);
+	};
+
+	// Nonzero dictionary IDs (1-, 2-, 4-byte):
+	checkDecodeErr(Uint8Array.of(40, 181, 47, 253, 33, 1, 0, 1, 0, 0), 64, "Dictionary", "dict1");
+	checkDecodeErr(Uint8Array.of(40, 181, 47, 253, 34, 1, 0, 0, 1, 0, 0), 64, "Dictionary", "dict2");
+	checkDecodeErr(Uint8Array.of(40, 181, 47, 253, 35, 1, 0, 0, 0, 0, 1, 0, 0), 64, "Dictionary", "dict4");
+	// Zip-bomb RLE exceeding max_output_bytes:
+	checkDecodeErr(Uint8Array.of(40, 181, 47, 253, 0, 56, 3, 0, 16, 42), 32, "Limit", "zip-bomb");
+	// Oversized window descriptors (> 128 MiB):
+	checkDecodeErr(Uint8Array.of(40, 181, 47, 253, 0, 137, 1, 0, 0), 64, "Limit", "window-144m");
+	checkDecodeErr(Uint8Array.of(40, 181, 47, 253, 0, 255, 1, 0, 0), 64, "Limit", "window-max");
+	// Output over declared limit:
+	checkDecodeErr(lastGoodFrame, lastGoodPlain.length - 1, "Limit", "over-limit");
+	// Truncated frame:
+	checkDecodeErr(lastGoodFrame.slice(0, lastGoodFrame.length - 1), 64, "Truncated", "truncated");
+	// Corrupt checksum:
+	const badCheck = lastGoodFrame.slice();
+	badCheck[badCheck.length - 1] ^= 1;
+	checkDecodeErr(badCheck, 64, "Checksum", "bad-checksum");
+
+	// Invalid encoder levels and undersized scratch:
+	expectErr(encode_scratch_size(16n, 0), "Invalid", "level-0");
+	expectErr(encode_scratch_size(16n, 4), "Invalid", "level-4");
+	const sReg = api.reserve(3);
+	sReg.write(Uint8Array.of(97, 98, 99));
+	const dReg = api.reserve(64);
+	const tinyScratch = api.reserve(10);
+	expectErr(encode(sReg, dReg, tinyScratch, 1), "Limit", "undersized-scratch");
+	api.release(tinyScratch);
+	api.release(dReg);
+	api.release(sReg);
+
+	api.end();
+	if (live() !== before) throw new Error(`wasm leak: live=${live()} before=${before}`);
+	return true;
+}
+
 export function main([input], host) {
 	const { run, ...given } = JSON.parse(input);
-	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared, stripped, loadNode, bundle }[run](given, host);
+	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared, stripped, loadNode, bundle, snekZstd }[run](given, host);
 }

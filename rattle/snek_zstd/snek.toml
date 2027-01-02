@@ -1,7 +1,7 @@
 deps = []
 
 [rs]
-targets = ["host"]
+targets = ["host", "asan", "wasm32", "armv7"]
 no-interp-reason = "Mutable caller buffers are exercised through replay."
 exports = [
   "snek_zstd::replay",

@@ -58,6 +58,19 @@ FACTS = {
 }
 
 
+def external_folders():
+    """The pinned source checkouts that local benchmark crates may depend on."""
+    root = tomllib.loads((ROOT / "snek.toml").read_text())
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "snek" / "git"
+    found = {}
+    for name, pin in root.get("external", {}).items():
+        path = cache / pin["rev"] / pin["path"]
+        if not (path / "snek.toml").is_file():
+            raise SystemExit(f"the external {name} is absent at {path}; run `snek fetch --sources`")
+        found[name] = path
+    return found
+
+
 # The environment of what this thread runs, if it isn't ours.
 LOCAL = threading.local()
 
@@ -223,6 +236,7 @@ def text_of(path):
 def crates_below(crate, program_deps=False):
     """The folders of a crate and all that it uses, those first."""
     folders = {it.parent.name: it.parent for it in ROOT.glob("rattle/**/snek.toml")}
+    folders.update(external_folders())
     seen = []
 
     def visit(name, include_program_deps=False):
@@ -608,6 +622,10 @@ def main():
         del words[at : at + 2]
     if not words or words[0] not in ("run", "compile") or any(it not in CRATES for it in words[1:]):
         sys.exit(__doc__)
+    # Benchmark builds read Rattle sources for the whole dependency closure.
+    # Populate the pinned external checkouts before resolving that closure.
+    subprocess.run([str(ROOT / "rattle/snek.sh"), "fetch", "--sources"], check=True, stdout=subprocess.DEVNULL)
+    external_folders()
     OUT.mkdir(parents=True, exist_ok=True)
     of = subject()
     print("\n".join(f"{name}: {it}" for name, it in of.items()), end="\n\n")

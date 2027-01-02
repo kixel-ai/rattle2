@@ -131,13 +131,13 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
-**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 89 crates:
+**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 88 crates:
 
 | | Crates | What the check requires |
 |---|---:|---|
 | Covered | 56 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
 | `excluded` | 0 | An exclusion requires the checker to stop for the recorded reason on every target |
-| `shadow-exempt` | 33 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
+| `shadow-exempt` | 32 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins. For wasm32 it refuses seven more, which wake a thread, have an `Atomic<u64>` or [a constant past 32 bits](#what-it-refuses-at-32-bits).
 - **Ten exports of `kuic_connection` have no LLVM on either target.** They depend on the [Rust stand-in for `kuic_provider`](../rattle/kuic_connection/README.md). The gate checks each export still lacks a translation. It never substitutes the proof model for the provider.

@@ -1,4 +1,4 @@
-//! What the real `kio::clock::Instant` and `rand_pcg` give, for the stand-ins in `rattle/kio` and `rattle/rand_pcg`.
+//! What the real `kio::clock::Instant` and `rand_pcg` give, for the stand-ins in the pinned external `kio` and `rattle/rand_pcg`.
 
 #[cfg(test)]
 #[path = "../scripts.rs"]

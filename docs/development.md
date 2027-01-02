@@ -166,7 +166,7 @@ just bootstrap                  # rebuild pinned Rattle compiler from source (ho
 just stdlib [PACKAGES]          # rebuild this host's stdlib bundle from source with the pinned compiler (~5 min; ARM64 needs `just packages` first)
 just packages                   # export compiler + helper MIR on x86-64 Linux for ARM64 bootstrap
 just stdlib-arm64               # also compile a new ARM64 Rattle binary via mir2llvm, and prove the bundle with that
-just paths                      # prove rattle/paths contracts and agreement theorems
+just paths                      # prove rattle/kixel_net contracts and agreement theorems
 just wait                       # prove rattle/wait and run its two-thread program
 just fanout                     # prove rattle/fanout and run its tests and two-thread program
 just lockdown                   # prove rattle/lockdown and verify Linux denies probed syscalls

@@ -4,6 +4,7 @@
 [group('test')]
 llvm *args:
     cargo build -p mir2llvm --example check
+    rattle/snek.sh fetch --sources
     nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
 
 # Test the web packages of `mir2llvm` for wasm32 in Node, Bun and headless Chromium against what Rattle's interpreter recorded, or only the tests with this name.
@@ -22,6 +23,7 @@ hosted *args:
 [group('test')]
 tv *crates:
     cargo build -p mir2llvm-tv
+    rattle/snek.sh fetch --sources
     nix develop .#tv --command quest gate "${CARGO_TARGET_DIR:-target}/debug/mir2llvm-tv" {{ crates }}
 
 # Run the optional snek CLI against [rs] packages, as in `just snek-tv spike --target linux-arm64`.

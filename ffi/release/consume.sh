@@ -4,6 +4,8 @@
 # Has snek pack `moq_wire` for this host, installs each package as its user would, and has a program make the calls that
 # Rattle's interpreter recorded. That is in a folder outside of this checkout, whose programs only get the installed package and the
 # recorded answers. Swift's needs a Mac. With PACKED, it takes the packages of that folder instead.
+#
+# This host has to have the MIR of what it packs already, as after `just ffi-release-consume` or a setup step of `quest test`.
 set -euo pipefail
 
 known=(c cpp go python kotlin node web)
@@ -33,23 +35,17 @@ fi
 if [ -z "${PACKED:-}" ]; then
 	(
 		# Pack the working files, including uncommitted edits, without changing the caller's index.
-		status=$(git status --porcelain)
-		if [ -n "$status" ]; then
+		commit=$(git rev-parse HEAD)
+		if [ -n "$(git status --porcelain)" ]; then
 			cp "$(git rev-parse --git-path index)" "$work/index"
 			tree=$(export GIT_INDEX_FILE=$work/index && git add -A && git write-tree)
 			commit=$(git -c user.name=test -c user.email=test@example.com commit-tree "$tree" -p HEAD -m "consumer test")
-			git clone -q --shared --no-checkout . "$work/repo"
-			cd "$work/repo"
-			git checkout -q --detach "$commit"
-			unset CARGO_TARGET_DIR
 		fi
-		# Quest already fetched the MIR and generated glue in the original checkout.
-		if [ -n "$status" ] || [ -z "${QUEST_TIER:-}" ]; then
-			rattle/snek.sh fetch moq_wire moq_wire_c moq_wire_kt moq_wire_node moq_wire_py
-			if [[ " ${names[*]} " = *" swift "* ]]; then
-				rattle/snek.sh fetch slab slab_c
-			fi
-		fi
+		# `snek ffi pack` compares with the release of the last tag. A pass that Quest shares may only depend on the files, so there it has none.
+		git clone -q --shared --no-checkout ${QUEST_TIER:+--no-tags} . "$work/repo"
+		cd "$work/repo"
+		git checkout -q --detach "$commit"
+		unset CARGO_TARGET_DIR
 		pack=(rattle/snek.sh ffi pack moq_wire)
 		if [[ " ${names[*]} " = *" kotlin "* ]]; then
 			pack=(nix develop .#kotlin --command "${pack[@]}")

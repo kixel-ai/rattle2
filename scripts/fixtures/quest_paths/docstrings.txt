@@ -1,0 +1,8 @@
+"""snek upload"""
+class Runner:
+    """Run an example.
+    snek fetch
+    """
+    def run(self):
+        """snek toolchain"""
+        return "ok"

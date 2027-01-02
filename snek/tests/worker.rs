@@ -9,6 +9,8 @@ use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{ItemMod, ItemUse, UseTree};
 
+// lines.rs is the CLI planner for marks.rs. Its digest travels in the command,
+// but only marks.rs runs in the worker.
 fn sources() -> impl Iterator<Item = &'static str> {
     worker::SOURCES
         .iter()
@@ -116,6 +118,30 @@ impl Imports<'_> {
     }
 }
 
+// The only modules we skip are gated on test, including all(test, unix).
+fn test_only(attr: &syn::Attribute) -> bool {
+    if !attr.path().is_ident("cfg") {
+        return false;
+    }
+    match attr.parse_args::<syn::Meta>() {
+        Ok(syn::Meta::Path(path)) => path.is_ident("test"),
+        Ok(syn::Meta::List(list)) if list.path.is_ident("all") => list
+            .parse_args_with(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            )
+            .is_ok_and(|terms| terms.iter().any(|m| m.path().is_ident("test"))),
+        _ => false,
+    }
+}
+
+fn ordinary_module(item: &ItemMod) -> bool {
+    item.content.is_none()
+        && !item
+            .attrs
+            .iter()
+            .any(|a| a.path().is_ident("path") || a.path().is_ident("cfg_attr"))
+}
+
 impl<'ast> Visit<'ast> for Imports<'_> {
     fn visit_item_use(&mut self, item: &'ast ItemUse) {
         self.imports(&mut Vec::new(), &item.tree);
@@ -136,29 +162,11 @@ impl<'ast> Visit<'ast> for Imports<'_> {
 
     fn visit_item_mod(&mut self, item: &'ast ItemMod) {
         let name = item.ident.to_string();
-        if name == "test"
-            && item.attrs.iter().any(|a| {
-                if !a.path().is_ident("cfg") {
-                    return false;
-                }
-                match a.parse_args::<syn::Meta>() {
-                Ok(syn::Meta::Path(path)) => path.is_ident("test"),
-                Ok(syn::Meta::List(list)) if list.path.is_ident("all") => list
-                    .parse_args_with(
-                        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-                    )
-                    .is_ok_and(|terms| terms.iter().any(|m| m.path().is_ident("test"))),
-                _ => false,
-            }
-            })
-        {
+        if name == "test" && item.attrs.iter().any(test_only) {
             return;
         }
         let file = format!("{}/{name}.rs", self.file.trim_end_matches(".rs"));
-        if item
-            .attrs
-            .iter()
-            .any(|a| a.path().is_ident("path") || a.path().is_ident("cfg_attr"))
+        if !ordinary_module(item)
             || !(sources().any(|p| p == file)
                 || (self.file == "snek/src/sandbox.rs" && name == "parent"))
         {
@@ -208,6 +216,43 @@ fn inspect<'a>(file: &'a str, text: &str) -> Imports<'a> {
     imports
 }
 
+// The crate roots contain unrelated code that must stay out of the hash.
+// Check their module declarations so a #[path] or re-export can't silently
+// switch the worker to a different file.
+#[test]
+fn worker_modules_come_from_the_listed_files() {
+    for entry in [
+        "snek/src/main.rs",
+        "snek-manifest/src/lib.rs",
+        "rattle-ir/src/lib.rs",
+    ] {
+        let text = fs::read_to_string(Path::new("..").join(entry)).unwrap();
+        let file = syn::parse_file(&text).unwrap();
+        let folder = Path::new(entry).parent().unwrap();
+        for path in sources()
+            .map(Path::new)
+            .filter(|p| p.parent() == Some(folder))
+        {
+            let name = path.file_stem().unwrap().to_str().unwrap();
+            let mut modules = file.items.iter().filter_map(|item| match item {
+                syn::Item::Mod(m) if m.ident == name => Some(m),
+                _ => None,
+            });
+            assert!(
+                modules.next().is_some_and(ordinary_module) && modules.next().is_none(),
+                "{entry} must declare {name} from {}",
+                path.display()
+            );
+        }
+        if entry == "snek-manifest/src/lib.rs" {
+            assert!(file.items.iter().any(|item| matches!(item,
+                syn::Item::Use(u) if matches!(&u.tree, UseTree::Path(p)
+                    if p.ident == "digest" && matches!(&*p.tree, UseTree::Name(n) if n.ident == "Digest"))
+            )), "the worker uses snek_manifest::Digest from digest.rs");
+        }
+    }
+}
+
 #[test]
 fn worker_imports_are_covered() {
     let root = Path::new("..");
@@ -236,6 +281,7 @@ fn refuses_unlisted_worker_imports() {
         "use snek_ffi as ffi;",
         "use rattle_ir::pkg::Package;",
         "mod extra;",
+        "#[path = \"elsewhere.rs\"] mod extra;",
         "#[cfg(unix)] mod test;",
         "fn reads() { include_bytes!(\"../unlisted.rs\"); }",
         "impl Work<'_> { fn execute(&self) { crate::jobs::workers(1); } }",

@@ -2,7 +2,7 @@ use super::parent::*;
 use super::stage::{freeze, mode, thaw};
 use super::*;
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::time::Duration;
 
 /// Stages below `root`, with an empty stdlib and checkout.

@@ -31,7 +31,7 @@ pub(crate) fn toolchain(selection: Selection) -> Result<ExitCode> {
     if is_installing {
         runner::install(&pins, &store)?;
     }
-    if let Some(warning) = selection.unverified(is_native()) {
+    if let Some(warning) = selection.unverified() {
         eprintln!("{warning}");
     }
     if cfg!(target_os = "macos") && !has_sdk("xcrun") {

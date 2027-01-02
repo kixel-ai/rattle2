@@ -49,18 +49,27 @@ const RECORDS: u8 = 8;
 const READERS: usize = 8;
 
 fn main() -> ExitCode {
-    match settle() {
-        Ok(false) => ExitCode::SUCCESS,
-        Ok(true) => ExitCode::from(2),
+    ExitCode::from(run(false))
+}
+
+/// Only the hosted backend selects this entry. A plan cannot opt the native runner out of image checks.
+pub fn hosted() -> u8 {
+    run(true)
+}
+
+fn run(hosted: bool) -> u8 {
+    match settle(hosted) {
+        Ok(false) => 0,
+        Ok(true) => 2,
         Err(error) => {
             eprintln!("error: snek_runner: {error}");
-            ExitCode::from(2)
+            2
         }
     }
 }
 
 /// Does all that it is asked, and returns whether the plan was wrong.
-fn settle() -> Result<bool, String> {
+fn settle(hosted: bool) -> Result<bool, String> {
     // First what is known before there is a plan, as the compiler takes the longest to hash.
     let mut first = receive(&mut io::stdin())?;
     let host = Host::read(&mut first)?;
@@ -120,7 +129,7 @@ fn settle() -> Result<bool, String> {
         Ok(step)
     })?;
     let places = from.list(|it| Ok(Place { folder: it.text()?, below: it.words()? }))?;
-    let asks: Vec<Ask> = from.list(ask)?;
+    let asks: Vec<Ask> = from.list(|it| ask(it, hosted))?;
     if !from.is_empty() {
         return Err(String::from("snek says more than this knows"));
     }
@@ -157,7 +166,7 @@ fn settle() -> Result<bool, String> {
     drive::run(&mut schedule, &run, &mut compiler, &mut library, &sender, &events, &mut damage)?;
     compiler.confirm()?;
 
-    let standings = settle_all(action, &schedule, &disk, &asks, &foreign)?;
+    let standings = settle_all(hosted, action, &schedule, &disk, &asks, &foreign)?;
     // Most need no record, and those take a while to read.
     let mut records = Vec::new();
     let open: Vec<bool> = if action == Action::Status {

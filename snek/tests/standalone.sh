@@ -196,7 +196,8 @@ esac
 
 # shellcheck source=snek/tests/without-nix.sh
 source "$ours/snek/tests/without-nix.sh"
-# Proving takes no LLVM, also where `mir2llvm` compiled our tools.
+# ARM64 uses LLVM once to install the runner. Subsequent setup and proofs work without it.
+if [ "$(uname -m)" != x86_64 ]; then run toolchain; fi
 unset MIR2LLVM_CLANG
 mkdir "$work/no-llvm"
 for it in clang opt llvm-link llc; do
@@ -372,10 +373,8 @@ run status doubled --target mir
 says 'rattle/doubled mir: proven'
 # Every step runs in it, so none is proven any more.
 planted "$work/step" 'SNEK_SANDBOX_DIGEST='
-if [ "$(uname -m)" = x86_64 ]; then
-	if "$work/step" status doubled --target mir >"$work/log" 2>&1; then fail "a runner for another sandbox"; fi
-	says 'snek toolchain'
-fi
+if "$work/step" status doubled --target mir >"$work/log" 2>&1; then fail "a runner for another sandbox"; fi
+says 'snek toolchain'
 # That needs no runner of its own, which would be proven again for each new sandbox.
 "$work/step" status --unsafe-rust-runner doubled --target mir >"$work/log" 2>&1 || fail "a status with another sandbox"
 says 'rattle/doubled mir: stale'

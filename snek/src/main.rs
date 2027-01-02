@@ -120,7 +120,6 @@ use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 use store::{Limits, Store};
 use toolchain::{Check, Library};
@@ -368,7 +367,7 @@ enum Task {
     /// Writes a snek.toml, the crate in rattle/, and what .gitignore and .gitattributes need, and runs `git init` where no
     /// repository of Git's is. It replaces no file of a project.
     Init(cmd::init::Init),
-    /// Get the pinned Rattle and its proven standard library, and bootstrap the native runner on x86-64 Linux
+    /// Get the pinned Rattle and its proven standard library, and bootstrap the runner on each proving host
     ///
     /// That is 450 MB over public HTTPS. x86-64 Linux, ARM64 Linux and ARM64 macOS prove with them. Outside a repository, the
     /// pins are those that this `snek` has.
@@ -445,28 +444,32 @@ enum Task {
 
 #[derive(Args, Default)]
 struct Selection {
-    /// Bootstrap with Rust. On x86-64 Linux this isolates receipts and forbids publication.
+    /// Bootstrap with Rust. This isolates receipts and forbids publication.
     #[arg(long, conflicts_with = "runner")]
     unsafe_rust_runner: bool,
-    /// Use this host's runner executable. Native publication requires the installed digest.
+    /// Use this host's runner executable. Publication requires the installed digest.
     #[arg(long, value_name = "PATH")]
     runner: Option<PathBuf>,
 }
 
 impl Selection {
-    fn unverified(&self, native: bool) -> Option<&'static str> {
-        (native && self.unsafe_rust_runner).then_some("unverified (x86-64 rust override)")
+    fn unverified(&self) -> Option<&'static str> {
+        self.unsafe_rust_runner.then_some(if is_native() {
+            "unverified (x86-64 rust override)"
+        } else {
+            "unverified (ARM64 rust override)"
+        })
     }
 
-    fn root(&self, cache: &Path, native: bool, publish: bool) -> Result<PathBuf> {
-        if self.unverified(native).is_some() {
+    fn root(&self, cache: &Path, publish: bool) -> Result<PathBuf> {
+        if self.unverified().is_some() {
             ensure!(
                 !publish,
-                "--unsafe-rust-runner refuses --write and --upload on x86-64 Linux"
+                "--unsafe-rust-runner refuses --write and --upload"
             );
             return Ok(cache.join("unsafe-rust-runner"));
         }
-        if native && self.runner.is_some() && !publish {
+        if self.runner.is_some() && !publish {
             return Ok(cache.join("custom-runner"));
         }
         Ok(cache.to_owned())
@@ -523,14 +526,22 @@ impl std::fmt::Display for Undeclared {
 
 impl std::error::Error for Undeclared {}
 
+/// Keep the previous exports hidden throughout both passes. The hosted build can then
+/// restore an identical executable, while a failed proof still retires stale files.
+#[derive(Default)]
+struct HostedProof {
+    keys: BTreeSet<snek::Digest>,
+    older: Older,
+}
+
 /// Which crates a plan is about, by what runs it.
 enum Group<'a> {
     /// The runner of this host drives it, if it has one.
     Native,
     /// The same for the proofs of the hosted ones, with no executable. It notes the keys of the steps that prove.
-    ProofOfHosted(&'a Mutex<BTreeSet<snek::Digest>>),
+    ProofOfHosted(&'a mut HostedProof),
     /// Their hosted steps. Given those keys, the Rust drives them and proves nothing itself.
-    Hosted(Option<BTreeSet<snek::Digest>>),
+    Hosted(Option<HostedProof>),
 }
 
 /// The keys of the steps that proved something in this session.
@@ -617,6 +628,15 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
         older.take(&out.join(program))?;
         older.take(&out.join(format!("{program}.mir")))?;
     }
+    // Hosted foreign executables are explicitly unproved. The proof-only
+    // pass has no export yet, but a failure must retire the old build too.
+    for aim in plan.aims() {
+        if matches!(aim.claim, Claim::Conditional { axioms: None, .. })
+            && let Some(program) = proof_program(plan, aim)
+        {
+            older.take(&out.join(format!("{program}-unproved")))?;
+        }
+    }
     Ok(older)
 }
 
@@ -645,7 +665,7 @@ impl Host {
         let manifest = repo.manifest()?;
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
-        let root = selection.root(&caches.join("snek"), is_native(), publish)?;
+        let root = selection.root(&caches.join("snek"), publish)?;
         if publish {
             ensure!(
                 std::env::var_os("SNEK_SEED_CACHE").is_none_or(|it| it.is_empty()),
@@ -847,7 +867,12 @@ impl Host {
         let ours = self.repo.inside(&folder);
         let rs = ours.and_then(|it| self.manifest.rs(it));
         let has_stand_ins = rs.is_some_and(|it| !it.stand_ins.is_empty());
-        Line::new(folder, target, settled).with_rust(has_stand_ins)
+        let unchecked = self.hosted_by_default()
+            && target == Some(Target::Mir)
+            && ours.is_some_and(|it| self.manifest.foreign(it).is_some());
+        let mut line = Line::new(folder, target, settled).with_rust(has_stand_ins);
+        line.foreign_image_unchecked = unchecked;
+        line
     }
 
     /// Whether the translation of this folder's program takes contracts as given that its proof doesn't show, or could run what is only
@@ -978,8 +1003,7 @@ impl Host {
             let mut own = self.generated([it]).into_iter();
             own.all(|it| !failed.contains_key(it))
         });
-        // Only the extra hosted test records on x86 need the Rust driver. Keep the
-        // ordinary status plan intact, including an explicitly named runner on ARM64.
+        // Hosted test records live under isolated keys. Keep them out of the MIR plan.
         let mut regular = (
             Plan::new().for_hosted(self.hosted_by_default()),
             Asks::default(),
@@ -1026,7 +1050,7 @@ impl Host {
                 } else {
                     &crates
                 };
-                let (plan, asks, wanted) = if self.tools.native_x64 && *target == Target::Hosted {
+                let (plan, asks, wanted) = if *target == Target::Hosted {
                     &mut hosted
                 } else {
                     &mut regular
@@ -1084,7 +1108,7 @@ impl Host {
         if targets.contains(&Target::Mir) {
             let unknown = unknown.iter().filter_map(|it| it.folders.last());
             let unknown = unknown.filter_map(|it| Some(self.repo.path(self.crates().ours(it)?)));
-            lines.extend(unknown.map(|it| Line::new(it, Some(Target::Mir), Ok(Standing::Unknown))));
+            lines.extend(unknown.map(|it| self.line(it, Some(Target::Mir), Ok(Standing::Unknown))));
         }
         Ok((lines, folders))
     }
@@ -1099,9 +1123,8 @@ impl Host {
         record: impl FnMut(&Aim) -> Result<Option<Record>>,
     ) -> Result<(Session<'p>, drive::Printed, Option<Verdicts>)> {
         let (store, sandbox) = (&self.store, &self.sandbox);
-        // Only x86-64 adds a separate hosted plan. On ARM64 honor a manually
-        // supplied runner, including for status comparisons with the bootstrap.
-        let is_isolated = self.is_isolated(session.plan());
+        // Only the Rust driver can invoke the hosted LLVM builder.
+        let is_isolated = session.plan().needs_hosted_driver();
         let Some(program) = self.runner.as_ref().filter(|_| !is_isolated) else {
             let printed = self.drive_here(&mut session, folders)?;
             return Ok((session, printed, None));
@@ -1118,11 +1141,6 @@ impl Host {
         Ok((session, printed, Some(verdicts)))
     }
 
-    /// Whether the Rust drives this plan on a host where the native runner decides. That runner takes no receipt of such a run.
-    fn is_isolated(&self, plan: &Plan) -> bool {
-        self.tools.native_x64 && plan.needs_hosted_driver()
-    }
-
     /// Runs a hosted plan or auxiliary steps with the Rust driver.
     fn drive_here(
         &self,
@@ -1130,7 +1148,7 @@ impl Host {
         folders: &BTreeMap<String, String>,
     ) -> Result<drive::Printed> {
         let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
-        let is_isolated = self.is_isolated(session.plan());
+        let is_isolated = session.plan().needs_hosted_driver();
         drive::run(
             session,
             is_isolated,
@@ -1236,22 +1254,20 @@ impl Host {
             folders.extend(own);
         };
         if !native.is_empty() || hosted.is_empty() {
-            add(self.run_group(&native, mode, policy, answers, o3, &Group::Native)?);
+            add(self.run_group(&native, mode, policy, answers, o3, Group::Native)?);
         }
         if hosted.is_empty() {
             return Ok((outcome, folders));
         }
-        // The Rust drives hosted builds, which the native runner doesn't know, and may not decide what is proven on x86-64. So that
+        // The Rust drives hosted builds, which the native runner doesn't know, and may not decide what is proven. So that
         // runner proves these first, and the hosted plan takes those very steps from it. It runs a plan without a build itself.
         let mut proved = None;
-        if self.tools.native_x64
-            && matches!(
-                mode,
-                Mode::Prove {
-                    executable: Some(_)
-                }
-            )
-        {
+        if matches!(
+            mode,
+            Mode::Prove {
+                executable: Some(_)
+            }
+        ) {
             // The proofs can take long, so what the build would refuse anyway ends this first.
             for folder in hosted.iter().filter_map(|it| it.folders.last()) {
                 ensure!(
@@ -1264,19 +1280,39 @@ impl Host {
                 );
             }
             hosted_codegen_config(true)?;
-            let keys = Mutex::default();
+            let mut checked = HostedProof::default();
             let proof = Mode::Prove { executable: None };
-            let group = Group::ProofOfHosted(&keys);
-            let done = self.run_group(&hosted, &proof, policy, Answers::Skip, o3, &group)?;
+            let group = Group::ProofOfHosted(&mut checked);
+            let done = self.run_group(&hosted, &proof, policy, Answers::Skip, o3, group)?;
             let is_proven = done.0.ok;
             add(done);
             if !is_proven {
                 return Ok((outcome, folders));
             }
-            proved = Some(keys.into_inner().unwrap_or_else(PoisonError::into_inner));
+            proved = Some(checked);
         }
-        add(self.run_group(&hosted, mode, policy, answers, o3, &Group::Hosted(proved))?);
+        add(self.run_group(&hosted, mode, policy, answers, o3, Group::Hosted(proved))?);
         Ok((outcome, folders))
+    }
+
+    /// The runner can copy helpers by digest but cannot invoke LLVM. A
+    /// stale helper must never move the proofs into the Rust driver.
+    fn printing_tools(&self, policy: Policy) -> Result<Tools> {
+        let mut tools = self.tools.clone();
+        let mut plan = Plan::new().for_hosted(true);
+        let helpers = plan.printing_helpers(&tools);
+        if !helpers.is_empty() {
+            let made =
+                measure_core::go(self, &plan, policy, self.budget(), &BTreeMap::new(), false)?;
+            for (name, step) in helpers {
+                let digest = made
+                    .get(&step)
+                    .and_then(|files| files.get(&format!("proofs/{name}")))
+                    .with_context(|| format!("hosted build produced no {name} helper"))?;
+                tools.hosted_helpers.insert(name.to_owned(), *digest);
+            }
+        }
+        Ok(tools)
     }
 
     fn run_group(
@@ -1286,26 +1322,23 @@ impl Host {
         policy: Policy,
         answers: Answers,
         o3: O3Options,
-        group: &Group<'_>,
+        group: Group<'_>,
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let is_hosted = matches!(group, Group::Hosted(_));
-        let proved = match group {
-            Group::Hosted(proved) => proved.as_ref(),
+        let proved = match &group {
+            Group::Hosted(Some(proof)) => Some(&proof.keys),
             _ => None,
         };
         let codegen = hosted_codegen_config(is_hosted)?;
-        let mut plan = Plan::new()
-            .for_hosted(is_hosted)
-            .hosted_codegen(codegen)
-            .o3_options(o3.notes, o3.no_fallback);
         let (mut known, mut folders) = (BTreeMap::new(), BTreeMap::new());
         // Only a run that checks or publishes translated MIR needs Git's full file listing.
         let mut sources = (answers != Answers::Skip)
             .then(|| self.repo.sources())
             .transpose()?;
         let (mut befores, mut contracts) = (Vec::new(), Vec::new());
-        let (mut asks, mut notes) = (Asks::default(), Vec::new());
+        let mut notes = Vec::new();
         let mut foreign_image_unchecked = false;
+        let mut inputs = Vec::new();
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match (&chain.program, &mut sources) {
@@ -1389,7 +1422,7 @@ impl Host {
                 }
                 _ => mode.clone(),
             };
-            if let (Mode::HostedLinked { .. }, Some(last)) = (&own, crates.last()) {
+            if let (Mode::HostedLinked { .. }, Some(last), None) = (&own, crates.last(), proved) {
                 foreign_image_unchecked = true;
                 let why =
                     "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n";
@@ -1404,14 +1437,32 @@ impl Host {
             {
                 return Err(Undeclared(why).into());
             }
-            plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
-            asks.note(&plan, &crates, &own, self.declared(chain).map(|it| it.1))?;
+            inputs.push((crates, own, printing, self.declared(chain).map(|it| it.1)));
         }
+        let prepare = |tools: &Tools| -> Result<_> {
+            let mut plan = Plan::new()
+                .for_hosted(is_hosted)
+                .hosted_codegen(codegen.clone())
+                .o3_options(o3.notes, o3.no_fallback);
+            let mut asks = Asks::default();
+            for (crates, own, printing, foreign) in &inputs {
+                plan.add(crates, own, &self.logic, tools, printing.as_ref())?;
+                asks.note(&plan, crates, own, *foreign)?;
+            }
+            Ok((plan, asks))
+        };
+        let (mut plan, mut asks) = prepare(&self.tools)?;
         let out = self
             .out
             .clone()
             .unwrap_or_else(|| self.repo.root.join(".tmp/proofs"));
         let older = take_outputs(&plan, &out)?;
+        // Retire every program's outputs before running even the first helper.
+        // Replan from the same inputs with the built tools pinned by digest.
+        if is_hosted && plan.needs_hosted_driver() && inputs.iter().any(|it| it.2.is_some()) {
+            (plan, asks) = prepare(&self.printing_tools(policy)?)?;
+        }
+        drop(inputs);
 
         let toolchain = self.toolchain.clone();
         // A fresh run has made the proof afresh by now.
@@ -1432,6 +1483,11 @@ impl Host {
                 }
             }
         }
+        let is_isolated = plan.needs_hosted_driver();
+        ensure!(
+            !is_isolated || !matches!(mode, Mode::Prove { .. }) || proved.is_some(),
+            "a hosted build cannot decide a proof without the runner's keys"
+        );
         let action = Action::of(mode);
         let record = |aim: &Aim| {
             let target = ledger::target_of(&aim.claim);
@@ -1443,10 +1499,6 @@ impl Host {
         }
         if let Some(proved) = proved {
             only_reuses(&session, proved)?;
-        }
-        if let Group::ProofOfHosted(keys) = group {
-            let mut keys = keys.lock().unwrap_or_else(PoisonError::into_inner);
-            keys.extend(proof_keys(&session));
         }
         let mut outcome = Outcome {
             foreign_image_unchecked,
@@ -1553,7 +1605,7 @@ impl Host {
         for (at, aim) in plan.aims().iter().enumerate() {
             let target = ledger::target_of(&aim.claim);
             // The native runner says this, if anything does, and the Rust has no say in it.
-            if self.is_isolated(&plan) && target == Some(Target::Mir) {
+            if is_isolated && target == Some(Target::Mir) {
                 continue;
             }
             let settled = ledger::settle(&session, aim);
@@ -1625,6 +1677,12 @@ impl Host {
             )
         });
         remembered.into_iter().collect::<Result<()>>()?;
+        if let Group::ProofOfHosted(proof) = group {
+            proof.keys = proof_keys(&session);
+            proof.older = older;
+            // The second pass owns all exports, including the MIR.
+            return Ok((outcome, folders));
+        }
         // Two crates of one name go to one place, which the last gets.
         let mut exports = BTreeMap::new();
         for export in plan.exports() {

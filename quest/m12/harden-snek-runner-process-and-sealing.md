@@ -14,7 +14,7 @@ Close verified C-axiom UB, staging-leak, panic, and sealing trust-boundary bugs 
    - Reject symlinked `.axioms` files in [`rattle/snek_runner/src/ask.rt`](/rattle/snek_runner/src/ask.rt#L251) and [`snek/src/repo.rs`](/snek/src/repo.rs#L462) via `lstat` / `symlink_metadata().is_file()`.
    - Key `Toolchain.stdlib` in [`rattle/snek_runner/src/main.rt`](/rattle/snek_runner/src/main.rt#L135-L138) from the verified `host.manifest` digest rather than the directory-name-only `host.stdlib_hash`, verify `host.source`/`image_tools`/`checkout` bytes (or hash them directly inside `snek_runner`), and refresh `checkout/rattle/build/rattle` in [`snek/src/toolchain.rs`](/snek/src/toolchain.rs#L111-L120) whenever the stdlib bundle changes for the same Rattle commit.
 
-Non-goals: replacing `snek_runner`'s wire protocol or retiring the Rust planner (tracked in [`/quest/m12/unify-snek-runner-and-retire-rust-decider.md`](/quest/m12/unify-snek-runner-and-retire-rust-decider.md)), or adding `Allows.antt`/`Guarantee.antt` (tracked in [`/quest/m12/allows-and-guarantee-permanent-crates.md`](/quest/m12/allows-and-guarantee-permanent-crates.md)).
+Non-goals: replacing `snek_runner`'s wire protocol or retiring the Rust planner (assessed in [the three-host runner](https://github.com/kixel-ai/snek/pull/913)), or adding `Allows.antt`/`Guarantee.antt` (tracked in [`/quest/m12/allows-and-guarantee-permanent-crates.md`](/quest/m12/allows-and-guarantee-permanent-crates.md)).
 
 ## Plan
 

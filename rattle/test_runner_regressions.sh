@@ -2,12 +2,6 @@
 # Self-contained regressions for the native runner and its test-only proof paths.
 set -euo pipefail
 
-# These checks exercise Linux process and runner behavior. The proof task keeps the host-specific parity checks on macOS.
-if [ "$(uname -s)" != Linux ]; then
-	echo "Skipped: runner regressions need Linux"
-	exit 0
-fi
-
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 cache=$(mktemp -d)
@@ -26,17 +20,19 @@ if [ -z "${SNEK_BIN:-}" ]; then
 fi
 export SNEK_BIN
 
-cc -std=c23 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-	-o "$work/process_test" rattle/snek_runner/process_test.c
+if [ "$(uname -s)" = Linux ]; then
+	cc -std=c23 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+		-o "$work/process_test" rattle/snek_runner/process_test.c
+else
+	nix/with-llvm.sh clang -std=c17 -Wall -Wextra -Werror -o "$work/process_test" rattle/snek_runner/process_test.c
+fi
 "$work/process_test"
 
-(
-	if [ "$(uname -m)" = aarch64 ]; then
-		export SNEK_TEST_RUNNER="$PWD/.tmp/proofs/snek_runner-unproved"
-	fi
-	XDG_CACHE_HOME="$cache" SNEK_WORKER="$(realpath "$SNEK_BIN")" \
-		cargo test -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup/ffi}" -p snek --bin snek \
-		--no-default-features --features ffi,llvm runner:: -- --ignored
-)
-rattle/test_for_tests.sh
-rattle/test_library.sh
+XDG_CACHE_HOME="$cache" SNEK_WORKER="$(realpath "$SNEK_BIN")" \
+	cargo test -q --target-dir "${CARGO_TARGET_DIR:-$PWD/.tmp/targets/setup/ffi}" -p snek --bin snek \
+	--no-default-features --features ffi,llvm runner:: -- --ignored
+
+if [ "$(uname -s)" = Linux ]; then
+	rattle/test_for_tests.sh
+	rattle/test_library.sh
+fi

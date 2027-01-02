@@ -40,10 +40,10 @@ fmt-check *files:
 test-prove: toolchain
     quest gate rattle/test.sh
 
-# Test the default native runner, also with all of `just test-prove` and `just test-external`.
+# Test the default runner with `just test-external` and, on Linux, `just test-prove`.
 [group('test')]
-test-runner: toolchain
-    quest gate rattle/test_runner.sh rattle/test_runner_regressions.sh rattle/test.sh rattle/test_external.sh
+test-runner: toolchain fetch
+    quest gate rattle/test_runner.sh rattle/test_runner_regressions.sh {{ if os() == "linux" { "rattle/test.sh" } else { "" } }} rattle/test_external.sh
 
 # Test `snek fmt` with the formatters of the pinned bundle.
 [group('test')]

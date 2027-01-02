@@ -408,31 +408,19 @@ if rattle/snek.sh toolchain --can-prove; then
     handoff
     .tmp/proofs/native_klaw_lifecycle > .tmp/lifecycle.txt
     grep -Fx 'locked worker: 896 states, fair pass, unfair timer lasso' .tmp/lifecycle.txt
-    # After it, as both write the same files. What proves, it tests: the lies of a plan, and that both ways to decide say the same.
-    rattle/test_runner.sh
-  elif [ "$(uname -s)" = Darwin ]; then
-    # The hosted Darwin target deliberately refuses Linux's `pipe2`; the runner equivalence is checked on ARM64 Linux.
-    nix/with-llvm.sh rattle/snek.sh prove --executable native_klaw_handoff
-    handoff
   else
-    # `mir2llvm` makes the executables here, with the LLVM of its shell. It has no Linux calls for the lockdown of native_klaw_lifecycle.
     nix/with-llvm.sh rattle/snek.sh prove --executable native_klaw_handoff snek_runner
     handoff
-    # The Rust decides here, and the runner has to say the same of each crate without a [foreign]. It refuses the others, as no
-    # verdict is about their x86-64 executables here.
-    own=$(git ls-files 'rattle/**/snek.toml' ':!rattle/corpus' | xargs grep -L '^\\[foreign\\]' | xargs -n1 dirname)
-    rattle/snek.sh status --json $own > .tmp/rust.json
-    rattle/snek.sh status --runner "$PWD/.tmp/proofs/snek_runner-unproved" --json $own | diff .tmp/rust.json -
-    # One that fails must fail this too, or the Rust was compared with itself.
-    if rattle/snek.sh status --runner "$(type -P false)" snek_plan > .tmp/failed.txt 2>&1; then exit 1; fi
   fi
+  # Compare all claims against the same receipts, including hosted foreign programs.
+  rattle/test_runner.sh
   rm -f .tmp/proofs/native_klaw_handoff.mir .tmp/proofs/native_klaw_lifecycle.mir
 else
   rattle/snek.sh fetch
 fi
 """
 
-# Self-contained Linux regressions do not read host proof receipts. They use the runner built by the proof setup, so stale
+# Self-contained runner regressions do not read host proof receipts. They use the runner built by the proof setup, so stale
 # runner binaries cannot be tested silently.
 [tests.runner-regressions]
 tier = "gate"
@@ -442,6 +430,11 @@ cache = false
 after = ["prove"]
 paths = [
   ".gitattributes",
+  "flake.lock",
+  "flake.nix",
+  "nix/shells/default.nix",
+  "nix/shells/llvm.nix",
+  "nix/with-llvm.sh",
   "rattle-ir/fixtures/src/**",
   "rattle/**/snek.toml",
   "rattle/test_for_tests.sh",

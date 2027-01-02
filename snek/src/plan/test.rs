@@ -64,7 +64,13 @@ fn hosted_runner_uses_the_unified_builder() {
         .steps()
         .find(|(_, step)| step.command.first().map(String::as_str) == Some(HOSTED_BUILD))
         .expect("hosted runner build");
-    assert!(hosted.1.command.iter().any(|it| it == "snek_runner::main"));
+    assert!(
+        hosted
+            .1
+            .command
+            .iter()
+            .any(|it| it == "snek_runner::hosted")
+    );
     assert!(
         hosted
             .1

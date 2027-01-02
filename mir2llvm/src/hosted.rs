@@ -392,9 +392,6 @@ impl Body<'_, '_> {
                 "no translation for the system call `{name}` on macOS"
             ));
         }
-        if name == "pipe2" && self.code.options.target() == Target::Native(NativeTarget::MacArm64) {
-            return Err("no translation for the system call `pipe2` on macOS".into());
-        }
         let Some((_, expected)) = CALLS.iter().find(|(it, _)| *it == name) else {
             return Err(format!("no translation for the system call `{name}`"));
         };

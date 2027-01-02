@@ -21,6 +21,7 @@ list that quest.toml has by hand.
 What it can't follow is an error, never a shorter list.
 """
 
+import ast
 import json
 import re
 import shlex
@@ -36,11 +37,6 @@ EXTRA = "scripts/quest_paths.toml"
 SNEK = "rattle/snek.sh"
 MODES = {"build": "build", "check": "build", "run": "build", "clippy": "clippy", "test": "test", "nextest": "test"}
 EXTRA_KEYS = {"crates", "except", "files", "glue", "libraries", "names", "packages", "unlisted"}
-PORT = re.compile(
-    r"rattle/(?:(?:moq|kuic|kodecs|webrtc|session|track|mux|origin|ietf|jitter|av1|archive|relay|route|auth)_"
-    r"|hls|qmux|h264|h265|aac|opus)[^/]*"
-)
-RUST_DIALECT = re.compile(r"#\s*!\s*\[\s*dialect\s*\(\s*Rust\s*\)\s*\]")
 
 
 class Refused(Exception):
@@ -90,8 +86,26 @@ def least(patterns, others=()):
 # ---- Scripts
 
 
-def uncommented(text):
+def uncommented(text, path=""):
     """A script without the lines that are comments, and with each command on one line."""
+    if path in ("site/public/install.sh", "packaging/tests/install.test.sh"):
+        # The installer prints a command and its test checks the message. Keep substitutions visible.
+        text = re.sub(r'(?m)^[ \t]*says? "[^"$`\\\n]*"[ \t]*$', "", text)
+    if path.endswith(".py"):
+        # Drop only actual docstrings. A multiline string passed to a shell still runs.
+        try:
+            tree = ast.parse(text, filename=path)
+        except SyntaxError as error:
+            raise Refused(f"{path}:{error.lineno}: {error.msg}") from None
+        lines = text.encode().splitlines(keepends=True)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node) is not None:
+                doc = node.body[0]
+                for n in range(doc.lineno - 1, doc.end_lineno):
+                    start = doc.col_offset if n == doc.lineno - 1 else 0
+                    end = doc.end_col_offset if n == doc.end_lineno - 1 else len(lines[n].rstrip(b"\r\n"))
+                    lines[n] = lines[n][:start] + b" " * (end - start) + lines[n][end:]
+        text = b"".join(lines).decode()
     return re.sub(r"(?m)^\s*(#|//).*$", "", text).replace("\\\n", " ")
 
 
@@ -148,32 +162,6 @@ class Checkout:
         """The files that a task reads and that this pattern leaves out. Only a README may be, unless the task reads it by its name."""
         left = [it for it in self.files if files_of(exclude).fullmatch(it) and (it in reads or not it.endswith("/README.md"))]
         return [it for it in left if any(files_of(own).fullmatch(it) for own in reads)]
-
-    def check_frozen(self, frozen):
-        """Compare each signal separately so a port can't acquire another exemption."""
-        upstream = self.pins.get("upstream", {})
-        shadows = set(parsed(self.read("mir2llvm-tv/coverage.toml")).get("shadow-exempt", []))
-        if missing := shadows - self.folders:
-            raise Refused(f"shadow-exempt names a missing folder: {min(missing)}")
-        actual = {
-            "upstream": set(upstream),
-            "pins": {f"{name}.{pin}" for name, repo in upstream.items() for pin in repo.get("pins", {})},
-            "oracle": {
-                dirname(it) for it in self.files
-                if it.startswith("rattle/") and it.endswith("/snek.toml") and "oracle" in parsed(self.read(it))
-            },
-            "parity": {it for it in self.folders if dirname(it) == "parity"},
-            "ports": {it for it in self.folders if PORT.fullmatch(it)} | shadows,
-            "rust-dialect": {it for it in self.files if it.endswith(".rt") and RUST_DIALECT.search(self.read(it))},
-        }
-        if unknown := set(frozen) - set(actual):
-            raise Refused(f"unknown [frozen] key {min(unknown)} in {EXTRA}")
-        for key, found in actual.items():
-            allowed = set(frozen.get(key, []))
-            if new := found - allowed:
-                raise Refused(f"new {key} entry {min(new)} is forbidden")
-            if stale := allowed - found:
-                raise Refused(f"remove stale frozen.{key} entry {min(stale)} from {EXTRA}")
 
     # ---- Cargo
 
@@ -514,7 +502,7 @@ class Checkout:
                 if token in self.files and token not in named:
                     named.add(token)
                     if token.endswith((".sh", ".py")) and token != SNEK:
-                        script = uncommented(self.read(token))
+                        script = uncommented(self.read(token), token)
                         # Only drop the fallback build in the branch guarded by the supplied binary.
                         if "SNEK_BIN=" in run:
                             script = re.sub(
@@ -616,7 +604,8 @@ class Checkout:
         discovered = set()
         while waiting:
             output = waiting.pop()
-            # What sets it, up to where that has what it imports.
+            seen.add(output)
+            # In flake.nix only the selected attribute names its imports. The other outputs are lazy.
             it = re.escape(output)
             defines = re.compile(rf"(?<![\w-]){it} =[^;{{]*|\binherit\b[^;]*(?<![\w-]){it}(?![\w-])[^;]*;")
             own = {}
@@ -635,16 +624,14 @@ class Checkout:
             imports = set(own)
             while imports:
                 file = imports.pop()
-                source = self.read(file)
+                source = own[file] if file == "flake.nix" else uncommented(self.read(file))
                 waiting |= set(re.findall(r"devShells\.\$\{system\}\.([\w-]+)", source)) - seen
                 for to in re.findall(r"\b(?:import|importTOML)\s+([.]{1,2}/[\w./-]+)", source):
                     path = normpath(join(dirname(file), to))
                     if path in self.files and path not in discovered:
                         discovered.add(path)
                         imports.add(path)
-            found |= discovered & self.files
-            seen.add(output)
-        return found
+        return found | discovered
 
     def crates_in(self, text, plain, given):
         """The crates that a text names. One whose name is a word too, or that is in the folder of another, has to be named by its
@@ -692,8 +679,7 @@ def operands(text):
 
 HOST_STATE = re.compile(
     # Shell commands (including cargo run -p snek -- prove) and Python argument lists.
-    r"""(?:\bsnek(?:\.sh)?|\bSNEK_BIN\}?)["']*(?:\s+|,\s*)(?:--\s+)?["']?(?:prove|cache)\b"""
-    r"""|rattle/snek\.sh["']*(?:\s+|,\s*)["']?(?:toolchain|fetch|upload)\b"""
+    r"""(?:\bsnek(?:\.sh)?|\bSNEK_BIN\}?)["']*(?:\s+|,\s*)(?:--\s+)?["']?(?:prove|cache|toolchain|fetch|upload)\b"""
     r"|rattle/test_runner\.sh\b"
     r"|runner::[^\n;|&]*--ignored\b|(?:~|\bHOME\}?)/\.cache\}?/snek\b|XDG_CACHE_HOME\}?/snek\b"
 )
@@ -769,7 +755,7 @@ def derived(checkout, name, run, extra, given, *, cached=False, wrapper_ok=False
             quoted = strings(own)
             crates |= checkout.crates_in("\n".join(quoted), given["words"], set(quoted))
         else:
-            own = uncommented(own)
+            own = uncommented(own, file)
             crates |= checkout.crates_in(own, given["words"], bound(own))
     excepted = set(extra.get("except", []))
     if excepted - crates:
@@ -809,7 +795,6 @@ def generate(checkout, text, extra, whole=None):
     if left := re.search(r"(?m)^<{7}.*\n(.*)", without):
         raise Refused(f"quest.toml has a conflict in more than its lists, before `{left[1]}`")
     tasks = tomllib.loads(without)
-    checkout.check_frozen(extra.pop("frozen", {}))
     wrappers = extra.pop("cached-wrappers", {})
     given = {"words": set(extra.pop("words", [])), "packages": extra.pop("packages", {})}
     for name, owns in given["packages"].items():

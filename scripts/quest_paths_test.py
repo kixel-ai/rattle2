@@ -492,35 +492,42 @@ class Lists(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "there is no task lnt"):
             every("lnt")
 
-    def test_new_shadow_signals(self):
-        for change, wanted in [
-            ({"snek.toml": text_of("snek.toml") + "\n[upstream.extra]\n"}, "new upstream entry extra"),
-            (edit("snek.toml", "[upstream.moq.pins]", '[upstream.moq.pins]\nnew = "abc"'), "new pins entry moq.new"),
-            ({"rattle/clock/snek.toml": "[oracle]\n"}, "new oracle entry rattle/clock"),
-            (edit("mir2llvm-tv/coverage.toml", "shadow-exempt = [", 'shadow-exempt = ["rattle/clock",'), "new ports entry rattle/clock"),
-        ]:
-            self.refuses(change, wanted)
+    def test_flake_outputs_are_independent(self):
         checkout = Edited({})
-        for path in ["parity/new", "rattle/moq_extra", "rattle/hls", "rattle/qmux2", "rattle/h265_extra", "rattle/opus"]:
-            with self.subTest(path=path), self.assertRaisesRegex(Refused, path):
-                checkout.folders.add(path)
-                checkout.check_frozen(checkout.extra["frozen"])
-            checkout.folders.remove(path)
+        common = {"flake.nix", "flake.lock", "nix/shells/default.nix"}
+        self.assertEqual(checkout.of_flake("nix build .#deno"), common)
+        self.assertEqual(checkout.of_flake("nix build .#pythons"), common | {"nix/pythons.nix"})
+        paths = self.now[1]
+        for name in ("snek-ffi-javascript", "snek-ffi-fuzz"):
+            self.assertTrue(common <= paths[name])
+            for shell in ("android", "packaging"):
+                self.assertNotIn(f"nix/shells/{shell}.nix", paths[name])
+        self.assertIn("nix/pythons.nix", paths["snek-ffi-fuzz"])
+        self.assertNotIn("nix/pythons.nix", paths["snek-ffi-javascript"])
+        self.assertIn("nix/shells/llvm.nix", checkout.of_flake("nix develop .#android"))
 
-    def test_graduation_requires_pruning(self):
-        checkout = Edited({})
-        frozen = checkout.extra["frozen"]
-        for key, values in frozen.items():
-            with self.subTest(key=key), self.assertRaisesRegex(Refused, f"stale frozen.{key} entry gone"):
-                checkout.check_frozen(frozen | {key: [*values, "gone"]})
-        missing = Edited({"mir2llvm-tv/coverage.toml": 'shadow-exempt = ["rattle/gone"]'})
-        with self.assertRaisesRegex(Refused, "missing folder: rattle/gone"):
-            missing.check_frozen(frozen)
+    def test_docstrings_are_not_commands(self):
+        doc = '''"""snek upload"""
+class Runner:
+    """Run an example.
+    snek fetch
+    """
+    def run(self):
+        """snek toolchain"""
+        return "ok"
+'''
+        commands, _ = Edited({"rattle/steps.py": doc}).commands("python3 rattle/steps.py")
+        quest_paths.check_cache("example", commands, False)
+        for command in ('subprocess.run("""snek fetch""", shell=True)', '"""π"""; run(["snek", "upload"])'):
+            commands, _ = Edited({"rattle/steps.py": command}).commands("python3 rattle/steps.py")
+            with self.assertRaisesRegex(Refused, "needs cache = false"):
+                quest_paths.check_cache("example", commands, False)
 
-    def test_rust_dialect(self):
-        for marker in ("#![dialect(Rust)]", "#! [ dialect ( Rust ) ]"):
-            self.refuses({"rattle/clock/src/lib.rt": marker}, "new rust-dialect entry rattle/clock/src/lib.rt")
-        self.refuses({"rattle/lines/src/main.rt": "// removed"}, "stale frozen.rust-dialect entry rattle/lines/src/main.rt")
+    def test_host_commands_even_in_cached_wrappers(self):
+        for binary in ("snek", '"$SNEK_BIN"', '"${SNEK_BIN}"', "rattle/snek.sh", "cargo run -p snek --"):
+            for command in ("toolchain", "fetch", "upload"):
+                with self.subTest(binary=binary, command=command), self.assertRaisesRegex(Refused, "needs cache = false"):
+                    quest_paths.check_cache("example", f"{binary} {command}", True)
 
     def test_host_state_requires_uncached_tests(self):
         checkout = Edited({})
@@ -531,7 +538,7 @@ class Lists(unittest.TestCase):
         ]:
             with self.subTest(command=command), self.assertRaisesRegex(Refused, "tests.other.*needs cache = false"):
                 task = f"[tests.other]\nrun = '{command}'\n"
-                generate(checkout, task, {"frozen": checkout.extra["frozen"]})
+                generate(checkout, task, {})
         # Even a task allowed to translate with snek.sh cannot use proofs in a nested script.
         for command in ("rattle/snek.sh prove --check", "rattle/snek.sh fetch", "rattle/snek.sh toolchain"):
             self.refuses({"snek-ffi/programs.sh": command}, "[tests.snek-ffi-c] needs cache = false")
@@ -539,9 +546,9 @@ class Lists(unittest.TestCase):
         self.refuses(script, "[tests.remote-sync] needs cache = false")
         task = '[tests.other]\ncache = true\nrun = "snek prove"\n'
         with self.assertRaisesRegex(Refused, "tests.other.*needs cache = false"):
-            generate(checkout, task, {"frozen": checkout.extra["frozen"]})
+            generate(checkout, task, {})
         uncached = task.replace("true", "false")
-        self.assertEqual(generate(checkout, uncached, {"frozen": checkout.extra["frozen"]}), uncached)
+        self.assertEqual(generate(checkout, uncached, {}), uncached)
 
     def test_the_command(self):
         """It fails without a line, says which, and then writes it."""

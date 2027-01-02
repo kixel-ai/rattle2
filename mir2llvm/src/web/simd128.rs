@@ -229,7 +229,7 @@ pub(super) fn wrong(assembly: &str) -> Result<Vec<String>> {
     Ok(all)
 }
 
-fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool> {
+pub(super) fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool> {
     #[derive(Clone, Copy)]
     enum Value {
         Word(u32),

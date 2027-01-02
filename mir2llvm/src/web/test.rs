@@ -1,5 +1,5 @@
 use super::RUNTIME;
-use super::simd128::{Kind, Simd128Bug, VECTORS, ask, module, resolve, version, wrong};
+use super::simd128::{Kind, Simd128Bug, VECTORS, ask, check_body, module, resolve, version, wrong};
 use super::source::place;
 use crate::emit::WASM32_DECLARATIONS;
 use rattle_ir::interface::{Field, Shape, Type};
@@ -428,6 +428,20 @@ fn real_llc_o3_and_o0_parse_cleanly() {
             .arg(&path)
             .args(["-o", "-"]);
         let asm = run_within(&mut cmd, Duration::from_secs(60)).expect("llc runs");
+        for (lanes, bits) in VECTORS {
+            for kind in Kind::ALL {
+                let ok = check_body(&asm, kind, lanes, bits).unwrap_or_else(|e| {
+                    panic!("llc -O{level} failed to parse {kind:?} <{lanes} x i{bits}>: {e}")
+                });
+                if llc_version.contains("LLVM version 23.1.6") {
+                    assert_eq!(
+                        ok,
+                        kind == Kind::Vector,
+                        "llc -O{level} {kind:?} <{lanes} x i{bits}>"
+                    );
+                }
+            }
+        }
         let found = wrong(&asm).unwrap_or_else(|e| panic!("llc -O{level} failed to parse: {e}"));
         if llc_version.contains("LLVM version 23.1.6") {
             let expected: Vec<String> = VECTORS

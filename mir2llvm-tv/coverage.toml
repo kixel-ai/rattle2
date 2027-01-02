@@ -1043,10 +1043,10 @@ unreached = [
 ]
 
 ["rattle/snek_archive"]
-unreached = ["f195.to_mut_array", "f344.swap_bytes", "f361.to_mut_array"]
+unreached = ["f195.to_mut_array", "f346.swap_bytes", "f363.to_mut_array"]
 
 ["rattle/snek_archive".wasm32]
-unreached = ["f195.to_mut_array", "f344.swap_bytes", "f361.to_mut_array"]
+unreached = ["f195.to_mut_array", "f346.swap_bytes", "f363.to_mut_array"]
 
 ["rattle/snek_json"]
 unreached = [

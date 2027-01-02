@@ -4,7 +4,7 @@
 
 Port [`snek-release`](/snek-release/src) (13,509 prod LOC: `snek release {plan, bump, publish}`, `CheckedPlan` typestate, `[release]` phase ceilings, cached shared-rustdoc + parallel `cargo-semver-checks`, `Cargo.toml` surgical bumps, offline `verify-package`, `.crate` archive verification, OIDC Trusted Publishing) and [`snek/src/ffi_publish.rs`](/snek/src/ffi_publish.rs) (`snek ffi publish` for npm, PyPI, Maven/Gradle, Go, Swift, and web) into native Rattle (`rattle/snek_release`), keeping `crates.io` and multi-ecosystem FFI package publication 100% intact with zero Rust host code.
 
-Non-goals: deleting Rust `snek-release` yet (kept until Wave 5 cutover), replacing external registry CLIs (`cargo`, `cargo-semver-checks`, `npm`, `uv`/`twine`, Gradle/Maven, `gh`, `git`, `curl`), or adding new release features outside existing `m20` specs.
+Non-goals: deleting Rust `snek-release` yet (kept until Wave 5 cutover so no throwaway Rust↔Rattle `rattle-ir`/`snek-manifest` bridge is built across hosted `git`/`cargo`/`curl` runners), replacing external registry CLIs (`cargo`, `cargo-semver-checks`, `npm`, `uv`/`twine`, Gradle/Maven, `gh`, `git`, `curl`), or adding new release features outside existing `m20` specs.
 
 ## Plan
 
@@ -26,7 +26,7 @@ Implementation steps:
    - **Tested only:**
      - Run every `snek-release` and `ffi_publish` unit/integration fixture differentially against Rust `snek-release` (`plan --json`, `bump --dry-run` / scratch worktree diffs, `--archive` integrity refusal, `--max` ceiling enforcement, Maven XML parsing, and mock-registry publish flows).
      - Verify an offline `snek release bump` + `snek rs verify-package` roundtrip on a materialized `crates.io` crate (`snek/tests/consumer`).
-     - Run `just fix`, `just docs`, and `nix develop --command quest gate just ci`.
+     - Run `just fix`, `just docs`, and `nix develop --command just ci`.
 
 ## Required
 
@@ -35,7 +35,6 @@ Implementation steps:
 
 ## Related
 
-- [Extract snek-ffi-publish from snek/src](/quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md) - coordinate module split (`npm`, `pypi`, `maven`, `go`, `swift`, `verify`) if `m20` lands first
 - [Wire rs, c, js, ffi, tv, release, build, run, and test into native-Rattle snek](/quest/m24/rattle-snek-cli-backends-and-test.md) - wires `rattle/snek_release` into `snek release` and `snek ffi publish`
 
 ## Hosts

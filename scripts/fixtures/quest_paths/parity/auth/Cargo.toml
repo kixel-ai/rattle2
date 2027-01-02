@@ -1,0 +1,9 @@
+[workspace]
+
+[package]
+name = "parity-auth"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+stand-ins = { path = "../../stand-ins" }

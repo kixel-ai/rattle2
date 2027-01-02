@@ -56,12 +56,15 @@ fuzz-ffi *args:
 # Pack a crate by `snek ffi pack` in two new checkouts, and compare the bytes: all native languages and targets, or those of these arguments.
 [group('ffi')]
 ffi-release crate="slab" *args:
+    quest gate rattle/snek.sh fetch
     quest gate ffi/release/reproduce.sh {{ crate }} {{ args }}
 
 # Install the packages of `moq_wire` outside of this checkout, and make the recorded calls with each, or only those of these languages.
 [group('ffi')]
 ffi-release-consume *languages:
-    quest gate ffi/release/consume.sh {{ languages }}
+    quest gate cargo build -q -p snek
+    SNEK_BIN=$(realpath "${CARGO_TARGET_DIR:-target}/debug/snek") rattle/snek.sh fetch moq_wire moq_wire_c moq_wire_kt moq_wire_node moq_wire_py {{ if languages =~ "swift" { "slab slab_c" } else if languages != "" { "" } else if os() == "macos" { "slab slab_c" } else { "" } }}
+    SNEK_BIN=$(realpath "${CARGO_TARGET_DIR:-target}/debug/snek") quest gate ffi/release/consume.sh {{ languages }}
 
 # Compare the TypeScript and Python of snek-moq's library with its Rust, or only one: typescript, python.
 [group('ffi')]

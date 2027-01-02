@@ -1,0 +1,3 @@
+rattle/snek.sh prove --check
+rattle/snek.sh fetch
+rattle/snek.sh toolchain

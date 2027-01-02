@@ -245,10 +245,18 @@ tier = "gate"
 phase = "fast"
 # It reads the manifests, the scripts, all Rust, and the names of all files.
 cache = false
-run = """
-scripts/quest_paths.py --check
-python3 scripts/quest_paths_test.py
-"""
+run = "scripts/quest_paths.py --check"
+
+# What derives those, on a small checkout of its own, which the test copies to a folder outside of this one.
+[tests.quest-paths-test]
+tier = "gate"
+phase = "fast"
+paths = [
+  "scripts/fixtures/quest_paths/**",
+  "scripts/quest_paths.py",
+  "scripts/quest_paths_test.py",
+]
+run = "python3 scripts/quest_paths_test.py"
 
 # Compare the working tree (including untracked files) to the merge base.
 [tests.hygiene]
@@ -890,9 +898,10 @@ paths = [
   "snek-ffi/examples/replay/python.rs",
   "snek-ffi/examples/replay/swift.rs",
   "snek-ffi/examples/replay/walk.rs",
-  "snek-ffi/go/**",
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
   "snek-ffi/javascript/replay.mjs",
-  "snek-ffi/python/**",
+  "snek-ffi/python/replay.py",
   "snek-ffi/replay/test.h",
 ]
 run = '''
@@ -1879,8 +1888,6 @@ memory = "4G"
 paths = [
   "flake.lock",
   "flake.nix",
-  "mir2llvm/tests/replay.mjs",
-  "mir2llvm/tests/shared.mjs",
   "nix/shells/default.nix",
   "nix/shells/go.nix",
   "nix/shells/llvm.nix",
@@ -1909,7 +1916,14 @@ paths = [
   "rattle/slab_c/**",
   "rattle/slab_store/**",
   "rattle/snek.sh",
-  "snek-ffi/**",
+  "snek-ffi/async.sh",
+  "snek-ffi/cut/**",
+  "snek-ffi/example.sh",
+  "snek-ffi/go/**",
+  "snek-ffi/programs.sh",
+  "snek-ffi/replay/**",
+  "snek-ffi/swift/**",
+  "snek-ffi/test.sh",
 ]
 exclude = ["rattle/**/README.md"]
 after = ["mir", "ffi-examples"]
@@ -1934,8 +1948,6 @@ paths = [
   "ffi/test.cpp",
   "flake.lock",
   "flake.nix",
-  "mir2llvm/tests/replay.mjs",
-  "mir2llvm/tests/shared.mjs",
   "nix/shells/default.nix",
   "nix/shells/go.nix",
   "nix/shells/llvm.nix",
@@ -2005,7 +2017,12 @@ paths = [
   "rattle/zlib/format/**",
   "rattle/zlib/inflate/**",
   "rattle/zlib/lemmas/**",
-  "snek-ffi/**",
+  "snek-ffi/example.sh",
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/libraries.sh",
+  "snek-ffi/programs.sh",
+  "snek-ffi/replay/**",
 ]
 exclude = ["rattle/**/README.md"]
 after = ["mir", "ffi-examples"]
@@ -2150,8 +2167,6 @@ paths = [
   "ffi/library.toml",
   "flake.lock",
   "flake.nix",
-  "mir2llvm/tests/replay.mjs",
-  "mir2llvm/tests/shared.mjs",
   "nix/python-tsan.nix",
   "nix/pythons.nix",
   "nix/shells/default.nix",
@@ -2186,7 +2201,9 @@ paths = [
   "rattle/waits/**",
   "rattle/waits_py/**",
   "rattle/waits_pyraw/**",
-  "snek-ffi/**",
+  "snek-ffi/asan.sh",
+  "snek-ffi/example.sh",
+  "snek-ffi/python/**",
   "stand-ins/**",
 ]
 exclude = ["rattle/**/README.md"]
@@ -2208,8 +2225,6 @@ paths = [
   "flake.lock",
   "flake.nix",
   "mir2llvm/tests/programs/emulator.sh",
-  "mir2llvm/tests/replay.mjs",
-  "mir2llvm/tests/shared.mjs",
   "nix/shells/android.nix",
   "nix/shells/default.nix",
   "nix/shells/kotlin.nix",
@@ -2243,7 +2258,7 @@ paths = [
   "rattle/track_subscriber/**",
   "rattle/views/**",
   "rattle/waits/**",
-  "snek-ffi/**",
+  "snek-ffi/kotlin/**",
   "stand-ins/**",
 ]
 exclude = ["rattle/**/README.md"]
@@ -2305,9 +2320,8 @@ snek-ffi/javascript/test.sh
 # That two checkouts give the same bytes of each package of `slab`, for every target.
 [tests.ffi-release-reproduce]
 tier = "gate"
-cache = false
 paths = [
-  "ffi/release/**",
+  "ffi/release/reproduce.sh",
   "flake.lock",
   "flake.nix",
   "nix/pythons.nix",
@@ -2331,16 +2345,13 @@ export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 ffi/release/reproduce.sh slab --lang python,swift,kotlin,c,cpp,go,node,web
 '''
 
-# Install each package of `moq_wire` for this host, and use it with nothing of this checkout.
+# Install each package of `moq_wire` for this host, and use it with nothing of this checkout. The dev shell has all that these use.
 [tests.ffi-release-consume]
 tier = "gate"
 cpus = 4
 memory = "10G"
-cache = false
 paths = [
-  "ffi/api.json",
-  "ffi/library.toml",
-  "ffi/release/**",
+  "ffi/release/consume.sh",
   "flake.lock",
   "flake.nix",
   "mir2llvm/tests/**",
@@ -2348,24 +2359,12 @@ paths = [
   "nix/shells/default.nix",
   "nix/shells/go.nix",
   "nix/shells/kotlin.nix",
-  "nix/shells/llvm.nix",
-  "nix/shells/nightly.nix",
   "rattle/**/snek.toml",
-  "rattle/courier/**",
-  "rattle/courier_c/**",
-  "rattle/courier_kt/**",
-  "rattle/courier_node/**",
-  "rattle/courier_node_raw/**",
-  "rattle/courier_py/**",
-  "rattle/courier_pyraw/**",
-  "rattle/courier_raw/**",
   "rattle/kixel_net/**",
-  "rattle/moq_auth/**",
   "rattle/moq_coding/**",
   "rattle/moq_framing/**",
   "rattle/moq_ietf/**",
   "rattle/moq_lite/**",
-  "rattle/moq_mux_core/**",
   "rattle/moq_wire/**",
   "rattle/moq_wire_c/**",
   "rattle/moq_wire_kt/**",
@@ -2382,18 +2381,93 @@ paths = [
   "rattle/slab_pyraw/**",
   "rattle/slab_store/**",
   "rattle/snek.sh",
-  "rattle/snek_moq_c/**",
-  "rattle/snek_moq_kt/**",
-  "rattle/snek_moq_py/**",
-  "rattle/snek_moq_pyraw/**",
-  "snek-ffi/**",
+  "snek-ffi/example.sh",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/javascript/replay.mjs",
+  "snek-ffi/python/replay.py",
+  "snek-ffi/replay/test.h",
   "stand-ins/**",
 ]
 after = ["mir", "ffi-examples"]
 run = '''
 export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
-ffi/release/consume.sh
+# These name packages of somebody else, which no key has.
+unset PACKED PACKED_SLAB
+ffi/release/consume.sh c cpp go python kotlin node web
+'''
+
+# Swift's package, which only a Mac can use.
+[tests.ffi-release-consume-swift]
+tier = "gate"
+os = ["macos"]
+# The Swift that builds the consumer is the host's own Xcode, which no key has.
+cache = false
+after = ["mir", "ffi-examples"]
+paths = [
+  "ffi/release/consume.sh",
+  "flake.lock",
+  "flake.nix",
+  "mir2llvm/tests/replay.mjs",
+  "mir2llvm/tests/shared.mjs",
+  "nix/pythons.nix",
+  "nix/shells/default.nix",
+  "nix/shells/go.nix",
+  "nix/shells/kotlin.nix",
+  "rattle/**/snek.toml",
+  "rattle/kixel_net/**",
+  "rattle/moq_coding/**",
+  "rattle/moq_framing/**",
+  "rattle/moq_ietf/**",
+  "rattle/moq_lite/**",
+  "rattle/moq_wire/**",
+  "rattle/moq_wire_c/**",
+  "rattle/slab/**",
+  "rattle/slab_c/**",
+  "rattle/slab_store/**",
+  "rattle/snek.sh",
+  "snek-ffi/example.sh",
+  "snek-ffi/javascript/replay.mjs",
+  "stand-ins/**",
+]
+run = '''
+export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
+export SNEK_FFI_REPLAY="$PWD/.tmp/targets/ffi-examples/debug/examples/replay"
+# These name packages of somebody else, which no key has.
+unset PACKED PACKED_SLAB
+ffi/release/consume.sh swift
+'''
+
+# Link the Rust driver of `courier` into the packages of this host, call them, and refuse a driver or proof that lacks a part.
+[tests.snek-ffi-drivers]
+tier = "gate"
+# It fetches the MIR of a checkout of its own, and runs the host's prover.
+cache = false
+paths = [
+  "flake.lock",
+  "flake.nix",
+  "nix/shells/default.nix",
+  "nix/shells/go.nix",
+  "nix/shells/llvm.nix",
+  "nix/shells/nightly.nix",
+  "rattle/**/snek.toml",
+  "rattle/courier/**",
+  "rattle/courier_c/**",
+  "rattle/courier_kt/**",
+  "rattle/courier_node/**",
+  "rattle/courier_node_raw/**",
+  "rattle/courier_py/**",
+  "rattle/courier_pyraw/**",
+  "rattle/courier_raw/**",
+  "rattle/snek.sh",
+  "snek-ffi/asan.sh",
+  "snek-ffi/drivers/**",
+  "stand-ins/**",
+]
+exclude = ["rattle/**/README.md"]
+after = ["mir"]
+run = '''
+export SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek"
 snek-ffi/drivers/test.sh
 '''
 

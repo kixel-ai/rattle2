@@ -4,6 +4,9 @@
 # Packs CRATE by `snek ffi pack` in two new checkouts at once, whose paths differ in length, and compares each byte of all artifacts.
 # They have the files of this checkout as they are now, in one commit. Without SNEK_BIN, each also builds its own `snek`. With KEEP, the
 # artifacts go to that new folder.
+#
+# This host has to have the MIR of CRATE and its glue already, as after `just ffi-release` or a setup step of `quest test`. `snek` writes
+# the sources of the glue again in each checkout.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -25,11 +28,11 @@ else
 		commit-tree "$tree" -m "what this checkout has")
 fi
 packed() {
-	git clone -q --shared --no-checkout . "$1"
+	# `snek ffi pack` compares with the release of the last tag. A pass that Quest shares may only depend on the files, so there it has none.
+	git clone -q --shared --no-checkout ${QUEST_TIER:+--no-tags} . "$1"
 	git -C "$1" checkout -q --detach "$commit"
 	cd "$1"
 	unset CARGO_TARGET_DIR
-	rattle/snek.sh fetch
 	rattle/snek.sh ffi pack "${@:3}" --out "$2"
 }
 folders=("$out/one" "$out/another/of-a-longer-path")

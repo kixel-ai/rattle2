@@ -1,0 +1,14 @@
+[workspace]
+members = [
+  "generated/*",
+  "mir2llvm",
+  "mir2llvm-fuzz",
+  "mir2rs",
+  "snek",
+  "snek-ffi",
+  "snek-release",
+  "snek-ts",
+  "stand-ins",
+  "wait",
+]
+resolver = "3"

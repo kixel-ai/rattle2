@@ -1,0 +1,8 @@
+repository = "kixel-ai/fixture"
+crates = ["rattle/*"]
+
+[upstream.moq]
+url = "https://example.com/moq"
+
+[upstream.moq.pins]
+wire = "0000"

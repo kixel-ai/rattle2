@@ -16,7 +16,7 @@ Verified baseline on `main`:
 Implementation steps once `Required` and `Waiting` clear (bumping `[rattle].commit` and per-arch `stdlib` bundles if not already past the merged commits):
 
 1. **Lower `rattle#239`/`#240` `extern "C"` function pointers and callbacks through `rattle-ir`, `rattle-lower`, `mir2llvm`, and `mir2llvm-tv`:**
-   - Decode and lower the upstream `extern "C"` function-pointer type, `extern "C"` trampoline/wrapper emission (converting between C ABI calling convention and Rattle's internal `fastcc` cleanly without exposing `fastcc` to C callers), and indirect `extern "C"` call lowering.
+   - Decode and lower the upstream `extern "C"` function-pointer type, `extern "C"` trampoline/wrapper emission (converting between C ABI calling convention and Rattle's internal `fastcc` cleanly without exposing `fastcc` to C callers), and indirect `extern "C"` call lowering. If [`lower-extern-system-and-win64-abi.md`](/quest/m21/lower-extern-system-and-win64-abi.md) has already landed, resolve callback `ExternAbi` through its shared `(Target, ExternAbi)` helper (or refuse non-`C` callbacks fail-closed by name).
    - Keep `check_callbacks` ([`mir2llvm/src/emit.rs#L141-L153`](/mir2llvm/src/emit.rs#L141-L153)) fail-closed on non-C closures (`dyn` trait objects) and unsupported callback signatures, refusing by exact type name.
    - Extend `mir2llvm-tv` where SMT validation applies to the lowered MIR ↔ pre-`opt` LLVM IR callback/trampoline boundaries (explicitly documenting C framework calls as external/tested-only).
 

@@ -18,7 +18,8 @@ Its commands are its `run` and each script that this names, and so on. scripts/q
 list leaves out what a setup step before that task has, as `quest` puts those in its key too. A task that runs neither keeps the
 list that quest.toml has by hand.
 
-What it can't follow is an error, never a shorter list.
+What it can't follow is an error, never a shorter list. So is a list that breaks a [[scope]] or [setup-users] of that file, which say
+what an edit has to reach, and what it may not.
 """
 
 import ast
@@ -133,7 +134,10 @@ class Checkout:
         self.files = {it for it in listed if it and self.root.joinpath(it).is_file()}
         self.rust = [it for it in self.files if it.endswith((".rs", ".rt"))]
         self.scripts = {it for it in self.files if it.endswith((".js", ".mjs", ".mts", ".ts"))}
-        self.folders = {str(up) for it in self.files for up in PurePosixPath(it).parents} - {"."}
+        self.folders = set()
+        for it in self.files:
+            while (it := dirname(it)) and it not in self.folders:
+                self.folders.add(it)
         self.pins = tomllib.loads(self.read("snek.toml"))
         # One of these is the older name.
         legacy = self.pins.get("crates-dir", self.pins.get("crates_dir"))
@@ -651,7 +655,8 @@ class Checkout:
         return named
 
     def libraries_in(self, text):
-        """The libraries of several crates that a text names. `ffi` is a command of `snek` too."""
+        """The libraries of several crates that a text names. `ffi` is a command and a feature of `snek` too."""
+        text = re.sub(r"(--features|-F)[ =]+[\w,-]+", " ", text)
         text = re.sub(r"""(snek|snek\.sh|SNEK_BIN|\})["']*\s+ffi\b""", " ", text)
         return {it for it in self.libraries if re.search(rf"(?<![\w./-]){re.escape(it)}(?![\w./-])", text)}
 
@@ -764,6 +769,43 @@ def derived(checkout, name, run, extra, given, *, cached=False, wrapper_ok=False
     return checkout.with_imported(found | checkout.of_rattle(crates, libraries, extra.get("glue", [])))
 
 
+def check_scopes(checkout, both, tests, patterns, scopes, users):
+    """Refuse lists that leave out a test which an edit has to reach, or have one which it may not."""
+
+    def steps(name):
+        return {name}.union(*(steps(it) for it in both[name].get("after", [])))
+
+    def reaches(file, name):
+        """Whether an edit of this file has a task run again, by its own list or that of a step before it."""
+        return any(
+            any(files_of(own).fullmatch(file) for own in patterns[it])
+            and not any(files_of(own).fullmatch(file) for own in both[it].get("exclude", []))
+            for it in steps(name)
+        )
+
+    for step, marks in users.items():
+        if step not in both or not marks:
+            raise Refused(f"[setup-users] in {EXTRA} has {step}, which is no setup step or has no text to look for")
+        for name, task in tests.items():
+            if (step in steps(name)) != any(it in task["run"] for it in marks):
+                raise Refused(f"[tests.{name}] has to run after [setup.{step}] if, and only if, it has {' or '.join(marks)}")
+    for scope in scopes:
+        if set(scope) - {"files", "reaches", "misses"} or not scope.get("files") or not scope.get("reaches"):
+            raise Refused(f"a [[scope]] in {EXTRA} needs `files` and `reaches`, and may have `misses`")
+        for name in scope["reaches"] + scope.get("misses", []):
+            if name not in both:
+                raise Refused(f"a [[scope]] in {EXTRA} has {name}, which is no task of quest.toml")
+        for file in scope["files"]:
+            if file not in checkout.files:
+                raise Refused(f"a [[scope]] in {EXTRA} has {file}, which isn't a file here")
+            for name in scope["reaches"]:
+                if not reaches(file, name):
+                    raise Refused(f"an edit of {file} has to reach [{name}], and doesn't")
+            for name in scope.get("misses", []):
+                if reaches(file, name):
+                    raise Refused(f"an edit of {file} may not reach [{name}], and does")
+
+
 ARRAY = re.compile(r"(?ms)^(paths|inputs) = \[(?:[^\n]*\]|\n.*?^\])\n")
 
 
@@ -796,6 +838,7 @@ def generate(checkout, text, extra, whole=None):
         raise Refused(f"quest.toml has a conflict in more than its lists, before `{left[1]}`")
     tasks = tomllib.loads(without)
     wrappers = extra.pop("cached-wrappers", {})
+    scopes, users = extra.pop("scope", []), extra.pop("setup-users", {})
     given = {"words": set(extra.pop("words", [])), "packages": extra.pop("packages", {})}
     for name, owns in given["packages"].items():
         if name not in checkout.packages:
@@ -825,6 +868,19 @@ def generate(checkout, text, extra, whole=None):
         if name in shared:
             reads[name] |= shared[name]
 
+    for part in split(merged):
+        head = re.match(r"\[(?:setup|tests)\.([\w-]+)\]", part)
+        if "\n<<<<<<<" in part and not (head and reads[head[1]] is not None):
+            raise Refused(f"quest.toml has a conflict in {part.splitlines()[0]}, whose list is by hand")
+    # A list by hand is as quest.toml has it.
+    patterns = {name: its for name, its in reads.items() if its is not None}
+    for part in split(text):
+        head = re.match(r"\[(setup|tests)\.([\w-]+)\]", part)
+        if head and reads[head[2]] is None:
+            own = tomllib.loads(part)[head[1]][head[2]]
+            patterns[head[2]] = set(own.get("paths", [])) | set(own.get("inputs", []))
+    check_scopes(checkout, both, tests, patterns, scopes, users)
+
     @cache
     def before(name):
         """What the setup steps that a task runs after have."""
@@ -838,12 +894,7 @@ def generate(checkout, text, extra, whole=None):
     if whole:
         if whole not in both:
             raise Refused(f"there is no task {whole}")
-        by_hand = tomllib.loads(text)[("tests" if whole in tests else "setup")][whole]
-        return least((reads[whole] or set(by_hand.get("paths", by_hand.get("inputs", [])))) | before(whole))
-    for part in split(merged):
-        head = re.match(r"\[(?:setup|tests)\.([\w-]+)\]", part)
-        if "\n<<<<<<<" in part and not (head and reads[head[1]] is not None):
-            raise Refused(f"quest.toml has a conflict in {part.splitlines()[0]}, whose list is by hand")
+        return least(patterns[whole] | before(whole))
     parts = []
     for part in split(text):
         head = re.match(r"\[(setup|tests)\.([\w-]+)\]", part)

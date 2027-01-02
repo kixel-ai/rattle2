@@ -1,11 +1,11 @@
 -- What a thread's system calls look like while it locks itself down, and after that.
 
 from Prim.Native.Nat use ℕ
-from Prim.Native.String use String
 from Rattle.std.specs.System.Files use is_among
 from Rattle.std.specs.System.Io use Exchange
 from Rattle.std.specs.System.Linux use request
 from RattleIntegers.Integer use pos
+from RattleGuarantees.Calls use SysCall
 from RattleLanguage.Options use all
 from std.Bool use true
 from std.List use List, [], ◌∷◌
@@ -50,7 +50,7 @@ IsLocking [ a, b, c, d ] =
 IsLocking _ = ⊥
 
 -- All four worked, and then came only calls with these names.
-abbrev pub IsLockedFor : (names : List String) → List Exchange → Type 0
+abbrev pub IsLockedFor : (names : List SysCall) → List Exchange → Type 0
 IsLockedFor names (a ∷ b ∷ c ∷ d ∷ rest) =
     IsLocking [ a, b, c, d ] × Worked d × (all (λ call. is_among call names) rest ≡ true)
 IsLockedFor _ _ = ⊥
@@ -59,5 +59,5 @@ abbrev pub IsLocked : List Exchange → Type 0
 IsLocked = IsLockedFor []
 
 -- For a thread's whole life: it locks itself down, or it has done so.
-abbrev pub LocksFirst : (names : List String) → List Exchange → Type 0
+abbrev pub LocksFirst : (names : List SysCall) → List Exchange → Type 0
 LocksFirst names calls = IsLocking calls ⊎ IsLockedFor names calls

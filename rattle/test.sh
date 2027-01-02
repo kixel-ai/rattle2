@@ -258,9 +258,9 @@ RATTLE
 	use_logic linux_logic
 	verdict=("$STDLIB/rattle" verdict "${logic[@]}" --output probe.mir --mir "$core.theorem" probe.theorem)
 	if "${verdict[@]}" --axiom probe::other >log 2>&1; then fail "accepted an unrelated foreign axiom"; fi
-	says 'no `--axiom` allows'
+	says "no \`--axiom\` allows"
 	"${verdict[@]}" --axiom probe::sample
-	grep -Fq 'axiom probe::sample, of the symbol `sample_byte`' probe.mir.axioms
+	grep -Fq "axiom probe::sample, of the symbol \`sample_byte\`" probe.mir.axioms
 	./mirtext program probe.mir probe::main | jq -e --rawfile list probe.mir.axioms \
 		'.provenance == {kind: "conditional-mir", axioms: $list}' >/dev/null
 )

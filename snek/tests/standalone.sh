@@ -50,6 +50,36 @@ grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
 # The functions for C, Node and CPython are as we have them, over the runtime in this `snek`, so our proof is of these sources too.
 run fetch slab slab_c slab_node slab_py
 run ffi slab --lang c,node,python --out "$work/ffi"
+# Those of `snek ffi` are only written in a run, and no look takes them for stale without that.
+lists() {
+	run list --stale
+	diff - "$work/log" >&2 || fail "it lists other stale programs"
+}
+lists </dev/null
+# Of no MIR, nobody can write them, which is no reason to call them fresh.
+if XDG_CACHE_HOME=$work/none "$snek" list --stale >"$work/log" 2>&1; then fail "it knows what it can't write"; fi
+says "can't tell whether the MIR of slab_c slab_node slab_py is stale"
+# shellcheck disable=SC2016 # They quote a command.
+says '`snek fetch slab`'
+# An edit below makes them stale, with or without it. A merge can leave two sides of the same lines.
+cp -r rattle "$work/rattle"
+echo '// An edit.' >>rattle/slab/src/lib.rt
+printf '%s\n' slab slab_c slab_node slab_py | lists
+printf '%s\n' slab slab_c slab_node slab_py | XDG_CACHE_HOME=$work/none lists
+cp "$work/rattle/slab/src/lib.rt" rattle/slab/src/lib.rt
+for file in sources rpkg; do
+	sums=rattle/slab_c/mir/$file.sha256
+	sed 's/^[0-9a-f]/x/' "$sums" >"$work/theirs"
+	git merge-file -q "$sums" /dev/null "$work/theirs" && fail "no conflict in $sums"
+	grep -q '^<<<<<<< ' "$sums" || fail "no marker in $sums"
+	echo slab_c | lists
+	cp "$work/$sums" "$sums"
+done
+rm rattle/spike/mir/rpkg.sha256
+echo spike | lists
+cp "$work/rattle/spike/mir/rpkg.sha256" rattle/spike/mir/rpkg.sha256
+lists </dev/null
+diff -r rattle "$work/rattle" >&2 || fail "snek list --stale wrote to a crate"
 # has PROGRAM CRATE...: whether its sources have these, which only this `snek` has.
 has() {
 	local program=$1 it
@@ -238,6 +268,11 @@ if "$snek" prove --write --bootstrap-cases --upload spike >"$work/log" 2>&1; the
 says 'cannot be used with'
 run prove --write --bootstrap-cases spike
 test -s rattle/spike/mir/rpkg.sha256 || fail "bootstrap wrote no hash"
+# Its hashes agree, but it isn't done without cases.
+run list --stale
+grep -qx spike "$work/log" || fail "a program without cases is fresh"
+if "$snek" prove --write --stale >"$work/log" 2>&1; then fail "wrote without cases"; fi
+says 'has no input of spike::sum'
 echo 'sum 00' >rattle/spike/mir/cases.txt
 if "$snek" prove --write spike >"$work/log" 2>&1; then fail "wrote without Miri cases"; fi
 says 'has no Miri case of spike::sum'
@@ -250,6 +285,18 @@ says 'MIR only, no interpreter runs. These generated ABI entry points require a 
 run prove rattle/slab_c rattle/slab
 says 'rattle/slab_c: proven'
 says 'rattle/slab: proven'
+# A conflict in what is beside the MIR of slab is no answer about slab_c either, which is proved after it in the same run.
+rm -r rattle/{slab_node,slab_node_raw,slab_py,slab_pyraw}
+rm -r "$work/rattle" && cp -r rattle "$work/rattle"
+sed 's/^[0-9a-f]/x/' rattle/slab/mir/rpkg.sha256 >"$work/theirs"
+git merge-file -q rattle/slab/mir/rpkg.sha256 /dev/null "$work/theirs" && fail "no conflict"
+printf '%s\n' slab slab_c | lists
+run prove --write --stale
+says 'so they are proved: slab slab_c'
+says 'wrote rattle/slab/mir/rpkg.sha256'
+says 'rattle/slab_c: proven'
+diff -r rattle "$work/rattle" >&2 || fail "it wrote other files over a conflict"
+lists </dev/null
 # What C has to keep is named wherever the crates are, by a run and by a look.
 mkdir -p "$work/placed/proofs/rt"
 cp -r "$ours"/rattle/{c_abi,c_abi_raw,c_abi_models} "$work/placed/proofs/rt"
@@ -279,7 +326,7 @@ ln -s main.rt proofs/rt/c_abi_models/src/link.rt
 if "$snek" prove --check >"$work/log" 2>&1; then fail "a link in a source was taken"; fi
 says 'link.rt is no file or folder'
 cd "$work/other"
-rm -r rattle/{slab,slab_store,slab_c,slab_node,slab_node_raw,slab_py,slab_pyraw,spike}
+rm -r rattle/{slab,slab_store,slab_c,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt
 cat >rattle/doubled/snek.toml <<'TOML'

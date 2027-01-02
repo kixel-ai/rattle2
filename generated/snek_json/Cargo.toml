@@ -1,0 +1,31 @@
+[package]
+name = "snek_json"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+
+[lib]
+path = "../lib.rs"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+record = { workspace = true }
+serde_json.workspace = true
+serde.workspace = true
+swole.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "compiler"
+harness = false
+
+[package.metadata.snek]
+inputs = [
+  "mir2llvm/src/mir2llvm_wasm_rt.rpkg.json",
+  "mir2llvm/src/mir2llvm_wide.rpkg.json",
+]

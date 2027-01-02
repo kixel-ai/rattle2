@@ -631,6 +631,37 @@ impl Repo {
         Ok(files.map(str::to_owned).collect())
     }
 
+    /// The crates in these folders whose cases Git has in conflict. With `-merge` in `.gitattributes` the file then has those of
+    /// one side and no marker, so only the index shows that the other's are about to be lost.
+    pub fn conflicted_cases<'a>(
+        &self,
+        folders: impl IntoIterator<Item = &'a str>,
+    ) -> Result<BTreeSet<String>> {
+        let folders = folders.into_iter();
+        let paths: BTreeMap<_, _> = folders
+            .map(|it| (format!("{}/{}", self.path(it), cases::PATH), it))
+            .collect();
+        // Without a path, Git would list all that is in conflict.
+        if paths.is_empty() {
+            return Ok(BTreeSet::new());
+        }
+        let listed = output(
+            crate::toolchain::git()
+                .args(["--literal-pathspecs", "ls-files", "-uz", "--"])
+                .args(paths.keys())
+                .current_dir(&self.root),
+        )?;
+        let files = listed.split_terminator('\0');
+        files
+            .map(|line| {
+                let path = line.split_once('\t').map(|it| it.1);
+                let folder = path.and_then(|it| paths.get(it));
+                let folder = folder.with_context(|| format!("Git listed `{line}`"))?;
+                Ok((*folder).to_owned())
+            })
+            .collect()
+    }
+
     /// The recorded cases of this folder's program. A new one has none.
     pub fn cases(&self, folder: &str) -> Result<Vec<Case>> {
         let path = self.folder(folder).join(cases::PATH);
@@ -639,6 +670,30 @@ impl Repo {
         }
         let shown = || format!("can't read {}", path.display());
         cases::read(&fs::read_to_string(&path).with_context(shown)?).with_context(shown)
+    }
+
+    /// The same, which has to have an input, and one for Miri, of each function that the interpreter runs.
+    pub fn whole_cases(&self, folder: &str, wanted: &Wanted) -> Result<Vec<Case>> {
+        let cases = self.cases(folder)?;
+        for (function, short) in wanted.interpreted.iter().zip(cases::functions(wanted)) {
+            // Before a crate's first MIR, nothing can pick any.
+            ensure!(
+                !cases::inputs(&cases, short).is_empty(),
+                "{}/{} has no input of {function}. Give it a line `{short} INPUT miri`, or run `snek record {}` (use --write --bootstrap-cases for the first local MIR)",
+                self.path(folder),
+                cases::PATH,
+                manifest::module_name(folder)
+            );
+            // The test that replays these in Miri fails if it gets none.
+            ensure!(
+                cases::has_miri(&cases, short),
+                "{}/{} has no Miri case of {function}. End a cheap `{short}` line with ` miri`, or run `snek record {}`",
+                self.path(folder),
+                cases::PATH,
+                manifest::module_name(folder)
+            );
+        }
+        Ok(cases)
     }
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.

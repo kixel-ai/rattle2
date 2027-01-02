@@ -45,21 +45,26 @@ unsafe impl GlobalAlloc for Failing {
     }
 }
 
+fn run<T>(fail: usize, build: impl FnOnce() -> T) -> (T, Counts) {
+    COUNTS.set(Some(Counts {
+        fail,
+        ..Counts::default()
+    }));
+    let result = build();
+    (result, COUNTS.take().unwrap())
+}
+
+pub fn counted<T>(build: impl FnOnce() -> T) -> (T, usize) {
+    let (result, counts) = run(0, build);
+    (result, counts.attempts)
+}
+
 pub fn sweep<T>(build: impl Fn() -> Result<T, TryReserveError>, minimum: usize) -> T {
-    let run = |fail| {
-        COUNTS.set(Some(Counts {
-            fail,
-            ..Counts::default()
-        }));
-        let result = build();
-        let counts = COUNTS.take().unwrap();
-        (result, counts)
-    };
-    let (success, counts) = run(0);
+    let (success, attempts) = counted(&build);
     let value = success.unwrap();
-    assert!(counts.attempts >= minimum);
-    for fail in 1..=counts.attempts {
-        let (result, counts) = run(fail);
+    assert!(attempts >= minimum);
+    for fail in 1..=attempts {
+        let (result, counts) = run(fail, &build);
         assert!(result.is_err(), "ignored failure at {fail}");
         assert_eq!(counts.attempts, fail, "continued after failure");
         assert_eq!(counts.freed, fail - 1, "leaked at {fail}");

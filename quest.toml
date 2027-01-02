@@ -395,10 +395,12 @@ if rattle/snek.sh toolchain --can-prove; then
     rattle/snek.sh prove --check
     rattle/snek.sh prove --tests klaw
     rattle/snek.sh prove --tests sha256
+    rattle/snek.sh prove --tests snek_json snek_toml
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
     nix/with-llvm.sh rattle/snek.sh prove --tests klaw
     nix/with-llvm.sh rattle/snek.sh prove --tests sha256
+    nix/with-llvm.sh rattle/snek.sh prove --tests snek_json snek_toml
   fi
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {
@@ -502,7 +504,6 @@ paths = [
   "rattle/c_abi_models/**",
   "rattle/c_abi_raw/**",
   "rattle/kept/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/moq_auth/**",
   "rattle/moq_coding/**",
@@ -511,8 +512,6 @@ paths = [
   "rattle/moq_lite/**",
   "rattle/moq_mux_core/**",
   "rattle/moq_wire/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_c/**",
   "rattle/slab_node/**",
@@ -672,7 +671,6 @@ inputs = [
   "generated/kodecs_h264/tests/said/mod.rs",
   "generated/moq_session/tests/follow/publisher.rs",
   "generated/moq_session/tests/session_wire/mod.rs",
-  "generated/rangemap/tests/upstream/mod.rs",
   "json/tests/steps/mod.rs",
   "json/tests/steps/window.rs",
   "mir2llvm-fuzz/src/rng.rs",
@@ -910,7 +908,6 @@ paths = [
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
   "rattle/**/snek.toml",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/moq_auth/**",
   "rattle/moq_coding/**",
@@ -919,8 +916,6 @@ paths = [
   "rattle/moq_lite/**",
   "rattle/moq_mux_core/**",
   "rattle/moq_wire/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/sandbox.sh",
   "rattle/slab/**",
   "rattle/slab_store/**",
@@ -1088,6 +1083,7 @@ paths = [
   "generated/mir2rs_portability/tests/**",
   "generated/moq_track/tests/**",
   "generated/moq_wire/tests/**",
+  "generated/oom.rs",
   "generated/spike/tests/**",
   "generated/varint/tests/**",
   "generated/wire_simd/tests/**",
@@ -1118,7 +1114,6 @@ paths = [
   "rattle/hosted.sh",
   "rattle/hosted/example/src/**",
   "rattle/kept/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kuic_varint/**",
   "rattle/lent/**",
@@ -1134,8 +1129,6 @@ paths = [
   "rattle/moq_track/**",
   "rattle/moq_wire/**",
   "rattle/parcel/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_node/**",
   "rattle/slab_node_raw/**",
@@ -1203,7 +1196,6 @@ paths = [
   "rattle/jitter_steer/**",
   "rattle/jitter_store/**",
   "rattle/kept/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kixel_node/**",
   "rattle/kixel_relay/**",
@@ -1238,14 +1230,12 @@ paths = [
   "rattle/moq_track/**",
   "rattle/moq_wire/**",
   "rattle/parcel/**",
-  "rattle/paths/**",
   "rattle/qmux/**",
   "rattle/qmux_connection/**",
   "rattle/qmux_half/**",
   "rattle/qmux_order/**",
   "rattle/qmux_streams/**",
   "rattle/qmux_wire/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_store/**",
   "rattle/track_datagrams/**",
@@ -1289,6 +1279,7 @@ paths = [
   "mir2llvm/tests/wide.mir",
   "nix/shells/default.nix",
   "nix/shells/tv.nix",
+  "rattle/**/snek.toml",
   "rattle/av1_sequence/**",
   "rattle/bit_loops/**",
   "rattle/boundary/**",
@@ -1336,7 +1327,6 @@ paths = [
   "rattle/kept_node/**",
   "rattle/kept_node_raw/**",
   "rattle/kept_raw/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kixel_node/**",
   "rattle/kixel_relay/**",
@@ -1456,7 +1446,6 @@ paths = [
   "rattle/origin_route/**",
   "rattle/origin_table/**",
   "rattle/parcel/**",
-  "rattle/paths/**",
   "rattle/qmux/**",
   "rattle/qmux_connection/**",
   "rattle/qmux_half/**",
@@ -1465,7 +1454,6 @@ paths = [
   "rattle/qmux_wire/**",
   "rattle/rand_pcg/**",
   "rattle/range_checks/**",
-  "rattle/rangemap/**",
   "rattle/session_answer/**",
   "rattle/session_asks/**",
   "rattle/session_checks/**",
@@ -1493,10 +1481,12 @@ paths = [
   "rattle/slab_py/**",
   "rattle/slab_pyraw/**",
   "rattle/slab_store/**",
+  "rattle/snek_json/**",
   "rattle/snek_moq_c/**",
   "rattle/snek_moq_kt/**",
   "rattle/snek_moq_py/**",
   "rattle/snek_moq_pyraw/**",
+  "rattle/snek_toml/**",
   "rattle/spike/**",
   "rattle/tasks_node/**",
   "rattle/tasks_node_raw/**",
@@ -1535,6 +1525,7 @@ after = ["mir"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
 cargo build -p mir2llvm-tv
+nix develop .#tv --command .tmp/targets/setup/ffi/debug/snek fetch --sources
 nix develop .#tv --command "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --fast
 """
 
@@ -1606,7 +1597,6 @@ paths = [
   "rattle/kept_node/**",
   "rattle/kept_node_raw/**",
   "rattle/kept_raw/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kixel_node/**",
   "rattle/kixel_relay/**",
@@ -1730,7 +1720,6 @@ paths = [
   "rattle/origin_route/**",
   "rattle/origin_table/**",
   "rattle/parcel/**",
-  "rattle/paths/**",
   "rattle/qmux/**",
   "rattle/qmux_connection/**",
   "rattle/qmux_half/**",
@@ -1739,7 +1728,6 @@ paths = [
   "rattle/qmux_wire/**",
   "rattle/rand_pcg/**",
   "rattle/range_checks/**",
-  "rattle/rangemap/**",
   "rattle/session_answer/**",
   "rattle/session_asks/**",
   "rattle/session_checks/**",
@@ -1767,10 +1755,12 @@ paths = [
   "rattle/slab_py/**",
   "rattle/slab_pyraw/**",
   "rattle/slab_store/**",
+  "rattle/snek_json/**",
   "rattle/snek_moq_c/**",
   "rattle/snek_moq_kt/**",
   "rattle/snek_moq_py/**",
   "rattle/snek_moq_pyraw/**",
+  "rattle/snek_toml/**",
   "rattle/spike/**",
   "rattle/tasks_node/**",
   "rattle/tasks_node_raw/**",
@@ -1809,6 +1799,7 @@ after = ["mir"]
 run = """
 export CARGO_TARGET_DIR="$PWD/.tmp/targets/mir2llvm-tv"
 cargo test -p mir2llvm-tv --no-run
+nix develop .#tv --command .tmp/targets/setup/ffi/debug/snek fetch --sources
 nix develop .#tv --command bash -ec 'cargo test -p mir2llvm-tv && "$CARGO_TARGET_DIR/debug/mir2llvm-tv" --check-coverage --all-targets'
 """
 
@@ -1887,7 +1878,6 @@ paths = [
   "rattle/kept/**",
   "rattle/kept_c/**",
   "rattle/kept_raw/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/lent/**",
   "rattle/lent_c/**",
@@ -1899,7 +1889,6 @@ paths = [
   "rattle/moq_wire/**",
   "rattle/moq_wire_c/**",
   "rattle/parcel/**",
-  "rattle/paths/**",
   "rattle/slab/**",
   "rattle/slab_c/**",
   "rattle/slab_store/**",
@@ -1943,7 +1932,6 @@ paths = [
   "rattle/ietf_requests/**",
   "rattle/ietf_setup/**",
   "rattle/ietf_tracks/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/kixel_node/**",
   "rattle/kixel_relay/**",
@@ -1963,9 +1951,7 @@ paths = [
   "rattle/moq_wire_c/**",
   "rattle/origin_index/**",
   "rattle/origin_route/**",
-  "rattle/paths/**",
   "rattle/range_checks/**",
-  "rattle/rangemap/**",
   "rattle/session_answer/**",
   "rattle/session_asks/**",
   "rattle/session_checks/**",
@@ -2067,6 +2053,26 @@ cargo test -p rattle-native
 cargo test --release -p rattle-native
 """
 
+# This corpus changes independently of the translated crate's own test cache.
+[tests.manifest-corpus]
+tier = "gate"
+paths = [
+  "**/Cargo.toml",
+  "**/snek.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "generated/snek_toml/**",
+  "mir2rs-rt/src/guard.rs",
+  "mir2rs-rt/src/rt.rs",
+  "mir2rs-rt/src/simd.rs",
+  "mir2rs/src/**",
+  "rattle/snek_toml/mir/**",
+  "record/marks/src/**",
+  "record/src/**",
+]
+after = ["mir"]
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/manifest-corpus" cargo test -p snek_toml --test differential manifests'
+
 # The generated crates and those that use them, on each target that `snek` has. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.
 [tests.crates]
@@ -2148,7 +2154,6 @@ paths = [
   "rattle/clock/**",
   "rattle/codec/**",
   "rattle/kept/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/lent/**",
   "rattle/moq_auth/**",
@@ -2161,8 +2166,6 @@ paths = [
   "rattle/moq_wire_py/**",
   "rattle/moq_wire_pyraw/**",
   "rattle/parcel/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_py/**",
   "rattle/slab_pyraw/**",
@@ -2203,7 +2206,6 @@ paths = [
   "nix/with-llvm.sh",
   "rattle/**/snek.toml",
   "rattle/gates_kt/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/lent/**",
   "rattle/moq_auth/**",
@@ -2216,8 +2218,6 @@ paths = [
   "rattle/moq_track_kt/**",
   "rattle/moq_wire/**",
   "rattle/moq_wire_kt/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_kt/**",
   "rattle/slab_store/**",
@@ -2273,7 +2273,6 @@ paths = [
   "rattle/kept/**",
   "rattle/kept_node/**",
   "rattle/kept_node_raw/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/lent/**",
   "rattle/moq_coding/**",
@@ -2283,7 +2282,6 @@ paths = [
   "rattle/moq_wire/**",
   "rattle/moq_wire_node/**",
   "rattle/moq_wire_node_raw/**",
-  "rattle/paths/**",
   "rattle/slab/**",
   "rattle/slab_node/**",
   "rattle/slab_node_raw/**",
@@ -2367,7 +2365,6 @@ paths = [
   "rattle/courier_py/**",
   "rattle/courier_pyraw/**",
   "rattle/courier_raw/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/moq_auth/**",
   "rattle/moq_coding/**",
@@ -2382,8 +2379,6 @@ paths = [
   "rattle/moq_wire_node_raw/**",
   "rattle/moq_wire_py/**",
   "rattle/moq_wire_pyraw/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_c/**",
   "rattle/slab_kt/**",
@@ -2430,7 +2425,6 @@ paths = [
   "parity/mux/src/inputs.rs",
   "rattle/**/snek.toml",
   "rattle/kept/**",
-  "rattle/kio/**",
   "rattle/kixel_net/**",
   "rattle/moq_auth/**",
   "rattle/moq_coding/**",
@@ -2441,8 +2435,6 @@ paths = [
   "rattle/moq_wire/**",
   "rattle/moq_wire_py/**",
   "rattle/moq_wire_pyraw/**",
-  "rattle/paths/**",
-  "rattle/rangemap/**",
   "rattle/slab/**",
   "rattle/slab_py/**",
   "rattle/slab_pyraw/**",

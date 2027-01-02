@@ -14,10 +14,8 @@ kixel-net = { path = "../../.tmp/net/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../.tmp/net/moq/rs/moq-net", features = ["_fuzz"] }
 moq_route = { path = "../../generated/moq_route" }
 moq_wire = { path = "../../generated/moq_wire" }
-upstream = { package = "rangemap", version = "1.10.0" }
 rattle-slab = { path = "../../slab" }
 rattle-wait = { path = "../../wait" }
-translated-rangemap = { package = "rangemap", path = "../../generated/rangemap" }
 
 # As a page or a worker ships it. `size.sh` picks the optimization level.
 [profile.release]

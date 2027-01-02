@@ -65,6 +65,41 @@ fn prove_and_bench_accept_hosted_as_an_explicit_backend() {
 }
 
 #[test]
+fn a_stale_only_run_names_no_crate() {
+    for words in [
+        "snek prove --write --stale",
+        "snek prove --write --stale --upload",
+        "snek prove --write --stale --json",
+    ] {
+        let command = parse(words).command;
+        assert!(
+            matches!(command, Task::Prove { stale: true, .. }),
+            "{words}"
+        );
+    }
+    assert!(matches!(
+        parse("snek list --stale").command,
+        Task::List { stale: true, .. }
+    ));
+    for words in [
+        "snek prove --stale",
+        "snek prove --check --stale",
+        "snek prove --o3 --stale",
+        "snek prove --image image --stale",
+        "snek prove --affected",
+        "snek prove --check --affected",
+        "snek prove --check --affected a",
+        "snek prove --executable --affected a",
+        "snek prove --write --stale a",
+        "snek prove --write --stale --affected",
+        "snek prove --write --stale --bootstrap-cases",
+        "snek list --stale a",
+    ] {
+        assert!(Cli::try_parse_from(words.split(' ')).is_err(), "{words}");
+    }
+}
+
+#[test]
 fn a_trial_takes_more_than_one_prefix() {
     for (words, expected) in [
         ("snek check a", &[][..]),

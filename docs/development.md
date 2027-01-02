@@ -33,7 +33,8 @@ just status                     # report crate standings after toolchain setup w
 just explain moq_wire           # explain why each step of a crate ran or was reused
 just prune --dry-run            # inspect or prune old entries in ~/.cache/snek
 just migrate FROM TO            # mechanically migrate Rust crate FROM to native Rattle TO (`--rust` for Rust dialect)
-just mir [CRATE]                # prove translated programs, update mir/ hashes and answers (`--upload` also uploads)
+just mir                        # prove the translated programs whose mir/ is stale, missing or in conflict, and write it again (`--upload` also uploads)
+just mir CRATE                  # prove CRATE and the stale programs that use it, and write their mir/ again
 just lines c_abi_models         # generate source line maps for `just c --debug` (x86-64/ARM64 Linux and ARM64 macOS)
 just upload [CRATE]             # upload proved MIR and line maps to mir-url (`SNEK_R2_*`)
 just fetch [CRATE]              # download missing MIR for hosts without Rattle (proves nothing)
@@ -58,7 +59,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 56 crates and four MIR fixtures on native targets and for 35 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 58 crates and four MIR fixtures on native targets and for 37 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -165,7 +166,7 @@ just bootstrap                  # rebuild pinned Rattle compiler from source (ho
 just stdlib [PACKAGES]          # rebuild this host's stdlib bundle from source with the pinned compiler (~5 min; ARM64 needs `just packages` first)
 just packages                   # export compiler + helper MIR on x86-64 Linux for ARM64 bootstrap
 just stdlib-arm64               # also compile a new ARM64 Rattle binary via mir2llvm, and prove the bundle with that
-just paths                      # prove rattle/paths contracts and agreement theorems
+just paths                      # prove rattle/kixel_net contracts and agreement theorems
 just wait                       # prove rattle/wait and run its two-thread program
 just fanout                     # prove rattle/fanout and run its tests and two-thread program
 just lockdown                   # prove rattle/lockdown and verify Linux denies probed syscalls

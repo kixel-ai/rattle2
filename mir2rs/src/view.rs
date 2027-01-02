@@ -7,7 +7,7 @@ use crate::surface::Surface;
 use crate::types::Id;
 use rattle_ir::interface::{Form, is_elided};
 use rattle_lower::export::ExportedFunction;
-use rattle_lower::safe::{Inspect, Kind, Part, Value};
+use rattle_lower::safe::{Inspect, Kind, Lending, Part, Value};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -108,21 +108,17 @@ impl Emitter<'_, '_> {
                 else {
                     continue;
                 };
-                let own = self
-                    .unit
-                    .target(target)
-                    .map_err(|error| format!("can't export {}: {error}", export.path))?;
+                let failed = |error| format!("can't export {}: {error}", export.path);
                 if matches!(&**target, Surface::Named { .. })
-                    && !self
-                        .is_shallow(target, own, false)
-                        .map_err(|error| format!("can't export {}: {error}", export.path))?
+                    && let Lending::Deep(why) = unit.exports.lending(target).map_err(failed)?
                 {
+                    let own = self.unit.target(target).map_err(failed)?;
                     if self
                         .value(target, own)?
                         .is_some_and(|value| self.is_enum(&value))
                     {
                         return Err(format!(
-                            "can't export {}: a deep borrowed view of enum `{}` isn't supported",
+                            "can't export {}: a deep borrowed view of enum `{}` isn't supported: {why} needs element conversion",
                             export.path,
                             surface.rust()
                         ));
@@ -693,11 +689,9 @@ impl Emitter<'_, '_> {
         else {
             return Ok(false);
         };
-        let own = self.unit.target(&target)?;
         Ok(lifetime.is_none_or(|it| it == "'_")
             && !self.unit.may_borrow(&export.result.written.clone()?)
-            && self.is_shallow(&target, own, false)?
-            && self.is_shallow(&target, own, true)?)
+            && matches!(self.unit.exports.lending(&target)?, Lending::Shared))
     }
 
     pub fn view_lifetimes(&mut self, export: &ExportedFunction) -> Result<Lifetimes> {

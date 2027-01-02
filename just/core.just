@@ -61,7 +61,7 @@ prune *arguments:
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
-# Prove the programs we translate with the pinned Rattle, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and each program that uses one and has the MIR of other sources. `--upload` then uploads that MIR.
+# Prove the programs we translate whose MIR in Git is missing, in conflict or of other sources, such as after a rebase, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and only such programs that use one. `--upload` then uploads that MIR.
 [group('core')]
 mir *arguments: toolchain
     quest gate rattle/snek.sh prove --write --affected {{ arguments }}

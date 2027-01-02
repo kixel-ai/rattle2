@@ -1,0 +1,244 @@
+//! Values refer to their children by index. Parsing, lookup and destruction do not recurse.
+use std::collections::BTreeMap;
+
+#[derive(Drop)]
+pub enum Error {
+    Syntax,
+    String,
+    Escape,
+    Number,
+    Date,
+    Utf8,
+    Type,
+    Span,
+    Duplicate(String),
+    Unknown(String),
+    Missing(String),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Origin {
+    Implicit,
+    Header,
+    Dotted,
+    Inline,
+}
+
+#[derive(Drop)]
+pub struct Table {
+    pub(crate) origin: Origin,
+    pub(crate) keys: BTreeMap<String, usize>,
+}
+
+impl Table {
+    pub(crate) fn new(origin: Origin) -> Self {
+        Self {
+            origin,
+            keys: BTreeMap::new(),
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<usize> {
+        self.keys.get(key).copied()
+    }
+
+    pub fn fields(&self) -> &BTreeMap<String, usize> {
+        &self.keys
+    }
+
+    /// Check the schema before extracting any fields. Missing required fields fail in require.
+    pub fn only(&self, names: &[&str]) -> Result<(), Error> {
+        for key in self.keys.keys() {
+            if !names.contains(&key.as_str()) {
+                return Err(Error::Unknown(key.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn require(&self, key: &str) -> Result<usize, Error> {
+        match self.get(key) {
+            Some(id) => Ok(id),
+            None => Err(Error::Missing(String::from(key))),
+        }
+    }
+}
+
+#[derive(Drop)]
+pub enum Value {
+    String(String),
+    Integer(i64),
+    Float(f64),
+    Boolean(bool),
+    DateTime(String),
+    Table(Table),
+    Array(Vec<usize>),
+    Tables(Vec<usize>),
+}
+
+#[derive(Drop)]
+pub(crate) struct Entry {
+    pub(crate) value: Value,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+}
+
+#[derive(Drop)]
+pub struct Document {
+    pub(crate) entries: Vec<Entry>,
+}
+
+impl Document {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        crate::parse::parse(text.as_bytes())
+    }
+
+    pub fn value(&self, id: usize) -> Result<&Value, Error> {
+        Ok(&self.entries.get(id).ok_or(Error::Span)?.value)
+    }
+
+    pub fn table(&self, id: usize) -> Result<&Table, Error> {
+        let Value::Table(table) = self.value(id)? else {
+            return Err(Error::Type)
+        };
+        Ok(table)
+    }
+
+    pub fn root(&self) -> Result<&Table, Error> {
+        self.table(0)
+    }
+
+    pub fn locate(&self, path: &[&str]) -> Result<usize, Error> {
+        let mut id = 0;
+        for &key in path {
+            id = self.table(id)?.require(key)?;
+        }
+        Ok(id)
+    }
+
+    pub fn string(&self, id: usize) -> Result<&str, Error> {
+        let Value::String(s) = self.value(id)? else {
+            return Err(Error::Type)
+        };
+        Ok(s.as_str())
+    }
+
+    pub fn integer(&self, id: usize) -> Result<i64, Error> {
+        let Value::Integer(n) = self.value(id)? else {
+            return Err(Error::Type)
+        };
+        Ok(*n)
+    }
+
+    pub fn boolean(&self, id: usize) -> Result<bool, Error> {
+        let Value::Boolean(b) = self.value(id)? else {
+            return Err(Error::Type)
+        };
+        Ok(*b)
+    }
+
+    pub fn array(&self, id: usize) -> Result<&[usize], Error> {
+        match self.value(id)? {
+            Value::Array(ids) | Value::Tables(ids) => Ok(ids),
+            _ => Err(Error::Type),
+        }
+    }
+
+    pub(crate) fn add(&mut self, value: Value, start: usize, end: usize) -> usize {
+        let id = self.entries.len();
+        self.entries.push(Entry { value, start, end });
+        id
+    }
+
+    pub(crate) fn change(&mut self, id: usize) -> Result<&mut Value, Error> {
+        Ok(&mut self.entries.get_mut(id).ok_or(Error::Span)?.value)
+    }
+
+    pub(crate) fn insert(&mut self, owner: usize, key: String, id: usize) -> Result<(), Error> {
+        let Value::Table(table) = self.change(owner)? else {
+            return Err(Error::Type)
+        };
+        if table.get(key.as_str()).is_some() {
+            return Err(Error::Duplicate(key));
+        }
+        table.keys.insert(key, id);
+        Ok(())
+    }
+
+    // A dotted key defines all its parents. A header only implies missing parents,
+    // and descends into the last element of an array of tables.
+    pub(crate) fn descend(
+        &mut self,
+        parent: usize,
+        key: String,
+        header: bool,
+    ) -> Result<usize, Error> {
+        if let Some(id) = self.table(parent)?.get(key.as_str()) {
+            match self.change(id)? {
+                Value::Table(t) => {
+                    if matches!(t.origin, Origin::Inline)
+                        || (!header && matches!(t.origin, Origin::Header))
+                    {
+                        return Err(Error::Duplicate(key));
+                    }
+                    if !header {
+                        t.origin = Origin::Dotted;
+                    }
+                    return Ok(id);
+                }
+                Value::Tables(items) => {
+                    if header {
+                        return items.last().copied().ok_or(Error::Type);
+                    }
+                }
+                _ => {}
+            }
+            return Err(Error::Duplicate(key));
+        }
+        let origin = if header {
+            Origin::Implicit
+        } else {
+            Origin::Dotted
+        };
+        let id = self.add(Value::Table(Table::new(origin)), 0, 0);
+        self.insert(parent, key, id)?;
+        Ok(id)
+    }
+
+    pub(crate) fn header(
+        &mut self,
+        parent: usize,
+        key: String,
+        array: bool,
+    ) -> Result<usize, Error> {
+        let existing = self.table(parent)?.get(key.as_str());
+        if array {
+            let list = match existing {
+                Some(id) => id,
+                None => {
+                    let id = self.add(Value::Tables(Vec::new()), 0, 0);
+                    self.insert(parent, key, id)?;
+                    id
+                }
+            };
+            let id = self.add(Value::Table(Table::new(Origin::Header)), 0, 0);
+            let Value::Tables(items) = self.change(list)? else {
+                return Err(Error::Type)
+            };
+            items.push(id);
+            return Ok(id);
+        }
+        if let Some(id) = existing {
+            if let Value::Table(t) = self.change(id)? {
+                if matches!(t.origin, Origin::Implicit) {
+                    t.origin = Origin::Header;
+                    return Ok(id);
+                }
+            }
+            return Err(Error::Duplicate(key));
+        }
+        let id = self.add(Value::Table(Table::new(Origin::Header)), 0, 0);
+        self.insert(parent, key, id)?;
+        Ok(id)
+    }
+}

@@ -1,0 +1,308 @@
+use crate::codec::{Error, Event, Fault, Grammar, Limits, Phase, Text};
+
+#[derive(Drop)]
+pub struct Reader<'a> {
+    input: &'a [u8],
+    at: usize,
+    grammar: Grammar,
+    failed: bool,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(input: &'a [u8], limits: Limits) -> Result<Self, Error> {
+        let mut reader = Self {
+            input,
+            at: 0,
+            grammar: Grammar::new(limits.depth),
+            failed: false,
+        };
+        if input.len() > limits.bytes {
+            reader.at = limits.bytes;
+            return Err(reader.error(Fault::Size));
+        }
+        Ok(reader)
+    }
+
+    /// Check the entire document by reading until Ok(None).
+    pub fn read(&mut self) -> Result<Option<Event<'a>>, Error> {
+        if self.failed {
+            return Err(self.error(Fault::End));
+        }
+        match self.next_event() {
+            Ok(event) => Ok(event),
+            Err(fault) => {
+                self.failed = true;
+                Err(self.error(fault))
+            }
+        }
+    }
+
+    pub(crate) fn error(&self, fault: Fault) -> Error {
+        let mut line: usize = 1;
+        let mut column: usize = 1;
+        for &byte in self.input.get(..self.at).unwrap_or(&[]) {
+            if byte == b'\n' {
+                line = line.saturating_add(1);
+                column = 1;
+            } else {
+                column = column.saturating_add(1);
+            }
+        }
+        Error {
+            fault,
+            byte: self.at,
+            line,
+            column,
+        }
+    }
+
+    #[inline]
+    fn peek(&self) -> Option<u8> {
+        self.input.get(self.at).copied()
+    }
+
+    #[inline]
+    fn byte(&mut self) -> Result<u8, Fault> {
+        if self.at >= self.input.len() {
+            return Err(Fault::End);
+        }
+        let out = self.input[self.at];
+        self.at += 1;
+        Ok(out)
+    }
+
+    fn space(&mut self) {
+        while self.at < self.input.len() {
+            if !matches!(self.input[self.at], b' ' | b'\t' | b'\r' | b'\n') {
+                break;
+            }
+            self.at += 1;
+        }
+    }
+
+    fn eat(&mut self, byte: u8) -> bool {
+        if self.at < self.input.len() && self.input[self.at] == byte {
+            self.at += 1;
+            return true;
+        }
+        false
+    }
+
+    fn next_event(&mut self) -> Result<Option<Event<'a>>, Fault> {
+        self.space();
+        let phase = self.grammar.phase;
+        if matches!(phase, Phase::Done) {
+            if self.at == self.input.len() {
+                return Ok(None);
+            }
+            return Err(Fault::Trailing);
+        }
+        let event = if self.eat(b']') {
+            Event::EndArray
+        } else if self.eat(b'}') {
+            Event::EndObject
+        } else {
+            if matches!(phase, Phase::NextKey | Phase::NextItem) {
+                if !self.eat(b',') {
+                    return Err(Fault::Comma);
+                }
+                self.space();
+            }
+            if matches!(phase, Phase::FirstKey | Phase::NextKey) {
+                if !self.eat(b'"') {
+                    return Err(Fault::Key);
+                }
+                Event::Key(self.string()?)
+            } else {
+                if matches!(phase, Phase::Field) {
+                    if !self.eat(b':') {
+                        return Err(Fault::Colon);
+                    }
+                    self.space();
+                }
+                self.value()?
+            }
+        };
+        if let Err(fault) = self.grammar.accept(&event) {
+            // A mismatched delimiter or a container above the limit has just
+            // consumed its opening or closing byte. Point at the byte itself.
+            self.at = self.at.saturating_sub(1);
+            return Err(fault);
+        }
+        Ok(Some(event))
+    }
+
+    fn literal(&mut self, word: &[u8]) -> Result<(), Fault> {
+        for &c in word {
+            if !self.eat(c) {
+                return Err(Fault::Value);
+            }
+        }
+        Ok(())
+    }
+
+    fn value(&mut self) -> Result<Event<'a>, Fault> {
+        match self.peek().ok_or(Fault::End)? {
+            b'n' => {
+                self.literal(b"null")?;
+                Ok(Event::Null)
+            }
+            b't' => {
+                self.literal(b"true")?;
+                Ok(Event::Bool(true))
+            }
+            b'f' => {
+                self.literal(b"false")?;
+                Ok(Event::Bool(false))
+            }
+            b'[' => {
+                self.byte()?;
+                Ok(Event::Array)
+            }
+            b'{' => {
+                self.byte()?;
+                Ok(Event::Object)
+            }
+            b'"' => {
+                self.byte()?;
+                Ok(Event::String(self.string()?))
+            }
+            b'-' | b'0'..=b'9' => self.number(),
+            _ => Err(Fault::Value),
+        }
+    }
+
+    fn digits(&mut self) -> Result<(), Fault> {
+        let start = self.at;
+        while self.at < self.input.len() && self.input[self.at].is_ascii_digit() {
+            self.at += 1;
+        }
+        if start == self.at {
+            return Err(Fault::Number);
+        }
+        Ok(())
+    }
+
+    fn number(&mut self) -> Result<Event<'a>, Fault> {
+        let start = self.at;
+        let signed = self.eat(b'-');
+        let zero = self.eat(b'0');
+        if !zero {
+            self.digits()?;
+        }
+        let point = self.eat(b'.');
+        if point {
+            self.digits()?;
+        }
+        let exp = self.eat(b'e') || self.eat(b'E');
+        if exp {
+            if !self.eat(b'+') {
+                self.eat(b'-');
+            }
+            self.digits()?;
+        }
+        let bytes = self.input.get(start..self.at).ok_or(Fault::Number)?;
+        let text = std::str::from_utf8(bytes).ok().ok_or(Fault::Number)?;
+        if !point && !exp {
+            if !signed {
+                if let Ok(v) = text.parse::<u64>() {
+                    return Ok(Event::Unsigned(v));
+                }
+            } else if !zero {
+                if let Ok(v) = text.parse::<i64>() {
+                    return Ok(Event::Signed(v));
+                }
+            }
+        }
+        let value = text.parse::<f64>().ok().ok_or(Fault::Number)?;
+        if !value.is_finite() {
+            return Err(Fault::Number);
+        }
+        Ok(Event::Float(value))
+    }
+
+    fn string(&mut self) -> Result<Text<'a>, Fault> {
+        let mut decoded = String::new();
+        let mut escaped = false;
+        loop {
+            let start = self.at;
+            while self.at < self.input.len() {
+                let b = self.input[self.at];
+                if b == b'"' || b == b'\\' || b < 32 {
+                    break;
+                }
+                self.at += 1;
+            }
+            let raw = self.input.get(start..self.at).ok_or(Fault::String)?;
+            let chunk = match std::str::from_utf8(raw) {
+                Ok(s) => s,
+                Err(e) => {
+                    self.at = start.saturating_add(e.valid_up_to());
+                    return Err(Fault::Utf8);
+                }
+            };
+            if self.eat(b'"') {
+                if !escaped {
+                    return Ok(Text::Borrowed(chunk));
+                }
+                decoded.push_str(chunk);
+                return Ok(Text::Decoded(decoded));
+            }
+            if !self.eat(b'\\') {
+                return Err(Fault::String);
+            }
+            escaped = true;
+            decoded.push_str(chunk);
+            decoded.push(self.escape()?);
+        }
+    }
+
+    fn quad(&mut self) -> Result<u32, Fault> {
+        let mut value: u32 = 0;
+        for _ in 0..4 {
+            let c = self.peek().ok_or(Fault::End)? as char;
+            let digit = c.to_digit(16).ok_or(Fault::Escape)?;
+            self.byte()?;
+            value = (value << 4) | digit;
+        }
+        Ok(value)
+    }
+
+    fn escape(&mut self) -> Result<char, Fault> {
+        let code = self.at;
+        match self.byte()? {
+            b'"' => Ok('"'),
+            b'/' => Ok('/'),
+            b'\\' => Ok('\\'),
+            b'b' => Ok('\x08'),
+            b'f' => Ok('\x0c'),
+            b'n' => Ok('\n'),
+            b'r' => Ok('\r'),
+            b't' => Ok('\t'),
+            b'u' => {
+                let mut value = self.quad()?;
+                if value >= 0xd800 && value <= 0xdbff {
+                    if !self.eat(b'\\') || !self.eat(b'u') {
+                        return Err(Fault::Escape);
+                    }
+                    let low_start = self.at;
+                    let low = self.quad()?;
+                    if low < 0xdc00 || low > 0xdfff {
+                        self.at = low_start;
+                        return Err(Fault::Escape);
+                    }
+                    value = 0x10000 + (value - 0xd800) * 1024 + (low - 0xdc00);
+                }
+                let Some(c) = char::from_u32(value) else {
+                    self.at = code;
+                    return Err(Fault::Escape)
+                };
+                Ok(c)
+            }
+            _ => {
+                self.at = code;
+                Err(Fault::Escape)
+            }
+        }
+    }
+}

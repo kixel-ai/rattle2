@@ -141,6 +141,17 @@ impl Kind {
     }
 }
 
+/// How Rust can lend a value that MIR lays out differently for one call.
+#[derive(Debug)]
+pub enum Lending {
+    /// A shared borrow suffices. Any buffers stay in place.
+    Shared,
+    /// Only an exclusive borrow can move this value out and put it back.
+    Exclusive,
+    /// The indicated vector would need element conversion, even for an exclusive borrow.
+    Deep(String),
+}
+
 impl ExportSchema<'_> {
     pub fn named_type(&self, id: Id) -> Result<&Named<'_>> {
         self.named
@@ -149,15 +160,81 @@ impl ExportSchema<'_> {
             .ok_or_else(|| format!("no public type for {id:?}"))
     }
 
+    fn named_by_path(&self, path: &str) -> Result<&Named<'_>> {
+        self.named
+            .iter()
+            .find(|it| it.path == path)
+            .ok_or_else(|| format!("no public type for {path}"))
+    }
+
     pub fn is_exact(&self, surface: &Surface) -> Result<bool> {
         exact(surface, &mut |path| {
-            let it = self
-                .named
-                .iter()
-                .find(|it| it.path == path)
-                .ok_or_else(|| format!("no public type for {path}"))?;
-            Ok(it.kind.exact())
+            Ok(self.named_by_path(path)?.kind.exact())
         })
+    }
+
+    /// Inline fields can be rebuilt on the stack. A vector must lend its entire
+    /// allocation unchanged, so stop at its element and require one layout.
+    pub fn lending(&self, surface: &Surface) -> Result<Lending> {
+        use Lending::{Deep, Exclusive, Shared};
+        let mut how = Shared;
+        match surface {
+            Surface::Vec(element) => {
+                if !self.is_exact(element)? {
+                    // Two source types may share a short name and be renamed by [rs.types].
+                    let vector = surface.rust_with(&|_, path| path.to_owned());
+                    return Ok(Deep(format!("`{vector}`")));
+                }
+            }
+            Surface::Slice { is_mut: true, .. }
+            | Surface::Reference { is_mut: true, .. }
+            | Surface::Callback(_) => return Ok(Exclusive),
+            Surface::Named { path, .. } => {
+                let named = self.named_by_path(path)?;
+                let Kind::Value(value) = &*named.kind else {
+                    // An opaque value may change through a shared reference.
+                    return Ok(if named.is_copy { Shared } else { Exclusive });
+                };
+                for (variant, _, parts) in &value.variants {
+                    for part in parts {
+                        match self.lending(&part.surface)? {
+                            Shared => {}
+                            Exclusive => how = Exclusive,
+                            Deep(why) => {
+                                let mut owner = named.name.clone();
+                                if !variant.is_empty() {
+                                    owner += &format!("::{variant}");
+                                }
+                                return Ok(Deep(format!("{why} in field `{owner}.{}`", part.name)));
+                            }
+                        }
+                    }
+                }
+            }
+            Surface::Tuple(_)
+            | Surface::Array { .. }
+            | Surface::Option(_)
+            | Surface::Result(..) => {
+                for part in surface.parts() {
+                    match self.lending(part)? {
+                        Shared => {}
+                        Exclusive => how = Exclusive,
+                        deep @ Deep(_) => return Ok(deep),
+                    }
+                }
+            }
+            Surface::Unit
+            | Surface::Scalar(_)
+            | Surface::Float(_)
+            | Surface::MaybeNan(_)
+            | Surface::NonZero(_)
+            | Surface::Range(_)
+            | Surface::Slice { is_mut: false, .. }
+            | Surface::Reference { is_mut: false, .. }
+            | Surface::Str { .. }
+            | Surface::String => {}
+        }
+        Ok(how)
     }
 }
 

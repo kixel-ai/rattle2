@@ -3,8 +3,15 @@
 use super::super::*;
 use snek::manifest::RootExt as _;
 
-pub(crate) fn list(program: Option<String>) -> Result<ExitCode> {
-    let manifest = Repo::find()?.manifest()?;
+pub(crate) fn list(program: Option<String>, stale: bool) -> Result<ExitCode> {
+    let repo = Repo::find()?;
+    let manifest = repo.manifest()?;
+    if stale {
+        for (name, _) in affected::stale_programs(&repo, &manifest)? {
+            println!("{name}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let lines: Vec<_> = match program {
         Some(it) => manifest
             .chain(manifest.folder(&it)?)

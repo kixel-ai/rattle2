@@ -1,11 +1,15 @@
 //! Structs with nothing to hide, arrays, tuples, `String`, `Vec`, and callbacks that take and give them. Safe Rust makes,
 //! reads, changes and drops each itself.
 
+#[path = "../../oom.rs"]
+pub mod oom;
+
 use boundary::{
     Code, Column, Journal, Kind, Message, NoCode, Noisy, Sample, Scale, Shelf, Wide, add_sample,
     chosen, coded, hash, last_mut, last_shelf, mask, piped, repeat, samples_number, scaled, sent,
     sentence, shelves, turn, widest, words,
 };
+use std::sync::Arc;
 
 fn number(bytes: &[u8]) -> u64 {
     let all = bytes.iter().take(8);
@@ -46,7 +50,7 @@ fn message_number(message: &Message) -> u64 {
         own = next(own.wrapping_add(port.into()), mask(column).into());
     }
     let before = message.clone_parts();
-    assert_eq!(message.number(), own, "MIR reads another message");
+    assert_eq!(oom::counted(|| message.number()), (own, 0));
     assert_eq!(message.clone_parts(), before, "a `&` changed it");
     own
 }
@@ -206,9 +210,11 @@ fn values_cases(bytes: &[u8], seen: &mut [bool; 13]) -> u64 {
     let len = shelf.note(9).bytes().len() as u64;
     let noisy = Noisy::new(len).amount() + u64::from(mask(shelf.column));
     let last = last_shelf(shelves(bytes)).map_or(0, |it| hash(it.journal.bytes()));
-    next(result, message_number(&message))
-        .wrapping_add(noisy)
-        .wrapping_add(last)
+    let expected = message_number(&message);
+    let shared = Arc::new(message);
+    let (number, allocations) = oom::counted(|| shared.number());
+    assert_eq!((number, allocations), (expected, 0));
+    next(result, number).wrapping_add(noisy).wrapping_add(last)
 }
 
 #[test]
@@ -279,6 +285,28 @@ fn a_borrowed_value_can_have_other_readers() {
         assert_eq!(*sample, Sample::new(7, -1));
         assert_eq!(whole.number(), number);
         assert_eq!(inner.is_none(), it.kind == Kind::Plain);
+    }
+}
+
+#[test]
+fn shared_messages_lend_their_buffers_without_allocating() {
+    for bytes in [Vec::new(), (0..=u8::MAX).collect()] {
+        let mut it = Message::new("", [0; 4]);
+        for &byte in &bytes {
+            it.push(byte);
+        }
+        let expected = message_number(&it);
+        let shared = Arc::new(it);
+        let other = Arc::clone(&shared);
+        let (body, samples) = (other.body.as_slice(), other.samples.as_slice());
+        assert_eq!(oom::counted(|| shared.number()), (expected, 0));
+        assert_eq!(body, bytes);
+        assert_eq!(samples.len(), bytes.len());
+        if !bytes.is_empty() {
+            // Control: a hidden clone of either buffer must trip the counter.
+            assert_eq!(oom::counted(|| std::hint::black_box(body.to_vec())).1, 1);
+            assert_eq!(oom::counted(|| std::hint::black_box(samples.to_vec())).1, 1);
+        }
     }
 }
 

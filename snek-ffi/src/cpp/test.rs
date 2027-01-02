@@ -4,14 +4,10 @@ use super::*;
 use crate::ir::{Api, Enum, Field, Int, Opaque, Param, Record, Type, Variant};
 use std::process::Command;
 
-/// The C++ header of `rattle/lent` once `change` has changed its API, and once a compiler took it.
-fn text(test: &str, change: impl FnOnce(&mut Api)) -> String {
-    let folder = std::path::Path::new("../rattle/lent");
-    let mut library = crate::read(folder, crate::Caller::C).expect("a library");
-    change(&mut library.api);
+/// Syntax-checks generated C and C++ headers for `lent` with `c++ -std=c++23 -fsyntax-only`.
+fn syntax_check(test: &str, generated: &[(String, String)]) -> Result<String, String> {
     let folder = std::env::temp_dir().join(format!("snek-ffi-{}-{test}", std::process::id()));
-    let all = crate::files(&library).expect("C").into_iter();
-    for (path, text) in all.chain(files(&library).expect("C++")) {
+    for (path, text) in generated {
         let path = folder.join(path);
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
         std::fs::write(path, text).expect("a file");
@@ -24,9 +20,24 @@ fn text(test: &str, change: impl FnOnce(&mut Api)) -> String {
         .expect("a C++ compiler");
     let text = std::fs::read_to_string(header).expect("a header");
     std::fs::remove_dir_all(folder).expect("to remove it");
-    let errors = String::from_utf8_lossy(&compiled.stderr);
-    assert!(compiled.status.success(), "{errors}");
-    text
+    if compiled.status.success() {
+        Ok(text)
+    } else {
+        Err(String::from_utf8_lossy(&compiled.stderr).into_owned())
+    }
+}
+
+/// The C++ header of `rattle/lent` once `change` has changed its API, and once a compiler took it.
+fn text(test: &str, change: impl FnOnce(&mut Api)) -> String {
+    let folder = std::path::Path::new("../rattle/lent");
+    let mut library = crate::read(folder, crate::Caller::C).expect("a library");
+    change(&mut library.api);
+    let generated: Vec<_> = crate::files(&library)
+        .expect("C")
+        .into_iter()
+        .chain(files(&library).expect("C++"))
+        .collect();
+    syntax_check(test, &generated).unwrap_or_else(|errors| panic!("{errors}"))
 }
 
 #[track_caller]
@@ -115,22 +126,93 @@ fn callback_fallback_follows_constructed_value() {
             methods: Vec::new(),
             is_kind: false,
         }],
+        objects: vec![crate::ir::Object {
+            path: vec!["test".into(), "Bytes".into()],
+            docs: String::new(),
+            form: Form::List(Type::Int(Int::U8)),
+            sync: true,
+            lifetimes: 0,
+            methods: Vec::new(),
+        }],
         ..Api::default()
     };
-    assert!(contains_unconstructible_fallback(&api, &opaque));
-    assert!(contains_unconstructible_fallback(
-        &api,
-        &Type::Tuple(vec![Type::Int(Int::U8), opaque.clone()])
-    ));
-    assert!(contains_unconstructible_fallback(&api, &Type::Enum(0)));
-    assert!(!contains_unconstructible_fallback(
-        &api,
-        &Type::Option(Box::new(opaque.clone()))
-    ));
-    assert!(!contains_unconstructible_fallback(
-        &api,
-        &Type::Result(Box::new(opaque), Box::new(Type::Int(Int::U8)))
-    ));
+    assert_eq!(
+        check_callback_fallback(&api, &opaque).unwrap_err(),
+        "test::Opaque"
+    );
+    assert_eq!(
+        check_callback_fallback(&api, &Type::Tuple(vec![Type::Int(Int::U8), opaque.clone()]))
+            .unwrap_err(),
+        "test::Opaque"
+    );
+    assert_eq!(
+        check_callback_fallback(&api, &Type::Enum(0)).unwrap_err(),
+        "test::Opaque"
+    );
+    assert!(check_callback_fallback(&api, &Type::Option(Box::new(opaque.clone()))).is_ok());
+    assert!(
+        check_callback_fallback(
+            &api,
+            &Type::Result(Box::new(opaque), Box::new(Type::Int(Int::U8)))
+        )
+        .is_ok()
+    );
+    assert!(check_callback_fallback(&api, &Type::Option(Box::new(Type::Object(0)))).is_ok());
+    // Fail closed on non-plain / unsupported callback return types and name them.
+    assert_eq!(
+        check_callback_fallback(&api, &Type::Slice(0)).unwrap_err(),
+        "slice test::Bytes"
+    );
+    assert_eq!(
+        check_callback_fallback(&api, &Type::Ref(Mutability::Not, Box::new(Type::Object(0))))
+            .unwrap_err(),
+        "&test::Bytes"
+    );
+    assert_eq!(
+        check_callback_fallback(
+            &api,
+            &Type::Ref(Mutability::Mut, Box::new(Type::Int(Int::U32)))
+        )
+        .unwrap_err(),
+        "&mut u32"
+    );
+    assert_eq!(
+        check_callback_fallback(
+            &api,
+            &Type::Closure(Box::new(Closure {
+                is_mut: false,
+                params: vec![],
+                ok: Type::Unit,
+                err: None,
+            }))
+        )
+        .unwrap_err(),
+        "closure"
+    );
+    assert_eq!(
+        check_callback_fallback(
+            &api,
+            &Type::Option(Box::new(Type::Ref(
+                Mutability::Not,
+                Box::new(Type::Object(0))
+            )))
+        )
+        .unwrap_err(),
+        "Option<&test::Bytes>"
+    );
+    assert_eq!(
+        check_callback_fallback(
+            &api,
+            &Type::Result(Box::new(Type::Object(0)), Box::new(Type::Int(Int::U32)))
+        )
+        .unwrap_err(),
+        "Result<test::Bytes, _>"
+    );
+    // Bytes without an Access::Zeroed method cannot fabricate a zeroed fallback.
+    assert_eq!(
+        check_callback_fallback(&api, &Type::Object(0)).unwrap_err(),
+        "test::Bytes"
+    );
 }
 
 #[test]
@@ -138,20 +220,71 @@ fn callback_handles_need_constructed_fallbacks() {
     let mut library =
         crate::read(std::path::Path::new("../rattle/lent"), crate::Caller::C).unwrap();
     let api = &mut library.api;
+    let page = api
+        .objects
+        .iter()
+        .position(|it| it.path.last().is_some_and(|name| name == "Page"))
+        .expect("Page");
     let bytes = api.objects.len();
-    for (name, form) in [
-        ("Buffer", Form::List(Type::Int(Int::U8))),
-        ("Text", Form::String),
-    ] {
-        api.objects.push(crate::ir::Object {
-            path: vec!["lent".into(), name.into()],
-            docs: String::new(),
-            form,
-            sync: true,
-            lifetimes: 0,
-            methods: vec![],
-        });
-    }
+    let zeroed = Function {
+        path: vec!["lent".into(), "Buffer".into(), "zeroed".into()],
+        docs: String::new(),
+        receiver: None,
+        params: vec![Param {
+            name: "len".into(),
+            ty: Type::Int(Int::Usize),
+        }],
+        ok: Type::Object(bytes),
+        err: None,
+        holds: false,
+        rebuilds: false,
+        total: true,
+        no_foreign_callback: true,
+        no_block: false,
+        loans: vec![None],
+        access: Access::Zeroed,
+    };
+    api.objects.push(crate::ir::Object {
+        path: vec!["lent".into(), "Buffer".into()],
+        docs: String::new(),
+        form: Form::List(Type::Int(Int::U8)),
+        sync: true,
+        lifetimes: 0,
+        methods: vec![zeroed],
+    });
+    let text_idx = api.objects.len();
+    let clone = Function {
+        path: vec!["lent".into(), "Text".into(), "clone".into()],
+        docs: String::new(),
+        receiver: Some(Receiver::Ref),
+        params: vec![],
+        ok: Type::Object(text_idx),
+        err: None,
+        holds: false,
+        rebuilds: false,
+        total: true,
+        no_foreign_callback: true,
+        no_block: false,
+        loans: vec![None],
+        access: Access::Clone,
+    };
+    api.objects.push(crate::ir::Object {
+        path: vec!["lent".into(), "Text".into()],
+        docs: String::new(),
+        form: Form::String,
+        sync: true,
+        lifetimes: 0,
+        methods: vec![clone],
+    });
+    let bare_bytes = api.objects.len();
+    api.objects.push(crate::ir::Object {
+        path: vec!["lent".into(), "BareBuffer".into()],
+        docs: String::new(),
+        form: Form::List(Type::Int(Int::U8)),
+        sync: true,
+        lifetimes: 0,
+        methods: vec![],
+    });
     let never = api.enums.len();
     api.enums.push(Enum {
         path: vec!["lent".into(), "Never".into()],
@@ -160,35 +293,96 @@ fn callback_handles_need_constructed_fallbacks() {
         methods: vec![],
         is_kind: false,
     });
-    let mut generate = |ok| {
+    let mut generate = |ok: Type, err: Option<Type>| {
         library.api.functions[0].params = vec![Param {
             name: "callback".into(),
             ty: Type::Closure(Box::new(Closure {
                 is_mut: false,
                 params: vec![],
                 ok,
-                err: None,
+                err,
             })),
         }];
         let generated = files(&library);
         assert_eq!(outline(&library).as_ref().err(), generated.as_ref().err());
-        generated.map(|files| files[0].1.clone())
+        generated.map(|cpp| {
+            crate::files(&library)
+                .expect("C")
+                .into_iter()
+                .chain(cpp)
+                .collect::<Vec<_>>()
+        })
     };
-    has(&generate(Type::Object(bytes)).unwrap(), "_Buffer_zeroed(0)");
-    has(
-        &generate(Type::Object(bytes + 1)).unwrap(),
-        "_Text_clone(text, &copy)",
+
+    let buffer_files = generate(Type::Object(bytes), None).unwrap();
+    let buffer_hpp = syntax_check("callback-buffer", &buffer_files).unwrap();
+    has(&buffer_hpp, "_Buffer_zeroed(0)");
+
+    let text_files = generate(Type::Object(text_idx), None).unwrap();
+    let text_hpp = syntax_check("callback-text", &text_files).unwrap();
+    has(&text_hpp, "_Text_clone(text, &copy)");
+
+    let err_text_files = generate(Type::Int(Int::U32), Some(Type::Object(text_idx))).unwrap();
+    let err_text_hpp = syntax_check("callback-err-text", &err_text_files).unwrap();
+    has(&err_text_hpp, "_Text_clone(text, &copy)");
+
+    let opt_page_files = generate(Type::Option(Box::new(Type::Object(page))), None).unwrap();
+    syntax_check("callback-opt-page", &opt_page_files).unwrap();
+
+    // Negative control: the C++ syntax check rejects a broken trampoline.
+    let mut broken = buffer_files.clone();
+    let hpp = broken
+        .iter_mut()
+        .find(|(path, _)| path == "include/lent.hpp")
+        .expect("lent.hpp");
+    assert!(hpp.1.contains("::lent_Buffer_zeroed(0)"));
+    hpp.1 = hpp
+        .1
+        .replace("::lent_Buffer_zeroed(0)", "::lent_Buffer_zeroed()");
+    let err = syntax_check("callback-broken-trampoline", &broken).unwrap_err();
+    assert!(
+        err.contains("lent_Buffer_zeroed"),
+        "expected compiler error on broken trampoline, got: {err}"
     );
-    for ty in [
-        Type::Tuple(vec![Type::Object(bytes), Type::Int(Int::U32)]),
-        Type::Result(
-            Box::new(Type::Int(Int::U32)),
-            Box::new(Type::Object(bytes + 1)),
+
+    for (ty, expected) in [
+        (
+            Type::Tuple(vec![Type::Object(bytes), Type::Int(Int::U32)]),
+            "lent::Buffer",
         ),
-        Type::Enum(never),
+        (
+            Type::Result(
+                Box::new(Type::Int(Int::U32)),
+                Box::new(Type::Object(text_idx)),
+            ),
+            "lent::Text",
+        ),
+        (Type::Enum(never), "lent::Never"),
+        (Type::Object(page), "lent::Page"),
+        (Type::Object(bare_bytes), "lent::BareBuffer"),
+        (Type::Slice(bytes), "slice lent::Buffer"),
+        (
+            Type::Ref(Mutability::Not, Box::new(Type::Object(bytes))),
+            "&lent::Buffer",
+        ),
+        (
+            Type::Ref(Mutability::Mut, Box::new(Type::Int(Int::U32))),
+            "&mut u32",
+        ),
+        (
+            Type::Closure(Box::new(Closure {
+                is_mut: false,
+                params: vec![],
+                ok: Type::Unit,
+                err: None,
+            })),
+            "closure",
+        ),
     ] {
+        let error = generate(ty, None).unwrap_err();
         assert!(
-            generate(ty).is_err_and(|error| error.contains("no valid C++ callback failure result"))
+            error.contains("no valid C++ callback failure result") && error.contains(expected),
+            "expected refusal naming {expected:?}, got: {error}"
         );
     }
 }

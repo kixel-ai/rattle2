@@ -32,7 +32,7 @@ pub(super) fn group<'a>(
 pub(super) struct Tools {
     compiler: PathBuf,
     stdlib: PathBuf,
-    /// Only the wrappers that await a poll method use it.
+    /// Only wrappers with a poll method or async functions use it.
     coroutines: Option<PathBuf>,
 }
 
@@ -49,11 +49,7 @@ impl Tools {
             .find(|path| path.is_file())
             .context("cannot find kotlinc on PATH")?
             .canonicalize()?;
-        let tools = Self::installed(compiler, bindings, |it| env::var_os(it))?;
-        for tool in ["javac", "jar"] {
-            run_tool(Command::new(tool).arg("--version"))?;
-        }
-        Ok(tools)
+        Self::installed(compiler, bindings, |it| env::var_os(it))
     }
 
     /// The libraries beside this compiler, or where the environment has them.

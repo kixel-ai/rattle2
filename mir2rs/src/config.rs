@@ -1,7 +1,7 @@
 //! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
 use crate::emit::Goal;
-use crate::{DOC_LINTS, LINTS, runtime};
+use crate::{API_LINTS, DOC_LINTS, runtime};
 use rattle_ir::modules;
 use rattle_ir::pkg::VerifiedPackage;
 use rattle_ir::proof::{self, HASH, read};
@@ -628,7 +628,7 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
         _ => "",
     };
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{trust}{LINTS}{DOC_LINTS}\n{uses}{}\n",
+        "// Written by mir2rs. Don't edit it.\n{trust}{API_LINTS}{DOC_LINTS}\n{uses}{}\n",
         output.library.trim_end()
     );
     let [(rt, rt_text), (simd, simd_text)] = runtime();

@@ -48,10 +48,20 @@ pub fn runtime() -> [(&'static str, String); 2] {
 }
 
 /// The translation is written for rustc, and these lints are for what people write.
-const LINTS: &str = "\
-#![allow(clippy::all, dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
-#![allow(mismatched_lifetime_syntaxes, unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
-#![warn(clippy::incompatible_msrv)]
+/// Never allow a Clippy group such as `clippy::all` or `clippy::style`: consumers may
+/// forbid individual lints in those groups (for example `-F clippy::disallowed_methods`).
+/// Keep every bare rustc lint name compatible with Rust 1.88 so older `rustc`/`rustdoc`
+/// toolchains do not emit `unknown_lints`.
+pub(crate) const API_LINTS: &str = "\
+#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
+#![allow(unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(clippy::borrow_deref_ref, clippy::clone_on_copy, clippy::deref_addrof, clippy::doc_lazy_continuation, clippy::doc_overindented_list_items, clippy::double_parens, clippy::empty_docs, clippy::enum_variant_names, clippy::explicit_auto_deref, clippy::extra_unused_lifetimes, clippy::large_enum_variant, clippy::len_without_is_empty, clippy::let_and_return, clippy::let_unit_value, clippy::manual_map, clippy::match_single_binding, clippy::missing_transmute_annotations, clippy::module_inception, clippy::needless_borrow, clippy::needless_lifetimes, clippy::needless_question_mark, clippy::new_ret_no_self, clippy::new_without_default, clippy::redundant_closure, clippy::redundant_field_names, clippy::redundant_locals, clippy::result_unit_err, clippy::self_named_constructors, clippy::should_implement_trait, clippy::suspicious_doc_comments, clippy::tabs_in_doc_comments, clippy::too_many_arguments, clippy::type_complexity, clippy::unit_arg, clippy::unnecessary_cast, clippy::unused_unit, clippy::upper_case_acronyms, clippy::useless_transmute, clippy::wrong_self_convention)]
+";
+
+const MIR_LINTS: &str = "\
+#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unsafe_op_in_unsafe_fn)]
+#![allow(unreachable_code, unused_assignments, unused_braces, unused_comparisons, unused_imports, unused_labels, unused_mut, unused_parens, unused_unsafe, unused_variables)]
+#![allow(clippy::absurd_extreme_comparisons, clippy::assign_op_pattern, clippy::bad_bit_mask, clippy::blocks_in_conditions, clippy::bool_comparison, clippy::borrow_deref_ref, clippy::collapsible_else_if, clippy::collapsible_if, clippy::crosspointer_transmute, clippy::deref_addrof, clippy::double_parens, clippy::empty_loop, clippy::eq_op, clippy::erasing_op, clippy::explicit_auto_deref, clippy::identity_op, clippy::if_same_then_else, clippy::ineffective_bit_mask, clippy::just_underscores_and_digits, clippy::let_and_return, clippy::let_unit_value, clippy::manual_map, clippy::manual_range_patterns, clippy::match_single_binding, clippy::missing_transmute_annotations, clippy::modulo_one, clippy::needless_bool, clippy::needless_borrow, clippy::needless_late_init, clippy::needless_return, clippy::never_loop, clippy::no_effect, clippy::redundant_closure, clippy::redundant_locals, clippy::self_assignment, clippy::single_match, clippy::too_many_arguments, clippy::type_complexity, clippy::undocumented_unsafe_blocks, clippy::unit_arg, clippy::unnecessary_cast, clippy::unused_unit, clippy::useless_transmute, clippy::zst_offset)]
 ";
 
 /// Rattle's docs link to what isn't here.
@@ -60,7 +70,7 @@ const DOC_LINTS: &str = "#![allow(rustdoc::all)]\n";
 fn module(items: &str) -> String {
     let guard = include_str!("../../mir2rs-rt/src/guard.rs");
     format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\nuse crate::{{rt, simd}};\nuse simd::BUILD as SET;\n\
+        "// Written by mir2rs. Don't edit it.\n{MIR_LINTS}use crate::{{rt, simd}};\nuse simd::BUILD as SET;\n\
          #[cfg(not(any(target_pointer_width = \"32\", target_pointer_width = \"64\")))]\n\
          compile_error!(\"mir2rs requires 32-bit or 64-bit pointers\");\n\
          #[cfg(all(target_arch = \"x86\", not(target_feature = \"sse2\")))]\n\

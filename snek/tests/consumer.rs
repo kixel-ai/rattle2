@@ -317,7 +317,15 @@ impl Consumer {
     fn materialized_checks(&self) {
         self.run(
             Command::new("cargo")
-                .args(["clippy", "--offline", "--", "-D", "warnings"])
+                .args([
+                    "clippy",
+                    "--offline",
+                    "--",
+                    "-D",
+                    "warnings",
+                    "-F",
+                    "clippy::disallowed_methods",
+                ])
                 .env("SNEK_ALLOW_MATERIALIZED", "1"),
             true,
         );
@@ -327,6 +335,14 @@ impl Consumer {
                 .env_remove("CARGO_ENCODED_RUSTFLAGS")
                 .env("SNEK_ALLOW_MATERIALIZED", "1")
                 .env("RUSTFLAGS", "--cfg mir2rs_scalar"),
+            true,
+        );
+        self.run(
+            Command::new("cargo")
+                .args(["doc", "--offline", "--no-deps"])
+                .env_remove("CARGO_ENCODED_RUSTFLAGS")
+                .env("SNEK_ALLOW_MATERIALIZED", "1")
+                .env("RUSTDOCFLAGS", "-D warnings"),
             true,
         );
     }

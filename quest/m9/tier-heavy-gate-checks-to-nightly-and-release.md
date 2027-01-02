@@ -39,7 +39,7 @@ Implementation steps:
 
 2. **Re-tier heavy suites in [`quest.toml`](/quest.toml) and [`scripts/quest_paths.toml`](/scripts/quest_paths.toml):**
    - Move `cargo test -p mir2llvm-tv` and `--check-coverage` into `[tests.mir2llvm-tv]` (`tier = "gate"`), and set `[tests.mir2llvm-tv-heavy]` (`--all-targets`) to `tier = "nightly"`.
-   - Ensure `snek-ffi/drivers/test.sh` is extracted into `[tests.snek-ffi-drivers]` (`tier = "gate"`, `cache = false`, deriving all eight courier crates via `glue = ["c", "kt", "node", "py"]`—if not already landed by [`split-quest-paths-tests-and-narrow-ffi-scoping.md`](/quest/m9/split-quest-paths-tests-and-narrow-ffi-scoping.md)); set `[tests.ffi-release-consume]` and `[tests.ffi-release-reproduce]` to `tier = "nightly"`.
+   - Ensure `snek-ffi/drivers/test.sh` is extracted into `[tests.snek-ffi-drivers]` (`tier = "gate"`, `cache = false`, deriving all eight courier crates via `glue = ["c", "kt", "node", "py"]`, already landed); set `[tests.ffi-release-consume]` and `[tests.ffi-release-reproduce]` to `tier = "nightly"`.
    - Split `[tests.snek-ffi-fuzz]` into fast `cargo test -q -p snek-ffi-fuzz` (`tier = "gate"`) and `[tests.snek-ffi-fuzz-live]` (`tier = "nightly"`).
    - Regenerate `quest.toml` via `just quest-paths` and verify `scripts/quest_paths.py --check`.
 
@@ -56,7 +56,6 @@ Implementation steps:
 
 ## Related
 
-- [Restore x86-64 nightly coverage, fix quest_paths bugs, and replace duplicated [frozen] allowlists](/quest/m9/fix-x86-nightly-coverage-and-quest-paths-hygiene.md) - coordinates `x86-nightly.yml` updates
 - [Add scheduled deep differential fuzzing across MIR, Rattle, ThinLTO, and allocators](/quest/m12/scheduled-deep-differential-fuzzing.md) - separately planned deep nightly fuzzing workflow (currently waiting on `kixel-ai/dotfiles#2035`)
 - [Fast rattle-ir package loading, mir2rs build pipeline, and parallel C/FFI builds](/quest/m9/fast-rattle-ir-loading-and-build-pipeline.md) - supersedes unstarted `tier-snek-test-targets` with root-cause speedups and re-promotes `ffi-release-consume`/`reproduce` once fast
 - [Scale mir2llvm-tv solvers, memoize goal extraction, and deduplicate package loads](/quest/m9/scale-mir2llvm-tv-solvers-and-dedup-loads.md) - re-promotes `mir2llvm-tv-heavy` back to `tier = "gate"` once fast

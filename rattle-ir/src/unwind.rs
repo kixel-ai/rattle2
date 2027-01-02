@@ -79,7 +79,10 @@ impl<'p> RefUnwindSafety<'p> {
             Type::Named(path, arguments) => {
                 let shape = self.interface.types.get(&path);
                 // What its own `Owns` says of a number could be that it leads somewhere.
-                if CHANGING.contains(&&*path) || shape.is_some_and(|it| it.has_owns) {
+                if CHANGING.contains(&&*path)
+                    || shape.is_some_and(|it| it.has_owns)
+                    || self.interface.private_owns.contains(&path)
+                {
                     return false;
                 }
                 match types.variants(&path, &arguments) {

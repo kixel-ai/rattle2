@@ -5,6 +5,7 @@ use crate::export::{ExportSchema, ExportedFunction};
 use crate::library::{LibraryModules, crate_of, name_of};
 use crate::mono::{CallTarget, ConstantTarget, DispatchArm, DispatchId, ValidatedUnit};
 use rattle_ir::arms::Instance;
+use rattle_ir::equality::Comparison;
 use rattle_ir::interface::{self, Form, Impl, Interface, NON_ZERO, RANGE, Shape, Variant};
 use rattle_ir::layout::{Abi, Layout};
 use rattle_ir::surface::{LINEAR, STRING, Surface, VEC, ValueShape};
@@ -85,6 +86,12 @@ impl Traits {
             hash: self.hash && other.hash,
         }
     }
+
+    /// What mir2rs emits. Rust hashes a value only with the same equality.
+    pub fn comparisons(self) -> [bool; 3] {
+        let eq = self.partial_eq && self.eq;
+        [self.partial_eq, eq, eq && self.hash]
+    }
 }
 
 /// A type of the library that the safe boundary exposes.
@@ -99,6 +106,7 @@ pub struct Named<'p> {
     pub kind: Rc<Kind>,
     pub numbers: &'p [i64],
     pub is_copy: bool,
+    /// Equality available to native bindings. Rust can also use `shape.equality`.
     pub is_eq: bool,
     pub is_hash: bool,
     /// Its crate opted in, and [`Builder::check_zeros`] found that zeros are a value of it.
@@ -299,18 +307,59 @@ impl ValidatedUnit<'_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Backend {
+    Rust,
+    Ffi,
+    Web,
+}
+
 struct Builder<'a, 'p> {
     source: Boundary<'p>,
     interface: &'p Interface,
     types: &'a mut Types<'p>,
-    /// Whether the boundary is checked as safe Rust. The web backend uses the same
-    /// kind selection with its own boundary checks after lowering.
-    for_rust: bool,
+    backend: Backend,
     kinds: HashMap<Id, Option<Result<Rc<Kind>>>>,
     unwind: RefUnwindSafety<'p>,
     pending: Vec<(Id, String, usize)>,
     entries: Vec<Instance>,
     converted: BTreeSet<usize>,
+}
+
+impl<'a, 'p> Builder<'a, 'p> {
+    fn new(source: Boundary<'p>, types: &'a mut Types<'p>, backend: Backend) -> Self {
+        Self {
+            source,
+            interface: source.interface,
+            types,
+            backend,
+            kinds: HashMap::new(),
+            unwind: RefUnwindSafety::new(source.interface),
+            pending: Vec::new(),
+            entries: Vec::new(),
+            converted: BTreeSet::new(),
+        }
+    }
+}
+
+/// The comparisons of one named type before export selection and stand-ins.
+/// Release comparisons must classify each version with the same rules as codegen.
+pub fn rust_comparisons(package: &rattle_ir::pkg::Package, path: &str) -> Result<[bool; 3]> {
+    let source = Boundary {
+        interface: &package.interface,
+        modules: &LibraryModules::Named(Vec::new()),
+        stand_ins: &BTreeMap::new(),
+        names: &BTreeMap::new(),
+    };
+    let mut types = Types::new(&package.program);
+    let id = types.intern(Type::Named(path.to_owned(), Vec::new()));
+    let mut builder = Builder::new(source, &mut types, Backend::Rust);
+    // The interface includes declarations that Rust cannot export at all,
+    // such as an enum with an invariant. Those have no generated traits.
+    let Ok(kind) = builder.kind(id) else {
+        return Ok([false; 3]);
+    };
+    Ok(builder.named_traits(id, &kind)?.comparisons())
 }
 
 /// Rust and the foreign bindings both need a usable name for each parameter.
@@ -345,28 +394,26 @@ pub(crate) fn prepare<'p>(
     source: Boundary<'p>,
     types: &mut Types<'p>,
     exports: &mut ExportSchema<'p>,
+    ffi: bool,
 ) -> Result<Vec<Instance>> {
-    prepare_with(source, types, exports, true)
+    prepare_with(
+        source,
+        types,
+        exports,
+        if ffi { Backend::Ffi } else { Backend::Rust },
+    )
 }
 
 fn prepare_with<'p>(
     source: Boundary<'p>,
     types: &mut Types<'p>,
     exports: &mut ExportSchema<'p>,
-    for_rust: bool,
+    backend: Backend,
 ) -> Result<Vec<Instance>> {
+    // Rust and FFI share safe boundary checks. Web checks its own layouts.
+    let for_rust = backend != Backend::Web;
     exports.for_rust = for_rust;
-    let mut builder = Builder {
-        source,
-        interface: source.interface,
-        types,
-        for_rust,
-        kinds: HashMap::new(),
-        unwind: RefUnwindSafety::new(source.interface),
-        pending: Vec::new(),
-        entries: Vec::new(),
-        converted: BTreeSet::new(),
-    };
+    let mut builder = Builder::new(source, types, backend);
     for (at, module) in source.modules.iter().enumerate() {
         for path in &module.exports {
             let failed = |error| format!("can't export {path}: {error}");
@@ -495,7 +542,7 @@ pub fn prepare_web<'p>(
     types: &mut Types<'p>,
     exports: &mut ExportSchema<'p>,
 ) -> Result<Vec<Instance>> {
-    prepare_with(source, types, exports, false)
+    prepare_with(source, types, exports, Backend::Web)
 }
 
 impl<'p> Builder<'_, 'p> {
@@ -506,13 +553,13 @@ impl<'p> Builder<'_, 'p> {
         let mut callback = false;
         for parameter in &it.parameters {
             let surface = parameter.written.as_ref().map_err(Clone::clone)?;
-            if self.for_rust {
+            if self.backend != Backend::Web {
                 self.check(surface, parameter.ty)?;
             }
             self.include(surface, at)?;
             if let Surface::Callback(it) = surface {
                 callback = true;
-                if !self.for_rust {
+                if self.backend == Backend::Web {
                     continue;
                 }
                 for part in it.parameters.iter().chain([&*it.result]) {
@@ -525,10 +572,10 @@ impl<'p> Builder<'_, 'p> {
             }
         }
         let result = it.result.written.as_ref().map_err(Clone::clone)?;
-        if self.for_rust && callback && self.may_borrow(result) {
+        if self.backend != Backend::Web && callback && self.may_borrow(result) {
             return Err("its result could keep the callback".into());
         }
-        if self.for_rust {
+        if self.backend != Backend::Web {
             self.check(result, it.result.ty)?;
         }
         self.include(result, at)
@@ -565,7 +612,7 @@ impl<'p> Builder<'_, 'p> {
         let shape = &self.interface.types[&path];
         let is_copy = self.is_copy(id)?;
         match &*kind {
-            Kind::Opaque(_) if self.for_rust && !is_copy => {
+            Kind::Opaque(_) if self.backend != Backend::Web && !is_copy => {
                 let drop = shape.drop.as_ref().ok_or(LINEAR)?;
                 self.entries.push((drop.clone(), Vec::new()));
             }
@@ -576,7 +623,7 @@ impl<'p> Builder<'_, 'p> {
             }
             _ => {}
         }
-        if self.for_rust {
+        if self.backend != Backend::Web {
             for (index, it) in self.interface.impls.iter().enumerate() {
                 let mut all = it.arguments.iter().chain([&it.ty]);
                 if all.any(|it| it.any(&|ty| ty.path() == Some(&path)))
@@ -601,11 +648,36 @@ impl<'p> Builder<'_, 'p> {
             .ok_or_else(|| format!("the type {path} isn't in the input"))?
             .repr
             .discriminants;
-        let is_eq = self.is_eq(id)?;
-        let compared = if is_eq && matches!(&*kind, Kind::Opaque(_)) {
-            self.numbers(id, &[])?.ok_or("no numeric fields for Eq")?
-        } else {
-            Vec::new()
+        let (is_eq, is_hash, compared) = match &*kind {
+            Kind::Value(value) => {
+                let eq = value.traits.partial_eq
+                    && value.traits.eq
+                    && ["PartialEq", "Eq"]
+                        .iter()
+                        .all(|name| shape.derives.iter().any(|it| it == name));
+                (eq, eq && value.traits.hash, Vec::new())
+            }
+            Kind::Opaque(_) => match self.comparison(id)? {
+                Comparison::None => (false, false, Vec::new()),
+                Comparison::Numbers(it) => (true, it.hash, it.fields),
+                Comparison::Translated(eq) => {
+                    let method = &eq.method_path;
+                    let error = |why: String| format!("PartialEq::eq `{method}`: {why}");
+                    let (params, result) = self.types.signature(method, &[]).map_err(error)?;
+                    if params.len() != 2
+                        || params
+                            .iter()
+                            .any(|&id| self.types.get(id) != &Type::NonNull)
+                        || self.types.get(result) != &Type::Bool
+                    {
+                        return Err(error(
+                            "expected two shared addresses and a bool result".into(),
+                        ));
+                    }
+                    self.entries.push((method.clone(), Vec::new()));
+                    (false, false, Vec::new())
+                }
+            },
         };
         Ok(Named {
             ty: id,
@@ -617,7 +689,7 @@ impl<'p> Builder<'_, 'p> {
             numbers,
             is_copy,
             is_eq,
-            is_hash: self.is_hash(id)?,
+            is_hash,
             is_zeroed: false,
             is_ref_unwind_safe: self.unwind.holds(self.types, id),
             compared,
@@ -755,7 +827,7 @@ impl<'p> Builder<'_, 'p> {
             .types
             .get(&path)
             .ok_or_else(|| format!("{path} isn't a public type of the crate"))?;
-        match shape.value_shape(self.for_rust) {
+        match shape.value_shape(self.backend != Backend::Web) {
             ValueShape::Refused(error) => return Err(error),
             ValueShape::Opaque(reason) => return Ok(Kind::Opaque(reason)),
             ValueShape::Value => {}
@@ -764,7 +836,7 @@ impl<'p> Builder<'_, 'p> {
             return Ok(match self.value(id, &path, shape, variants) {
                 Ok(it) => Kind::Value(it),
                 // The web backend reads the layout itself, and refuses what it has no binding for.
-                Err(error) if !self.for_rust => Kind::Opaque(Some(error)),
+                Err(error) if self.backend == Backend::Web => Kind::Opaque(Some(error)),
                 Err(error) => return Err(error),
             });
         }
@@ -1084,6 +1156,32 @@ impl<'p> Builder<'_, 'p> {
         }
     }
 
+    fn comparison(&mut self, id: Id) -> Result<Comparison<'p>> {
+        Comparison::of(
+            self.interface,
+            self.types,
+            id,
+            self.backend == Backend::Rust,
+        )
+    }
+
+    fn named_traits(&mut self, id: Id, kind: &Kind) -> Result<Traits> {
+        Ok(match kind {
+            Kind::Value(it) => it.traits,
+            Kind::Opaque(_) => {
+                let comparison = self.comparison(id)?;
+                Traits {
+                    clone: self.is_copy(id)?,
+                    debug: false,
+                    rust_debug: true,
+                    partial_eq: comparison.partial_eq(),
+                    eq: comparison.eq(),
+                    hash: comparison.hash(),
+                }
+            }
+        })
+    }
+
     /// What a type that has it as a field can derive.
     pub fn traits_of(&mut self, surface: &Surface, id: Id) -> Result<Traits> {
         let all = Traits::ALL;
@@ -1105,20 +1203,8 @@ impl<'p> Builder<'_, 'p> {
             }
             (Surface::Reference { .. } | Surface::Callback(_), _) => return Ok(none),
             (Surface::Named { .. }, _) => {
-                return Ok(match &*self.kind(id)? {
-                    Kind::Value(it) => it.traits,
-                    Kind::Opaque(_) => {
-                        let is_eq = self.is_eq(id)?;
-                        Traits {
-                            clone: self.is_copy(id)?,
-                            rust_debug: true,
-                            partial_eq: is_eq,
-                            eq: is_eq,
-                            hash: self.is_hash(id)?,
-                            ..none
-                        }
-                    }
-                });
+                let kind = self.kind(id)?;
+                return self.named_traits(id, &kind);
             }
             (Surface::Tuple(fields), _) if fields.len() > 12 => return Ok(none),
             (Surface::Tuple(_), _) => self.tuple(id)?.unwrap_or_default(),
@@ -1143,91 +1229,6 @@ impl<'p> Builder<'_, 'p> {
             (Surface::Named { .. }, _) => Ok(!self.is_copy(id)?),
             _ => Ok(false),
         }
-    }
-
-    /// Whether Rattle derives `==` for a type of the crate, and Rust's compares the same. One that the crate writes itself, or
-    /// that a float has a part in, isn't.
-    pub fn is_eq(&mut self, id: Id) -> Result<bool> {
-        let path = self.path_of(id)?;
-        let derives = &self.interface.types[&path].derives;
-        let is_derived =
-            ["PartialEq", "Eq"].map(|it| derives.iter().any(|own| own == it)) == [true; 2];
-        Ok(is_derived
-            && match &*self.kind(id)? {
-                Kind::Value(it) => it.traits.partial_eq && it.traits.eq,
-                Kind::Opaque(_) => self.is_copy(id)? && self.numbers(id, &[])?.is_some(),
-            })
-    }
-
-    /// Whether Rust's type can have a hash of what its `==` compares. The crate's own may be another one, which nothing here
-    /// translates.
-    pub fn is_hash(&mut self, id: Id) -> Result<bool> {
-        if !self.is_eq(id)? {
-            return Ok(false);
-        }
-        Ok(match &*self.kind(id)? {
-            Kind::Value(it) => it.traits.hash,
-            Kind::Opaque(_) => self.has_no_own_hash(id)?,
-        })
-    }
-
-    /// Whether no crate writes the hash of this type of numbers, nor of a part of it.
-    fn has_no_own_hash(&mut self, id: Id) -> Result<bool> {
-        let parts = match self.types.get(id).clone() {
-            Type::Array(element, _) => vec![element],
-            Type::Named(path, arguments) => {
-                let shape = self.interface.types.get(&path);
-                if shape.is_some_and(|it| it.has_own("Hash")) {
-                    return Ok(false);
-                }
-                self.types.variants(&path, &arguments)?.concat()
-            }
-            _ => return Ok(true),
-        };
-        for it in parts {
-            if !self.has_no_own_hash(it)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    /// Each number of an opaque value, from the place that has it, if it has nothing else. A comparison of these reads no
-    /// padding.
-    pub fn numbers(&mut self, id: Id, place: &[usize]) -> Result<Option<Vec<Vec<usize>>>> {
-        let (path, arguments) = match self.types.get(id).clone() {
-            Type::Bool | Type::Int(_) | Type::Usize | Type::Isize => {
-                return Ok(Some(vec![place.to_vec()]));
-            }
-            Type::Array(element, _) => {
-                let is_number =
-                    !matches!(self.types.get(element), Type::Named(..) | Type::Array(..));
-                let own = self.numbers(element, &[])?;
-                return Ok(own.filter(|_| is_number).map(|_| vec![place.to_vec()]));
-            }
-            Type::Named(path, arguments) => (path, arguments),
-            _ => return Ok(None),
-        };
-        let interface: &Interface = self.interface;
-        // A comparison of its own could find two equal that differ here.
-        let is_derived = |it: &interface::Shape| it.derives.iter().any(|it| it == "PartialEq");
-        if !interface.types.get(&path).is_some_and(is_derived) || !self.is_struct(id)? {
-            return Ok(None);
-        }
-        let mut all = Vec::new();
-        for (at, own) in self
-            .types
-            .variants(&path, &arguments)?
-            .concat()
-            .into_iter()
-            .enumerate()
-        {
-            match self.numbers(own, &[place, &[at]].concat())? {
-                Some(it) => all.extend(it),
-                None => return Ok(None),
-            }
-        }
-        Ok(Some(all))
     }
 }
 

@@ -42,8 +42,15 @@ just on azure-x64 bootstrap     # run any recipe on a synced copy on another hos
 ```
 
 The merge queue runs its gate on the ARM64 `public-linux-arm64` runner. The scheduled
-[`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs x86-64 proving, mir2rs code-generation tests,
-the permanent mir2rs instruction-count gate and AVX2 fallback tests on `public-async`.
+[`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs proofs, native runner regressions, proof status checks,
+standalone tests, mir2llvm translation and fuzzing, C, Python, Kotlin and JavaScript bindings,
+mir2rs code generation and instruction counts, and AVX2 fallback tests on `public-async`.
+
+The [hygiene gate](../scripts/hygiene.py) compares additions against the merge base with `origin/main`
+(or Quest’s `QUEST_BASE`). New handwritten Rattle crates must declare their permanent role in their `snek.toml`
+with a comment of the form `# permanent: toolchain`, `# permanent: runtime` or `# permanent: fixture`.
+When adding generated bindings, tag the source crate or each member of the source library, even for existing crates.
+Leave the generated files untouched. Remove graduated crates and their exemptions together. No separate list needs updating.
 
 ### Translation validation
 

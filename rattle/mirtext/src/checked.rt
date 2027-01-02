@@ -194,6 +194,14 @@ impl Checked {
         Some((format!("{}::drop", item.path().as_str()), matches!(it.origin(), types::Origin::Derived)))
     }
 
+    /// The lawful trait compares Self with Self. Its method has no precondition, and Rattle
+    /// refuses extra clauses on an impl. Neither trait may specialize a lifetime.
+    pub fn equality(&self, ty: &Item) -> Option<(ItemId, bool)> {
+        let cmp = ItemId::root("core").child("cmp");
+        let item = self.impl_of(ty, cmp.child("PartialEq"))?;
+        Some((item.id().child("eq"), self.impl_of(ty, cmp.child("Eq")).is_some()))
+    }
+
     /// Whether the crate says itself what the type's values are, for any of its lifetimes. That can be an invariant.
     pub fn has_owns(&self, ty: &Item) -> bool {
         self.has_any_impl(ty, ItemId::root("core").child("marker").child("Owns"))

@@ -18,9 +18,11 @@ Its commands are its `run` and each script that this names, and so on. scripts/q
 list leaves out what a setup step before that task has, as `quest` puts those in its key too. A task that runs neither keeps the
 list that quest.toml has by hand.
 
-What it can't follow is an error, never a shorter list.
+What it can't follow is an error, never a shorter list. So is a list that breaks a [[scope]] or [setup-users] of that file, which say
+what an edit has to reach, and what it may not.
 """
 
+import ast
 import json
 import re
 import shlex
@@ -36,11 +38,6 @@ EXTRA = "scripts/quest_paths.toml"
 SNEK = "rattle/snek.sh"
 MODES = {"build": "build", "check": "build", "run": "build", "clippy": "clippy", "test": "test", "nextest": "test"}
 EXTRA_KEYS = {"crates", "except", "files", "glue", "libraries", "names", "packages", "unlisted"}
-PORT = re.compile(
-    r"rattle/(?:(?:moq|kuic|kodecs|webrtc|session|track|mux|origin|ietf|jitter|av1|archive|relay|route|auth)_"
-    r"|hls|qmux|h264|h265|aac|opus)[^/]*"
-)
-RUST_DIALECT = re.compile(r"#\s*!\s*\[\s*dialect\s*\(\s*Rust\s*\)\s*\]")
 
 
 class Refused(Exception):
@@ -90,8 +87,26 @@ def least(patterns, others=()):
 # ---- Scripts
 
 
-def uncommented(text):
+def uncommented(text, path=""):
     """A script without the lines that are comments, and with each command on one line."""
+    if path in ("site/public/install.sh", "packaging/tests/install.test.sh"):
+        # The installer prints a command and its test checks the message. Keep substitutions visible.
+        text = re.sub(r'(?m)^[ \t]*says? "[^"$`\\\n]*"[ \t]*$', "", text)
+    if path.endswith(".py"):
+        # Drop only actual docstrings. A multiline string passed to a shell still runs.
+        try:
+            tree = ast.parse(text, filename=path)
+        except SyntaxError as error:
+            raise Refused(f"{path}:{error.lineno}: {error.msg}") from None
+        lines = text.encode().splitlines(keepends=True)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node) is not None:
+                doc = node.body[0]
+                for n in range(doc.lineno - 1, doc.end_lineno):
+                    start = doc.col_offset if n == doc.lineno - 1 else 0
+                    end = doc.end_col_offset if n == doc.end_lineno - 1 else len(lines[n].rstrip(b"\r\n"))
+                    lines[n] = lines[n][:start] + b" " * (end - start) + lines[n][end:]
+        text = b"".join(lines).decode()
     return re.sub(r"(?m)^\s*(#|//).*$", "", text).replace("\\\n", " ")
 
 
@@ -119,7 +134,10 @@ class Checkout:
         self.files = {it for it in listed if it and self.root.joinpath(it).is_file()}
         self.rust = [it for it in self.files if it.endswith((".rs", ".rt"))]
         self.scripts = {it for it in self.files if it.endswith((".js", ".mjs", ".mts", ".ts"))}
-        self.folders = {str(up) for it in self.files for up in PurePosixPath(it).parents} - {"."}
+        self.folders = set()
+        for it in self.files:
+            while (it := dirname(it)) and it not in self.folders:
+                self.folders.add(it)
         self.pins = tomllib.loads(self.read("snek.toml"))
         # One of these is the older name.
         legacy = self.pins.get("crates-dir", self.pins.get("crates_dir"))
@@ -148,32 +166,6 @@ class Checkout:
         """The files that a task reads and that this pattern leaves out. Only a README may be, unless the task reads it by its name."""
         left = [it for it in self.files if files_of(exclude).fullmatch(it) and (it in reads or not it.endswith("/README.md"))]
         return [it for it in left if any(files_of(own).fullmatch(it) for own in reads)]
-
-    def check_frozen(self, frozen):
-        """Compare each signal separately so a port can't acquire another exemption."""
-        upstream = self.pins.get("upstream", {})
-        shadows = set(parsed(self.read("mir2llvm-tv/coverage.toml")).get("shadow-exempt", []))
-        if missing := shadows - self.folders:
-            raise Refused(f"shadow-exempt names a missing folder: {min(missing)}")
-        actual = {
-            "upstream": set(upstream),
-            "pins": {f"{name}.{pin}" for name, repo in upstream.items() for pin in repo.get("pins", {})},
-            "oracle": {
-                dirname(it) for it in self.files
-                if it.startswith("rattle/") and it.endswith("/snek.toml") and "oracle" in parsed(self.read(it))
-            },
-            "parity": {it for it in self.folders if dirname(it) == "parity"},
-            "ports": {it for it in self.folders if PORT.fullmatch(it)} | shadows,
-            "rust-dialect": {it for it in self.files if it.endswith(".rt") and RUST_DIALECT.search(self.read(it))},
-        }
-        if unknown := set(frozen) - set(actual):
-            raise Refused(f"unknown [frozen] key {min(unknown)} in {EXTRA}")
-        for key, found in actual.items():
-            allowed = set(frozen.get(key, []))
-            if new := found - allowed:
-                raise Refused(f"new {key} entry {min(new)} is forbidden")
-            if stale := allowed - found:
-                raise Refused(f"remove stale frozen.{key} entry {min(stale)} from {EXTRA}")
 
     # ---- Cargo
 
@@ -514,7 +506,7 @@ class Checkout:
                 if token in self.files and token not in named:
                     named.add(token)
                     if token.endswith((".sh", ".py")) and token != SNEK:
-                        script = uncommented(self.read(token))
+                        script = uncommented(self.read(token), token)
                         # Only drop the fallback build in the branch guarded by the supplied binary.
                         if "SNEK_BIN=" in run:
                             script = re.sub(
@@ -616,7 +608,8 @@ class Checkout:
         discovered = set()
         while waiting:
             output = waiting.pop()
-            # What sets it, up to where that has what it imports.
+            seen.add(output)
+            # In flake.nix only the selected attribute names its imports. The other outputs are lazy.
             it = re.escape(output)
             defines = re.compile(rf"(?<![\w-]){it} =[^;{{]*|\binherit\b[^;]*(?<![\w-]){it}(?![\w-])[^;]*;")
             own = {}
@@ -635,16 +628,14 @@ class Checkout:
             imports = set(own)
             while imports:
                 file = imports.pop()
-                source = self.read(file)
+                source = own[file] if file == "flake.nix" else uncommented(self.read(file))
                 waiting |= set(re.findall(r"devShells\.\$\{system\}\.([\w-]+)", source)) - seen
                 for to in re.findall(r"\b(?:import|importTOML)\s+([.]{1,2}/[\w./-]+)", source):
                     path = normpath(join(dirname(file), to))
                     if path in self.files and path not in discovered:
                         discovered.add(path)
                         imports.add(path)
-            found |= discovered & self.files
-            seen.add(output)
-        return found
+        return found | discovered
 
     def crates_in(self, text, plain, given):
         """The crates that a text names. One whose name is a word too, or that is in the folder of another, has to be named by its
@@ -664,7 +655,8 @@ class Checkout:
         return named
 
     def libraries_in(self, text):
-        """The libraries of several crates that a text names. `ffi` is a command of `snek` too."""
+        """The libraries of several crates that a text names. `ffi` is a command and a feature of `snek` too."""
+        text = re.sub(r"(--features|-F)[ =]+[\w,-]+", " ", text)
         text = re.sub(r"""(snek|snek\.sh|SNEK_BIN|\})["']*\s+ffi\b""", " ", text)
         return {it for it in self.libraries if re.search(rf"(?<![\w./-]){re.escape(it)}(?![\w./-])", text)}
 
@@ -692,8 +684,7 @@ def operands(text):
 
 HOST_STATE = re.compile(
     # Shell commands (including cargo run -p snek -- prove) and Python argument lists.
-    r"""(?:\bsnek(?:\.sh)?|\bSNEK_BIN\}?)["']*(?:\s+|,\s*)(?:--\s+)?["']?(?:prove|cache)\b"""
-    r"""|rattle/snek\.sh["']*(?:\s+|,\s*)["']?(?:toolchain|fetch|upload)\b"""
+    r"""(?:\bsnek(?:\.sh)?|\bSNEK_BIN\}?)["']*(?:\s+|,\s*)(?:--\s+)?["']?(?:prove|cache|toolchain|fetch|upload)\b"""
     r"|rattle/test_runner\.sh\b"
     r"|runner::[^\n;|&]*--ignored\b|(?:~|\bHOME\}?)/\.cache\}?/snek\b|XDG_CACHE_HOME\}?/snek\b"
 )
@@ -769,13 +760,50 @@ def derived(checkout, name, run, extra, given, *, cached=False, wrapper_ok=False
             quoted = strings(own)
             crates |= checkout.crates_in("\n".join(quoted), given["words"], set(quoted))
         else:
-            own = uncommented(own)
+            own = uncommented(own, file)
             crates |= checkout.crates_in(own, given["words"], bound(own))
     excepted = set(extra.get("except", []))
     if excepted - crates:
         raise Refused(f"[{name}] in {EXTRA} leaves out {min(excepted - crates)}, which nothing names")
     crates = crates - excepted | set(extra.get("crates", []))
     return checkout.with_imported(found | checkout.of_rattle(crates, libraries, extra.get("glue", [])))
+
+
+def check_scopes(checkout, both, tests, patterns, scopes, users):
+    """Refuse lists that leave out a test which an edit has to reach, or have one which it may not."""
+
+    def steps(name):
+        return {name}.union(*(steps(it) for it in both[name].get("after", [])))
+
+    def reaches(file, name):
+        """Whether an edit of this file has a task run again, by its own list or that of a step before it."""
+        return any(
+            any(files_of(own).fullmatch(file) for own in patterns[it])
+            and not any(files_of(own).fullmatch(file) for own in both[it].get("exclude", []))
+            for it in steps(name)
+        )
+
+    for step, marks in users.items():
+        if step not in both or not marks:
+            raise Refused(f"[setup-users] in {EXTRA} has {step}, which is no setup step or has no text to look for")
+        for name, task in tests.items():
+            if (step in steps(name)) != any(it in task["run"] for it in marks):
+                raise Refused(f"[tests.{name}] has to run after [setup.{step}] if, and only if, it has {' or '.join(marks)}")
+    for scope in scopes:
+        if set(scope) - {"files", "reaches", "misses"} or not scope.get("files") or not scope.get("reaches"):
+            raise Refused(f"a [[scope]] in {EXTRA} needs `files` and `reaches`, and may have `misses`")
+        for name in scope["reaches"] + scope.get("misses", []):
+            if name not in both:
+                raise Refused(f"a [[scope]] in {EXTRA} has {name}, which is no task of quest.toml")
+        for file in scope["files"]:
+            if file not in checkout.files:
+                raise Refused(f"a [[scope]] in {EXTRA} has {file}, which isn't a file here")
+            for name in scope["reaches"]:
+                if not reaches(file, name):
+                    raise Refused(f"an edit of {file} has to reach [{name}], and doesn't")
+            for name in scope.get("misses", []):
+                if reaches(file, name):
+                    raise Refused(f"an edit of {file} may not reach [{name}], and does")
 
 
 ARRAY = re.compile(r"(?ms)^(paths|inputs) = \[(?:[^\n]*\]|\n.*?^\])\n")
@@ -809,8 +837,8 @@ def generate(checkout, text, extra, whole=None):
     if left := re.search(r"(?m)^<{7}.*\n(.*)", without):
         raise Refused(f"quest.toml has a conflict in more than its lists, before `{left[1]}`")
     tasks = tomllib.loads(without)
-    checkout.check_frozen(extra.pop("frozen", {}))
     wrappers = extra.pop("cached-wrappers", {})
+    scopes, users = extra.pop("scope", []), extra.pop("setup-users", {})
     given = {"words": set(extra.pop("words", [])), "packages": extra.pop("packages", {})}
     for name, owns in given["packages"].items():
         if name not in checkout.packages:
@@ -840,6 +868,19 @@ def generate(checkout, text, extra, whole=None):
         if name in shared:
             reads[name] |= shared[name]
 
+    for part in split(merged):
+        head = re.match(r"\[(?:setup|tests)\.([\w-]+)\]", part)
+        if "\n<<<<<<<" in part and not (head and reads[head[1]] is not None):
+            raise Refused(f"quest.toml has a conflict in {part.splitlines()[0]}, whose list is by hand")
+    # A list by hand is as quest.toml has it.
+    patterns = {name: its for name, its in reads.items() if its is not None}
+    for part in split(text):
+        head = re.match(r"\[(setup|tests)\.([\w-]+)\]", part)
+        if head and reads[head[2]] is None:
+            own = tomllib.loads(part)[head[1]][head[2]]
+            patterns[head[2]] = set(own.get("paths", [])) | set(own.get("inputs", []))
+    check_scopes(checkout, both, tests, patterns, scopes, users)
+
     @cache
     def before(name):
         """What the setup steps that a task runs after have."""
@@ -853,12 +894,7 @@ def generate(checkout, text, extra, whole=None):
     if whole:
         if whole not in both:
             raise Refused(f"there is no task {whole}")
-        by_hand = tomllib.loads(text)[("tests" if whole in tests else "setup")][whole]
-        return least((reads[whole] or set(by_hand.get("paths", by_hand.get("inputs", [])))) | before(whole))
-    for part in split(merged):
-        head = re.match(r"\[(?:setup|tests)\.([\w-]+)\]", part)
-        if "\n<<<<<<<" in part and not (head and reads[head[1]] is not None):
-            raise Refused(f"quest.toml has a conflict in {part.splitlines()[0]}, whose list is by hand")
+        return least(patterns[whole] | before(whole))
     parts = []
     for part in split(text):
         head = re.match(r"\[(setup|tests)\.([\w-]+)\]", part)

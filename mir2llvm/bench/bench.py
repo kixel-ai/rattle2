@@ -325,13 +325,9 @@ def package(crate, folder):
         known.append(own)
     program = folders[-1].name
     bodies = [f"/stdlib/crates/{it}.rtb" for it in LIBRARY] + [f"/proofs/{it.name}.rtb" for it in folders]
-    tools = "/stdlib"
-    if X64:
-        # Only the library for ARM64 comes with these two.
-        tools = "/tools"
-        binds += ["--ro-bind", ROOT / ".tmp/proofs", tools]
-    script.append(f"{tools}/join /tmp/all {program} {' '.join(bodies)}")
-    script.append(f"{tools}/mirtext program /tmp/all {program}::main os::thread_local::destroy_all >/proofs/program.json")
+    binds += ["--ro-bind", ROOT / ".tmp/proofs", "/tools"]
+    script.append(f"/tools/join /tmp/all {program} {' '.join(bodies)}")
+    script.append(f"/tools/mirtext program /tmp/all {program}::main os::thread_local::destroy_all >/proofs/program.json")
     output(*sandbox("--proofs-in", into, *binds), "bash", "-euc", "\n".join(script))
     return into / "program.json"
 
@@ -631,10 +627,10 @@ def main():
     print("\n".join(f"{name}: {it}" for name, it in of.items()), end="\n\n")
     if words[0] == "run":
         logged()
-    if X64 and not MAC:
-        # `package` runs these, which Rattle compiles.
-        for it in ("mirtext", "corpus"):
-            output("rattle/sandbox.sh", "--offline", "--proofs", "python3", "-I", "/ours/steps.py", it)
+    if not MAC:
+        if not X64:
+            output("rattle/snek.sh", "toolchain")
+        output("rattle/corpus/stage.sh", "corpus")
     head = {
         "run": "| Crate | Compiler | Bytes of code | Binary bytes | Instructions | Cycles | ns | Peak RSS |\n|---|---|---:|---:|---:|---:|---:|---:|",
         "compile": "| Crate | Compiler | 10⁹ instructions | CPU ms | Each step |\n|---|---|---:|---:|---|",

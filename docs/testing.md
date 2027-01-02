@@ -19,7 +19,7 @@
 | armv7, with debug checks | Refused, as above | All, natively on `pi` (`public-aarch32`) | All, natively on `pi` (`public-aarch32`) | |
 | aarch64 Linux, by hand, in debug | | All | | |
 
-`just ci` runs diff-scoped gate checks. Use `just ci --all` for the full sweep. The merge queue runs on ARM64, while the scheduled [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs x86-64-only proving, mir2rs code-generation tests, the permanent mir2rs instruction-count gate, and the AVX2, no-AVX2 and no-FMA targets on `public-async`. The separate `just miri` uses pinned nightly Rust, and also runs `mir2rs-rt` for `aarch64-unknown-linux-gnu` so its NEON paths stay covered. Native NEON runs on an ARM64 host (`just on azure-arm test --target neon`), and native armv7 runs on `pi` through `.github/workflows/armv7.yml`. [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux, ARM64 Linux and ARM64 macOS it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](../rattle/boundary/mir/rpkg.sha256), and [each crate's build](../generated/build.rs) translates the MIR with that hash, which other hosts [fetch](proving.md#mir-for-hosts-without-rattle).
+`just ci` runs diff-scoped gate checks. Use `just ci --all` for the full sweep. The merge queue runs on ARM64, while the scheduled [`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs [native checks](development.md#core-and-proving) and the AVX2, no-AVX2 and no-FMA targets on `public-async`. The separate `just miri` uses pinned nightly Rust, and also runs `mir2rs-rt` for `aarch64-unknown-linux-gnu` so its NEON paths stay covered. Native NEON runs on an ARM64 host (`just on azure-arm test --target neon`), and native armv7 runs on `pi` through `.github/workflows/armv7.yml`. [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux, ARM64 Linux and ARM64 macOS it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](../rattle/boundary/mir/rpkg.sha256), and [each crate's build](../generated/build.rs) translates the MIR with that hash, which other hosts [fetch](proving.md#mir-for-hosts-without-rattle).
 
 `*` On ARM64 macOS, `fanout/wakes` and `lock_free/swaps` are loom model subprocesses that AddressSanitizer cannot observe reliably because loom switches stacks. `snek test` names these skips, and all surrounding crate tests still run.
 
@@ -97,7 +97,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 
 `just ci` also passes on an ARM Mac. It names what it skips:
 
-- **armv7** runs natively on `pi` (`public-aarch32`) through `.github/workflows/armv7.yml`; a Mac skips it and compile-checks `armv7-gnu`. **NEON** runs natively on ARM64 macOS (`mini`) and ARM64 Linux (`azure-arm`).
+- **armv7** runs natively on `pi` (`public-aarch32`) through [`.github/workflows/armv7.yml`](../.github/workflows/armv7.yml), every 6 hours on `main` and not before a merge; a Mac skips it and compile-checks `armv7-gnu`. **NEON** runs natively on ARM64 macOS (`mini`) and ARM64 Linux (`azure-arm`).
 - **AVX2**, as on any ARM host, and so also the emulated CPUs [that lack it](simd.md#avx2-and-fma-in-a-build-for-any-x86-64).
 - **Three contracts of [`native_udp`](../rattle/native_udp/src/foreign.rt)**: the [C behind them](../native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
 - **AddressSanitizer in [Go](snek-ffi.md#go)**, which has none there. Go's tests run without it. The Go of [a library of several crates](snek-ffi.md#a-library-of-several-crates) isn't tested there.
@@ -108,7 +108,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 
 ## Rattle's own tests
 
-`just first-programs` and `just mir2rs-corpus` run on x86-64 and ARM64 Linux. On x86-64, Rattle builds the helpers. On ARM64, [staging](../rattle/corpus/stage.sh) checks the source hashes and ELF architecture of the bundle's `mirtext` and `join` before copying them. Only the random generator needs LLVM. The sandbox prints its MIR from the pinned Rattle checkout, the host builds it with `mir2llvm` in the LLVM dev shell, and the sandbox runs it. These helpers and the harness are **tested only**. Rattle's proofs end at MIR.
+`just first-programs` and `just mir2rs-corpus` run on x86-64 and ARM64 Linux. On x86-64, Rattle builds the helpers. On ARM64, [staging](../rattle/corpus/stage.sh) checks source hashes and ELF architecture. It gets `mirtext` and `interpret` from the same plan as `snek prove`. Toolchain setup rebuilds stale helpers with LLVM. The random generator also needs LLVM. The sandbox prints its MIR from the pinned Rattle checkout, the host builds it with `mir2llvm` in the LLVM dev shell, and the sandbox runs it. These helpers and the harness are **tested only**. Rattle's proofs end at MIR.
 
 `just mir2rs-corpus` runs Rattle's `language`, `library` and `programs` tests through `mir2rs`, and random programs from its generator, 15 for each of 21 topics. `rustc` compiles each with debug assertions. Its status and all it writes have to be what [Rattle's interpreter](../rattle/corpus/answers.py) gives with three seeds. This is **tested**, and proves nothing: the programs are compiled without their proofs.
 

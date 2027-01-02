@@ -51,3 +51,24 @@ fn an_invariant_on_a_number_is_refused_in_any_field() {
     assert_eq!(found(mir, &interface("owns"), &names), [false; 2]);
     assert_eq!(found(mir, &interface(""), &names), [true; 2]);
 }
+
+#[test]
+fn private_ownership_reaches_the_public_wrapper() {
+    let mir = "type c::Inner { variant(usize) }
+        type c::Outer { term t0 = c::Inner variant(t0) }";
+    let mut package =
+        rattle_fixtures::package("c", "public_type c::Outer {\n}\n", mir).expect("a package");
+    let mut types = Types::new(&package.program);
+    let outer = types.intern(Type::Named("c::Outer".into(), vec![]));
+    assert!(RefUnwindSafety::new(&package.interface).holds(&mut types, outer));
+    package.interface.private_owns.insert("c::Inner".into());
+    assert!(!RefUnwindSafety::new(&package.interface).holds(&mut types, outer));
+}
+
+#[test]
+fn mirtext_keeps_private_owns_from_a_dependency() {
+    let package =
+        rattle_ir::proof::package(std::path::Path::new("../rattle/lock_free")).expect("lock_free");
+    assert!(!package.interface.types.contains_key("history::Prefix"));
+    assert!(package.interface.private_owns.contains("history::Prefix"));
+}

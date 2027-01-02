@@ -1,25 +1,11 @@
 //! Load a Rattle package of a release baseline.
 
 use anyhow::{Context, Result, bail, ensure};
-use rattle_ir::pkg::{self, Package};
-use serde::Deserialize;
+pub use snek_semver::Baseline;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
 use tempfile::NamedTempFile;
-
-/// The baseline state used by release checks.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug)]
-pub enum Baseline {
-    Loaded(Package),
-    /// One of schema 1, whose readers know less than now.
-    First(Package),
-    Second(Package),
-    OlderSchema {
-        version: u32,
-    },
-}
 
 /// Load the package that the `mir/rpkg.sha256` of a crate in an extracted baseline names.
 ///
@@ -32,18 +18,6 @@ pub fn load(folder: &Path, cache: &Path, mir_url: Option<&str>) -> Result<Baseli
 
 fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|it| it.is_ascii_hexdigit())
-}
-
-fn schema_version(bytes: &[u8]) -> Result<u32> {
-    #[derive(serde::Deserialize)]
-    struct Header {
-        schema_version: u32,
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    decoder.disable_recursion_limit();
-    Ok(Header::deserialize(&mut decoder)
-        .context("package has no schema_version")?
-        .schema_version)
 }
 
 fn load_hash(hash_file: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<Baseline> {
@@ -83,33 +57,7 @@ fn load_hash(hash_file: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<Ba
         snek::Digest::of(&json).to_string() == hash,
         "baseline package {hash} has the wrong SHA-256"
     );
-    load_bytes(&json)
-}
-
-/// The same loader for an already available package object.
-fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
-    let version = schema_version(bytes)?;
-    if version == 1 {
-        return Ok(Baseline::First(
-            snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
-        ));
-    }
-    if version == 2 {
-        return Ok(Baseline::Second(
-            snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
-        ));
-    }
-    if version < pkg::SCHEMA_VERSION {
-        return Ok(Baseline::OlderSchema { version });
-    }
-    ensure!(
-        version == pkg::SCHEMA_VERSION,
-        "baseline MIR schema version {version} is newer than {}",
-        pkg::SCHEMA_VERSION
-    );
-    Ok(Baseline::Loaded(
-        Package::read(bytes).map_err(|error| anyhow::anyhow!(error))?,
-    ))
+    Baseline::read(&json).map_err(anyhow::Error::msg)
 }
 
 #[cfg(test)]
@@ -118,21 +66,22 @@ mod test {
 
     #[test]
     fn missing_schema_is_reported_as_older() {
-        let result = load_bytes(br#"{"schema_version":0}"#).expect("version is readable");
+        let result = Baseline::read(br#"{"schema_version":0}"#).expect("version is readable");
         assert!(matches!(result, Baseline::OlderSchema { version: 0 }));
     }
 
     #[test]
     fn current_schema_requires_a_package() {
-        let result =
-            load_bytes(format!(r#"{{"schema_version":{}}}"#, pkg::SCHEMA_VERSION).as_bytes());
+        let result = Baseline::read(
+            format!(r#"{{"schema_version":{}}}"#, rattle_ir::pkg::SCHEMA_VERSION).as_bytes(),
+        );
         assert!(result.is_err());
     }
 
     /// A release of before schema 2 is compared, and never passes as one that changed nothing.
     #[test]
     fn schema_1_is_read_by_its_own_reader() {
-        let error = load_bytes(br#"{"schema_version":1}"#).expect_err("it has no program");
-        assert!(!error.to_string().contains("only reads"), "{error}");
+        let error = Baseline::read(br#"{"schema_version":1}"#).expect_err("it has no program");
+        assert!(!error.contains("only reads"), "{error}");
     }
 }

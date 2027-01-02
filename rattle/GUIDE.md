@@ -60,7 +60,7 @@ Prefer the safe bulk and SIMD primitives that express the operation directly. `S
 
 ### Secrets stay foreign
 
-MIR contracts do not express constant time or the requirement that a write survives optimization. `select_unpredictable` is a branch-prediction hint, not a constant-time primitive. `[T]::fill`, `Vec::clear` and `truncate` do not guarantee that old secret bytes are wiped. Keep secret comparisons and zeroization in Rust using the appropriate volatile write and compiler fence, and inspect the generated machine code. Functional zeroing through Rattle's `zeroize_bytes` is proved where supported, while dead-store retention and constant-time behavior remain tested claims.
+MIR contracts do not express constant time or the requirement that a write survives optimization. `select_unpredictable` is a branch-prediction hint, not a constant-time primitive. `[T]::fill`, `Vec::clear` and `truncate` do not guarantee that old secret bytes are wiped. Keep secret comparisons and zeroization in Rust using the appropriate volatile write and compiler fence, and inspect the generated machine code. The pinned compiler lacks `zeroize_bytes`, planned for m21 ([kixel-ai/rattle#39](https://github.com/kixel-ai/rattle/issues/39)). Dead-store retention and constant-time behavior remain tested claims.
 
 ### Memory
 

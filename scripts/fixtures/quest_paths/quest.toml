@@ -1,0 +1,211 @@
+[setup.ffi-tools]
+inputs = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "rattle/history/**",
+  "rattle/steps.py",
+  "rust-toolchain.toml",
+  "snek-ffi/src/**",
+  "snek-ts/src/**",
+  "snek/build.rs",
+  "snek/build/translator.rs",
+  "snek/src/**",
+]
+run = "cargo build -q -p snek --no-default-features --features ffi --bin snek"
+
+[setup.ffi-examples]
+inputs = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "rust-toolchain.toml",
+  "snek-ffi/examples/**",
+  "snek-ffi/src/**",
+  "snek-ts/src/**",
+]
+run = "cargo build -q -p snek-ffi --example replay --example bind"
+
+[setup.mir]
+after = ["ffi-tools"]
+run = ".tmp/debug/snek fetch"
+
+[tests.lint]
+tier = "gate"
+paths = ["**/*.sh", "**/.shellcheckrc"]
+run = "shellcheck"
+
+[tests.remote-sync]
+tier = "gate"
+paths = ["rattle/on.sh", "rattle/test_on.sh"]
+run = "rattle/test_on.sh"
+
+[tests.clippy]
+tier = "gate"
+workspace = "cargo"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/**/*.rs",
+  "generated/*/Cargo.toml",
+  "generated/varint/src/**",
+  "mir2llvm-fuzz/**/*.rs",
+  "mir2llvm-fuzz/src/**",
+  "mir2llvm/**/*.rs",
+  "mir2llvm/src/**",
+  "mir2rs/**/*.rs",
+  "rattle/**/mir/**",
+  "rattle/**/snek.toml",
+  "rattle/history/**",
+  "rattle/steps.py",
+  "rust-toolchain.toml",
+  "snek-ffi/**/*.rs",
+  "snek-ffi/src/**",
+  "snek-release/**/*.rs",
+  "snek-release/src/**",
+  "snek-ts/**/*.rs",
+  "snek-ts/src/**",
+  "snek/**/*.rs",
+  "snek/src/**",
+  "stand-ins/**/*.rs",
+  "stand-ins/src/**",
+  "wait/**/*.rs",
+  "wait/src/**",
+]
+inputs = ["**/*clippy.toml", "mir2rs/src/**"]
+run = 'cargo clippy $QUEST_CARGO_PACKAGES --all-targets -- -D warnings'
+
+[tests.mir2llvm-web]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "mir2llvm/examples/**",
+  "mir2llvm/src/**",
+  "mir2llvm/tests/**",
+  "rattle/varint/**",
+  "rust-toolchain.toml",
+  "snek-ts/src/**",
+]
+exclude = ["rattle/**/README.md"]
+run = "cargo test -p mir2llvm --test web"
+
+[tests.snek-ffi]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "mir2llvm/tests/replay.mjs",
+  "mir2llvm/tests/shared.mjs",
+  "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-ts/**",
+]
+run = 'cargo test -p snek-ts -p snek-ffi'
+
+[tests.snek-ffi-c]
+tier = "gate"
+exclude = ["rattle/**/README.md"]
+after = ["mir", "ffi-examples"]
+paths = [
+  "flake.lock",
+  "flake.nix",
+  "nix/shells/default.nix",
+  "nix/shells/go.nix",
+  "rattle/**/snek.toml",
+  "rattle/slab/**",
+  "rattle/slab_c/**",
+  "rattle/slab_store/**",
+  "snek-ffi/example.sh",
+  "snek-ffi/go/**",
+  "snek-ffi/programs.sh",
+  "snek-ffi/test.sh",
+]
+run = """
+export SNEK_BIN="$PWD/.tmp/debug/snek"
+export SNEK_FFI_REPLAY="$PWD/.tmp/debug/examples/replay"
+snek-ffi/test.sh
+"""
+
+[tests.snek-ffi-python]
+tier = "gate"
+after = ["mir", "ffi-examples"]
+paths = [
+  "ffi/api.json",
+  "ffi/library.toml",
+  "rattle/**/snek.toml",
+  "rattle/demo_py/**",
+  "rattle/facade/**",
+  "rattle/py_raw/**",
+  "rattle/slab/**",
+  "rattle/slab_py/**",
+  "rattle/slab_store/**",
+  "snek-ffi/example.sh",
+  "snek-ffi/python/**",
+]
+run = """
+export SNEK_BIN="$PWD/.tmp/debug/snek"
+export SNEK_FFI_REPLAY="$PWD/.tmp/debug/examples/replay"
+snek-ffi/python/test.sh
+"""
+
+[tests.snek-ffi-javascript]
+tier = "gate"
+after = ["mir"]
+paths = [
+  "mir2llvm/tests/replay.mjs",
+  "mir2llvm/tests/shared.mjs",
+  "rattle/**/snek.toml",
+  "rattle/jobs/**",
+  "rattle/jobs_node/**",
+  "snek-ffi/javascript/**",
+]
+run = """
+export SNEK_BIN="$PWD/.tmp/debug/snek"
+snek-ffi/javascript/test.sh
+"""
+
+[tests.ffi-release-reproduce]
+tier = "gate"
+after = ["mir"]
+paths = [
+  "ffi/release/reproduce.sh",
+  "flake.lock",
+  "flake.nix",
+  "nix/shells/default.nix",
+  "nix/shells/kotlin.nix",
+  "rattle/**/snek.toml",
+  "rattle/py_raw/**",
+  "rattle/slab/**",
+  "rattle/slab_c/**",
+  "rattle/slab_py/**",
+  "rattle/slab_store/**",
+  "rattle/snek.sh",
+]
+run = """
+export SNEK_BIN="$PWD/.tmp/debug/snek"
+ffi/release/reproduce.sh slab --lang c,python
+"""
+
+[tests.ffi]
+tier = "gate"
+after = ["mir"]
+paths = [
+  "ffi/api.json",
+  "ffi/library.toml",
+  "ffi/test.sh",
+  "mir2llvm/tests/shared.mjs",
+  "rattle/**/snek.toml",
+  "rattle/demo_py/**",
+  "rattle/facade/**",
+  "rattle/py_raw/**",
+  "rattle/slab/**",
+  "rattle/slab_store/**",
+  "snek-ffi/javascript/consumer.ts",
+]
+run = """
+export SNEK_BIN="$PWD/.tmp/debug/snek"
+ffi/test.sh
+"""

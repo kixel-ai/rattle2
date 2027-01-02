@@ -11,17 +11,47 @@ work=$(mktemp -d)
 compare=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/snek-compare.XXXXXX")
 trap 'rm -rf "$work" "$compare"' EXIT
 
+# Build it once for all that runs below.
+given=${SNEK_BIN:-}
+SNEK_BIN=$(rattle/snek.sh --binary prove)
+export SNEK_BIN
 rattle/snek.sh toolchain
-if [ -z "${SNEK_BIN:-}" ]; then
-	SNEK_BIN="${CARGO_TARGET_DIR:-$PWD/.tmp/targets}/snek-core/debug/snek"
-	export SNEK_BIN
-fi
 if [ "$(uname -m)" != x86_64 ]; then rattle/snek.sh prove snek_runner native_ffi >"$work/foreign"; fi
-# Compare like-for-like snapshots, on the file system of the cache, whose files are linked. The bootstrap must never write to the native store.
 mkdir -p "$compare/snek"
-cp -a --reflink=auto "${XDG_CACHE_HOME:-$HOME/.cache}/snek/steps" "$compare/snek/steps"
-for dir in rattle git runners objects unpacked mir; do
-	ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/$dir" "$compare/snek/$dir"
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/snek
+# Private Owns is erased from MIR. The package must still see it when
+# a dependency's macro writes the impl, and refuse an unresolved target.
+(
+	unset CARGO_MANIFEST_DIR
+	git init -q --template= "$work/macro"
+	mkdir "$work/macro/rattle"
+	cp -r rattle/{history,lock_free} "$work/macro/rattle/"
+	cd "$work/macro"
+	printf 'rattle/** -text\n' >.gitattributes
+	printf 'repository = "kixel-ai/snek"\n' >snek.toml
+	impl=rattle/history/src/lib.rt
+	cp "$impl" original
+	sed '/^unsafe impl Owns for Prefix {$/,/^}$/ {
+		s/^unsafe impl/macro_rules! prefix_owns { () => { unsafe impl/
+		s/^}$/} }; } prefix_owns!();/
+	}' original >"$impl"
+	grep -q 'prefix_owns!();' "$impl"
+	"$SNEK_BIN" prove --write lock_free
+	hash=$(head -c64 rattle/lock_free/mir/rpkg.sha256)
+	zstd -dc "$cache/mir/$hash.rpkg.zst" | jq -e '.interface.private_owns | index("history::Prefix") != null' >/dev/null
+	sed 's/^unsafe impl Owns for Prefix {/use self::Prefix as Alias; unsafe impl Owns for Alias {/' original >"$impl"
+	if "$SNEK_BIN" prove --write lock_free >refusal 2>&1; then exit 1; fi
+	grep -Fq "history: can't resolve the Owns target \`Alias\`" refusal
+)
+# Keep the same receipts and objects through both reads. A collector can otherwise
+# evict a hosted build between them. The store replaces objects by rename.
+(
+	flock -s 9
+	cp -a --reflink=auto "$cache/steps" "$compare/snek/steps"
+	cp -al "$cache/objects" "$cache/unpacked" "$compare/snek/"
+) 9<"$cache/opening"
+for dir in rattle git runners mir; do
+	ln -s "$cache/$dir" "$compare/snek/$dir"
 done
 mkdir "$compare/snek/unsafe-rust-runner"
 cp -a --reflink=auto "$compare/snek/steps" "$compare/snek/unsafe-rust-runner/steps"
@@ -134,4 +164,6 @@ XDG_CACHE_HOME=$work/own rattle/snek.sh prove --unsafe-rust-runner snek_key >"$w
 grep -qF "$warning" "$work/marked"
 [ -n "$(ls "$work/own/snek/unsafe-rust-runner/steps")" ]
 [ -z "$(ls "$work/own/snek/steps" 2>/dev/null)" ]
+# The scripts may use more of `snek` than what proves.
+if [ -z "$given" ]; then SNEK_BIN=$(SNEK_BIN='' rattle/snek.sh --binary test); fi
 for it in "$@"; do "$it"; done

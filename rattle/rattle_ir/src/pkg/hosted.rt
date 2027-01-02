@@ -1,0 +1,118 @@
+//! Hosted shims must describe an actual forwarding call in MIR.
+use super::input::{Input, Read, object};
+use super::{Result, items};
+use crate::syntax::{Callee, Function, Operand, Program, Shim, Statement};
+use snek_json::Event;
+use std::collections::BTreeSet;
+
+pub const HOSTED_VERSION: u64 = 1;
+const PREFIX: &str = "rattle_shim_";
+
+#[derive(Drop)]
+struct Import {
+    adapter: String,
+    function: String,
+    slices: Vec<bool>,
+    symbol: String,
+}
+
+impl<'a> Read<'a> for Import {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        object(event)?;
+        let mut adapter = None;
+        let mut function = None;
+        let mut slices = None;
+        let mut symbol = None;
+        while let Some(key) = input.key()? {
+            match key.as_str() {
+                "adapter" => input.field(&mut adapter, "adapter")?,
+                "function" => input.field(&mut function, "function")?,
+                "slices" => input.field(&mut slices, "slices")?,
+                "symbol" => input.field(&mut symbol, "symbol")?,
+                other => return Err(format!("unknown shim field {other}")),
+            }
+        }
+        Ok(Self {
+            adapter: adapter.ok_or("missing adapter")?,
+            function: function.ok_or("missing function")?,
+            slices: slices.ok_or("missing slices")?,
+            symbol: symbol.ok_or("missing symbol")?,
+        })
+    }
+}
+
+pub fn hosted(json: &[u8]) -> Result<Program> {
+    let mut input = Input::new(json)?;
+    object(input.event()?)?;
+    let mut version = None;
+    let mut program = None;
+    let mut shims: Option<Vec<Import>> = None;
+    while let Some(key) = input.key()? {
+        match key.as_str() {
+            "hosted_version" => input.field(&mut version, "hosted_version")?,
+            "program" if program.is_none() => {
+                let event = input.event()?;
+                program = Some(items(&mut input, event, true)?);
+            }
+            "shims" => input.field(&mut shims, "shims")?,
+            other => return Err(format!("unknown hosted field {other}")),
+        }
+    }
+    input.finish()?;
+    if version != Some(HOSTED_VERSION) {
+        return Err("unsupported hosted_version".into());
+    }
+    let mut program = program.ok_or("missing program")?;
+    let mut symbols = BTreeSet::new();
+    for it in shims.ok_or("missing shims")? {
+        let path = it.function.clone();
+        let own = program.functions.get(&path);
+        let own = own.ok_or_else(|| format!("{path} has a shim, and isn't in the program"))?;
+        it.check(own).map_err(|error| format!("{path}: {error}"))?;
+        if !symbols.insert(it.symbol.clone()) {
+            return Err(format!("two functions have the shim {}", it.symbol));
+        }
+        let shim = Shim {
+            symbol: it.symbol,
+            slices: it.slices,
+        };
+        if program.shims.insert(path.clone(), shim).is_some() {
+            return Err(format!("{path} has two shims"));
+        }
+    }
+    Ok(program)
+}
+
+impl Import {
+    /// Refuses a shim that would take the place of anything else than a call of its adapter.
+    fn check(&self, own: &Function) -> Result<()> {
+        let rest = self.symbol.strip_prefix(PREFIX);
+        let is_plain = |it: char| it.is_ascii_alphanumeric() || it == '_';
+        if !rest.is_some_and(|it| !it.is_empty() && it.chars().all(is_plain)) {
+            return Err(format!("`{}` isn't the name of a shim", self.symbol));
+        }
+        if self.slices.len() != own.parameters {
+            return Err("its shim has another number of parameters".into());
+        }
+        let Ok(
+            [
+                Statement::Call(given, callee, arguments),
+                Statement::Return(result),
+            ],
+        ) = own.body.as_ref().map(|v| v.as_slice())
+        else {
+            return Err("it has a shim, and does more than call it".into());
+        };
+        let passed = (0..own.parameters).map(Operand::Copy);
+        let is_adapter =
+            matches!(callee, Callee::Function(path, more, _) if *path == self.adapter && more.is_empty());
+        if !is_adapter
+            || own.generics.parameters != 0
+            || !arguments.iter().copied().eq(passed)
+            || *result != Operand::Copy(*given)
+        {
+            return Err("it has a shim, and does something else than call it".into());
+        }
+        Ok(())
+    }
+}

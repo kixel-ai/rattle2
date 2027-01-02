@@ -1,0 +1,723 @@
+//! Where a value's parts lie in memory. This follows `Layout/Rules.antt` in `logic/semantics/language/src` of Rattle,
+//! whose names it keeps. Rattle chooses tags and niches, but not the order of fields, which a type gives.
+
+use crate::syntax::Repr;
+use crate::types::{Id, Result, Type, Types};
+use std::rc::Rc;
+
+/// The most that one type may have, so that no sum of offsets can wrap.
+const MAX_BYTES: u64 = 1 << 46;
+
+/// Rattle's default `--max-type-depth`.
+const MAX_DEPTH: usize = 128;
+
+/// How large a pointer is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Width {
+    Bits32,
+    Bits64,
+}
+
+impl Width {
+    pub fn bytes(self) -> u64 {
+        match self {
+            Width::Bits32 => 4,
+            Width::Bits64 => 8,
+        }
+    }
+}
+
+/// Pointer width and the alignment of eight-byte scalars. Only mir2rs also targets
+/// 32-bit machines like i686 Linux where a u64 needs just four bytes of alignment.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Abi {
+    Narrow4,
+    Narrow8,
+    Wide,
+}
+
+impl From<Width> for Abi {
+    fn from(width: Width) -> Self {
+        match width {
+            Width::Bits32 => Self::Narrow8,
+            Width::Bits64 => Self::Wide,
+        }
+    }
+}
+
+impl Abi {
+    pub const ALL: [Self; 3] = [Self::Narrow4, Self::Narrow8, Self::Wide];
+
+    pub fn width(self) -> Width {
+        match self {
+            Self::Narrow4 | Self::Narrow8 => Width::Bits32,
+            Self::Wide => Width::Bits64,
+        }
+    }
+
+    // mir2rs gives 128-bit integers 16-byte alignment itself, even on 32-bit targets.
+    fn int_align(self, size: u64) -> u64 {
+        match (self, size) {
+            (Self::Narrow4, 8) => 4,
+            _ => size.min(16),
+        }
+    }
+}
+
+/// Numbers that some bytes of a valid value never hold, such as 2 to 255 for a `bool`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct Niche {
+    start: u64,
+    size: u64,
+    /// The first number, and how many there are. They may run past the largest number, and then wrap around.
+    first: u128,
+    count: u128,
+}
+
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
+pub struct Layout {
+    pub size: u64,
+    pub align: u64,
+    is_inhabited: bool,
+    niche: Niche,
+    /// By variant, and then by field number.
+    pub offsets: Vec<Vec<u64>>,
+    /// Where the bytes are that tell variants apart, and how many.
+    pub tag: (u64, u64),
+    /// The number that each variant puts there, if any.
+    pub tags: Vec<Option<u128>>,
+    /// The variant that every other number stands for.
+    pub untagged: Option<usize>,
+}
+
+impl Layout {
+    fn scalar(size: u64) -> Layout {
+        Layout {
+            size,
+            align: size.max(1),
+            is_inhabited: true,
+            niche: Niche::default(),
+            offsets: Vec::new(),
+            tag: (0, 0),
+            tags: Vec::new(),
+            untagged: None,
+        }
+    }
+
+    fn int(size: u64, abi: Abi) -> Layout {
+        Layout {
+            align: abi.int_align(size),
+            ..Layout::scalar(size)
+        }
+    }
+
+    fn with_niche(self, first: u128, count: u128) -> Layout {
+        let niche = Niche {
+            start: 0,
+            size: self.size,
+            first,
+            count,
+        };
+        Layout { niche, ..self }
+    }
+
+    fn takes_no_room(&self) -> bool {
+        self.size == 0 && self.align == 1
+    }
+}
+
+fn numbers(size: u64) -> Result<u128> {
+    if size > 8 {
+        return Err("tag wider than 64 bits".into());
+    }
+    Ok(1u128 << (8 * size))
+}
+
+const TOO_LARGE: &str = "type layout exceeds the maximum size";
+
+fn end_at(start: u64, len: u64) -> Result<u64> {
+    let end = start.checked_add(len).ok_or(TOO_LARGE)?;
+    if end > MAX_BYTES {
+        return Err(TOO_LARGE.into());
+    }
+    Ok(end)
+}
+
+fn aligned(start: u64, align: u64) -> Result<u64> {
+    if !align.is_power_of_two() {
+        return Err("invalid field alignment".into());
+    }
+    end_at(start, start.wrapping_neg() & align.wrapping_sub(1))
+}
+
+/// The largest niche. Of equals it is the first in memory, unless the last has more room before it than the first has
+/// after it.
+fn best_niche(size: u64, niches: &[Niche]) -> Niche {
+    let mut first = Niche::default();
+    let mut last = first;
+    for &it in niches {
+        if it.count == 0 || it.count < first.count {
+            continue;
+        }
+        if it.count > first.count {
+            first = it;
+            last = it;
+        } else {
+            if it.start <= first.start {
+                first = it;
+            }
+            if it.start >= last.start {
+                last = it;
+            }
+        }
+    }
+    if first.start > 0 && size.saturating_sub(first.start).saturating_sub(first.size) < last.start {
+        last
+    } else {
+        first
+    }
+}
+
+/// A variant, with the size, alignment and niche that it would have as a struct.
+#[derive(Drop)]
+struct Case {
+    index: usize,
+    discriminant: i64,
+    /// The field numbers as they lie in memory.
+    order: Vec<usize>,
+    fields: Vec<Rc<Layout>>,
+    size: u64,
+    align: u64,
+    niche: Niche,
+}
+
+impl Case {
+    fn new(repr: &Repr, index: usize, fields: Vec<Rc<Layout>>) -> Result<Case> {
+        let order = match repr.orders.get(index) {
+            Some(given) if !given.is_empty() => given.clone(),
+            _ => (0..fields.len()).collect(),
+        };
+        if order.len() != fields.len() {
+            return Err("wrong field order length".into());
+        }
+        let mut seen = vec![false; fields.len()];
+        for &i in &order {
+            let slot = seen.get_mut(i).ok_or("field index out of range")?;
+            if *slot {
+                return Err("duplicate field index".into());
+            }
+            *slot = true;
+        }
+        let discriminant = match repr.discriminants.get(index) {
+            Some(d) => *d,
+            None => i64::try_from(index).map_err(|_| "variant number overflow")?,
+        };
+        let mut align = repr.align.max(1);
+        for field in &fields {
+            align = align.max(field.align);
+        }
+        let mut case = Case {
+            index,
+            discriminant,
+            order,
+            fields,
+            align,
+            size: 0,
+            niche: Niche::default(),
+        };
+        let (offsets, end) = case.place(0)?;
+        case.size = aligned(end, align)?;
+        let mut niches = Vec::new();
+        for (field, offset) in case.fields.iter().zip(offsets) {
+            niches.push(Niche {
+                start: end_at(offset, field.niche.start)?,
+                ..field.niche
+            });
+        }
+        case.niche = best_niche(case.size, &niches);
+        Ok(case)
+    }
+
+    fn place(&self, start: u64) -> Result<(Vec<u64>, u64)> {
+        let mut offsets = vec![0; self.fields.len()];
+        let mut end = start;
+        for &index in &self.order {
+            let field = self.fields.get(index).ok_or("unknown field")?;
+            let offset = aligned(end, field.align)?;
+            *offsets.get_mut(index).ok_or("missing offset")? = offset;
+            end = end_at(offset, field.size)?;
+        }
+        Ok((offsets, if self.order.is_empty() { 0 } else { end }))
+    }
+
+    fn has_no_values(&self) -> bool {
+        self.fields.iter().any(|it| !it.is_inhabited)
+    }
+
+    /// A variant with no values still needs its room, since a program may write some of its fields.
+    fn is_present(&self) -> bool {
+        !(self.has_no_values() && self.fields.iter().all(|it| it.takes_no_room()))
+    }
+}
+
+/// The longest run of numbers that has none of these. Of equals it is the one after the greatest, and otherwise the
+/// lowest.
+fn longest_gap(count: u128, used: &mut Vec<u128>) -> Result<(u128, u128)> {
+    if count == 0 {
+        return Err("empty tag space".into());
+    }
+    used.sort();
+    let Some(&first) = used.first() else {
+        return Ok((1, count - 1));
+    };
+    let mut previous = first;
+    let mut start = 0;
+    let mut largest = 0;
+    for &tag in used.iter().skip(1) {
+        let next = previous.checked_add(1).ok_or("tag overflow")?;
+        let gap = tag.checked_sub(next).ok_or("repeated tag")?;
+        if gap > largest {
+            start = next;
+            largest = gap;
+        }
+        previous = tag;
+    }
+    let next = previous.checked_add(1).ok_or("tag overflow")?;
+    let gap = count
+        .checked_sub(next)
+        .ok_or("tag out of range")?
+        .checked_add(first)
+        .ok_or("gap overflow")?;
+    if gap >= largest {
+        return Ok((next % count, gap));
+    }
+    Ok((start, largest))
+}
+
+fn takes_the_end(gap: Niche, wanted: u128, count: u128) -> Result<bool> {
+    if count == 0 {
+        return Err("empty tag space".into());
+    }
+    let end = gap
+        .first
+        .checked_add(gap.count)
+        .ok_or("niche end overflow")?;
+    let first_valid = end % count;
+    let last_valid = gap
+        .first
+        .checked_add(count - 1)
+        .ok_or("niche start overflow")?
+        % count;
+    if wanted == 1 && !(first_valid == 0 && last_valid == 1) {
+        let a = end.saturating_sub(1) % count;
+        let b = gap.first % count;
+        return Ok(a.min(count.saturating_sub(a)) <= b.min(count.saturating_sub(b)));
+    }
+    let has_room = if first_valid.checked_add(last_valid).ok_or("niche overflow")? < count {
+        wanted <= first_valid
+    } else {
+        count < last_valid.checked_add(wanted).ok_or("niche overflow")?
+    };
+    Ok(first_valid <= last_valid && has_room)
+}
+
+#[derive(Drop)]
+struct Plan {
+    size: u64,
+    align: u64,
+    /// Where each variant's fields begin.
+    starts: Vec<u64>,
+    tag: (u64, u64),
+    tags: Vec<Option<u128>>,
+    untagged: Option<usize>,
+    niche: Niche,
+}
+
+/// The fewest bytes that hold the discriminants, widened over any padding that would follow.
+fn fits(value: i64, signed: bool, bits: u32) -> bool {
+    if bits == 0 || bits > 64 {
+        return false;
+    }
+    let value = i128::from(value);
+    if signed {
+        let limit = 1i128 << (bits - 1);
+        value >= limit.wrapping_neg() && value < limit
+    } else {
+        value >= 0 && value < (1i128 << bits)
+    }
+}
+
+fn tag_size(cases: &[Case], abi: Abi) -> Result<u64> {
+    let mut room = 32;
+    let mut signed = false;
+    for case in cases {
+        if !case.has_no_values() && case.discriminant < 0 {
+            signed = true;
+        }
+        for &index in &case.order {
+            let field = case.fields.get(index).ok_or("unknown field")?;
+            if !field.takes_no_room() {
+                room = room.min(field.align);
+                break;
+            }
+        }
+    }
+    let mut smallest = 8;
+    for bits in [8u32, 16, 32] {
+        if cases.iter().all(|it| it.has_no_values() || fits(it.discriminant, signed, bits)) {
+            smallest = u64::from(bits) / 8;
+            break;
+        }
+    }
+    if room <= 16 && abi.int_align(room) == room {
+        smallest = smallest.max(room.min(8));
+    }
+    Ok(smallest)
+}
+
+fn with_tag_in_front(
+    cases: &[Case],
+    size: Option<u64>,
+    cases_align: u64,
+    abi: Abi,
+) -> Result<Plan> {
+    let size = match size {
+        Some(size) => size,
+        None => tag_size(cases, abi)?
+    };
+    let align = abi.int_align(size).max(cases_align);
+    let space = numbers(size)?;
+    if space == 0 {
+        return Err("empty tag space".into());
+    }
+    let mut end = size;
+    let mut used = Vec::new();
+    let mut tags = Vec::new();
+    for case in cases {
+        end = end.max(case.place(size)?.1);
+        if case.has_no_values() {
+            tags.push(None);
+        } else {
+            let tag = u128::from(u64::from_le_bytes(case.discriminant.to_le_bytes())) % space;
+            tags.push(Some(tag));
+            used.push(tag);
+        }
+    }
+    let (first, count) = longest_gap(space, &mut used)?;
+    Ok(Plan {
+        size: aligned(end, align)?,
+        align,
+        starts: vec![size; cases.len()],
+        tag: (0, size),
+        tags,
+        untagged: None,
+        niche: Niche {
+            start: 0,
+            size,
+            first,
+            count,
+        },
+    })
+}
+
+/// The tag is in the largest variant's niche, and every other variant goes before or after it.
+fn with_tag_in_niche(cases: &[Case], cases_align: u64) -> Result<Option<Plan>> {
+    let Some(mut host) = cases.first() else {
+        return Ok(None);
+    };
+    for case in cases {
+        if case.size >= host.size {
+            host = case;
+        }
+    }
+    let gap = host.niche;
+    let mut low = cases.len();
+    let mut high = 0;
+    for case in cases {
+        if case.index != host.index && case.is_present() {
+            low = low.min(case.index);
+            high = high.max(case.index);
+        }
+    }
+    if low > high {
+        return Ok(None);
+    }
+    let wanted = (high - low) as u128 + 1;
+    if wanted > gap.count {
+        return Ok(None);
+    }
+    let left = gap.count - wanted;
+    let space = numbers(gap.size)?;
+    if space == 0 {
+        return Err("empty tag space".into());
+    }
+    let at_end = takes_the_end(gap, wanted, space)?;
+    let first_tag = gap
+        .first
+        .checked_add(if at_end { left } else { 0 })
+        .ok_or("tag overflow")?;
+    let size = aligned(host.size, cases_align)?;
+    let mut starts = Vec::new();
+    let mut tags = Vec::new();
+    for case in cases {
+        let start = if case.index == host.index || case.size <= gap.start {
+            0
+        } else {
+            aligned(end_at(gap.start, gap.size)?, case.align)?
+        };
+        if end_at(start, case.size)? > size {
+            return Ok(None);
+        }
+        starts.push(start);
+        if case.index >= low && case.index <= high && case.index != host.index {
+            let offset = (case.index - low) as u128;
+            tags.push(Some(first_tag.checked_add(offset).ok_or("tag overflow")? % space));
+        } else {
+            tags.push(None);
+        }
+    }
+    let first = gap
+        .first
+        .checked_add(if at_end { 0 } else { wanted })
+        .ok_or("niche overflow")?
+        % space;
+    Ok(Some(Plan {
+        size,
+        align: cases_align,
+        starts,
+        tag: (gap.start, gap.size),
+        tags,
+        untagged: Some(host.index),
+        niche: Niche {
+            first,
+            count: left,
+            ..gap
+        },
+    }))
+}
+
+fn plan(repr: &Repr, cases: &[Case], abi: Abi) -> Result<Plan> {
+    let cases_align = cases.iter().map(|it| it.align).fold(1, u64::max);
+    if let Some(tag) = repr.tag {
+        return with_tag_in_front(cases, Some(u64::from(tag.bits()) / 8), cases_align, abi);
+    }
+    let mut present = cases.iter().filter(|it| it.is_present());
+    let only = present.next();
+    if present.next().is_none() {
+        let size = cases.iter().map(|it| it.size).max().unwrap_or(0);
+        return Ok(Plan {
+            size: aligned(size, cases_align)?,
+            align: cases_align,
+            starts: vec![0; cases.len()],
+            tag: (0, 0),
+            tags: vec![None; cases.len()],
+            untagged: only.map(|it| it.index),
+            niche: only.map_or(Niche::default(), |it| it.niche),
+        });
+    }
+    let plain = with_tag_in_front(cases, None, cases_align, abi)?;
+    match with_tag_in_niche(cases, cases_align)? {
+        Some(other)
+            if other.size < plain.size
+                || other.size == plain.size && plain.niche.count < other.niche.count => {
+            Ok(other)
+        }
+        _ => Ok(plain),
+    }
+}
+
+impl Types<'_> {
+    pub fn layout(&mut self, id: Id, abi: Abi) -> Result<Rc<Layout>> {
+        self.layout_within(id, abi, 0)
+    }
+
+    fn layout_within(&mut self, id: Id, abi: Abi, depth: usize) -> Result<Rc<Layout>> {
+        if let Some(layout) = self.layouts.get(&(id, abi)) {
+            return Ok(layout.clone());
+        }
+        if depth > MAX_DEPTH {
+            return Err(format!("the type {} nests too deeply", self.name(id)));
+        }
+        let pointer = abi.width().bytes();
+        let layout = match self.get(id)?.clone() {
+            Type::Unit => Layout::scalar(0),
+            Type::Bool => Layout::scalar(1).with_niche(2, 254),
+            Type::Usize | Type::Isize => Layout::scalar(pointer),
+            Type::RawPointer => Layout::scalar(pointer).with_niche(0, 0),
+            Type::NonNull => Layout::scalar(pointer).with_niche(0, 1),
+            Type::Int(int) => Layout::int(u64::from(int.bits()) / 8, abi),
+            Type::Float(format) | Type::MaybeNan(format) => {
+                let size = match format {
+                    crate::syntax::Format::F32 => 4,
+                    crate::syntax::Format::F64 => 8,
+                };
+                Layout::int(size, abi)
+            }
+            Type::Array(element, len) => {
+                let element = self.layout_within(
+                    element,
+                    abi,
+                    depth.checked_add(1).ok_or("type depth overflow")?,
+                )?;
+                let size = element
+                    .size
+                    .checked_mul(len)
+                    .filter(|&size| size <= MAX_BYTES)
+                    .ok_or_else(|| {
+                        format!("no translation for a type as large as {}", self.name(id))
+                    })?;
+                Layout {
+                    size,
+                    is_inhabited: len == 0 || element.is_inhabited,
+                    niche: if len == 0 {
+                        Niche::default()
+                    } else {
+                        element.niche
+                    },
+                    align: element.align,
+                    ..Layout::scalar(0)
+                }
+            }
+            // It lies in memory as an array does, but is aligned to its size.
+            Type::Simd(lane, count) => {
+                let lane = self.layout_within(
+                    lane,
+                    abi,
+                    depth.checked_add(1).ok_or("type depth overflow")?,
+                )?;
+                let size = lane.size.checked_mul(count);
+                // A vector is aligned to its size, which has to be a power of two for that.
+                let size = size.filter(|it| count.is_power_of_two() && it.is_power_of_two());
+                let Some(size) = size else {
+                    return Err(format!("no layout for the vector {}", self.name(id)));
+                };
+                Layout {
+                    niche: lane.niche,
+                    ..Layout::scalar(size)
+                }
+            }
+            Type::MaybeUninit(inner) => {
+                let inner = self.layout_within(
+                    inner,
+                    abi,
+                    depth.checked_add(1).ok_or("type depth overflow")?,
+                )?;
+                Layout {
+                    size: inner.size,
+                    align: inner.align,
+                    ..Layout::scalar(0)
+                }
+            }
+            Type::Named(name, _) if self.hidden.contains(&name) => {
+                return Err(format!(
+                    "only C knows what is in {name}, so nothing here can look into one, copy it or drop it"
+                ));
+            }
+            Type::Named(name, arguments) => self.aggregate(&name, &arguments, abi, depth)?,
+            Type::Const(_) | Type::Witness(..) => {
+                return Err(format!("{} isn't a type", self.name(id)));
+            }
+        };
+        if layout.size > MAX_BYTES {
+            return Err(format!(
+                "no translation for a type as large as {}",
+                self.name(id)
+            ));
+        }
+        let layout = Rc::new(layout);
+        self.layouts.insert((id, abi), layout.clone());
+        Ok(layout)
+    }
+
+    fn aggregate(
+        &mut self,
+        name: &str,
+        arguments: &[Id],
+        abi: Abi,
+        depth: usize,
+    ) -> Result<Layout> {
+        let variants = self.variants(name, arguments)?;
+        let definition = self
+            .program
+            .definitions
+            .get(name)
+            .ok_or("unknown definition")?;
+        let repr = &definition.repr;
+        if repr.align == 0 || !repr.align.is_power_of_two() || repr.align > MAX_BYTES {
+            return Err(format!("the type {name} has the alignment {}", repr.align));
+        }
+        if let Some(tag) = repr.tag
+            && tag.bits() > 64
+        {
+            return Err(format!("the type {name} has a tag of 16 bytes"));
+        }
+        let mut cases = Vec::new();
+        for (index, fields) in variants.iter().enumerate() {
+            let mut layouts = Vec::new();
+            for &field in fields {
+                layouts.push(self.layout_within(
+                    field,
+                    abi,
+                    depth.checked_add(1).ok_or("type depth overflow")?,
+                )?);
+            }
+            cases.push(Case::new(repr, index, layouts)?);
+        }
+        if !repr.discriminants.is_empty() && repr.discriminants.len() != variants.len() {
+            return Err(format!(
+                "the type {name} has the wrong number of discriminants"
+            ));
+        }
+        if let Some(tag) = repr.tag {
+            let bits = tag.bits();
+            if repr
+                .discriminants
+                .iter()
+                .any(|&value| !fits(value, tag.is_signed(), bits))
+            {
+                return Err(format!(
+                    "the type {name} has a discriminant outside its tag"
+                ));
+            }
+        }
+        let plan = plan(repr, &cases, abi)?;
+        let mut niche = plan.niche;
+        if let Some((first, last)) = repr.valid {
+            if plan.size == 0 || !plan.size.is_power_of_two() || plan.size > 8 {
+                return Err(format!("the type {name} has an invalid repr.valid size"));
+            }
+            let count = numbers(plan.size)?;
+            if count == 0 {
+                return Err("empty tag space".into());
+            }
+            let past = (u128::from(last) + 1).min(count);
+            let first = u128::from(first);
+            if plan.size > 8 || first >= past {
+                return Err(format!("the type {name} has no valid number"));
+            }
+            niche = Niche {
+                start: 0,
+                size: plan.size,
+                first: past % count,
+                count: count.checked_sub(past - first).ok_or("invalid niche")?,
+            };
+        }
+        if definition.repr.hides_niche {
+            niche = Niche::default();
+        }
+        Ok(Layout {
+            size: plan.size,
+            align: plan.align,
+            is_inhabited: !cases.iter().all(Case::has_no_values),
+            niche,
+            offsets: cases
+                .iter()
+                .zip(&plan.starts)
+                .map(|(case, &start)| case.place(start).map(|(offsets, _)| offsets))
+                .collect::<Result<Vec<_>>>()?,
+            tag: plan.tag,
+            tags: plan.tags,
+            untagged: plan.untagged,
+        })
+    }
+}

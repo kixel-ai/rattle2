@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+from Rattle.rattle_ir.contracts use parse-parse-allows
+from Rattle.rattle_ir.specs.Allows use allowances
+from RattleDescriptions.Calls use ThisCall, panic
+from RattleDescriptions.Mode use allocations
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- Refuse any exception to the library's effect limit.
+confined {𝓁} : allowances {𝓁} ≡ [ ("", allocations) ]
+confined = refl
+
+never_panics {𝓁} : (call : ThisCall) (input : _) → ¬ (parse-parse-allows {𝓁} call input panic)
+never_panics _ _ cause = cause.lower

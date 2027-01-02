@@ -393,12 +393,12 @@ if rattle/snek.sh toolchain --can-prove; then
     rattle/snek.sh prove --check
     rattle/snek.sh prove --tests klaw
     rattle/snek.sh prove --tests sha256
-    rattle/snek.sh prove --tests snek_json snek_toml
+    rattle/snek.sh prove --tests snek_json snek_toml rattle_ir rattle_fixtures
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
     nix/with-llvm.sh rattle/snek.sh prove --tests klaw
     nix/with-llvm.sh rattle/snek.sh prove --tests sha256
-    nix/with-llvm.sh rattle/snek.sh prove --tests snek_json snek_toml
+    nix/with-llvm.sh rattle/snek.sh prove --tests snek_json snek_toml rattle_ir rattle_fixtures
   fi
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {
@@ -630,6 +630,7 @@ paths = [
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/native_udp/src/foreign.rt",
   "rattle/qmux/src/calls.rt",
+  "rattle/rattle_fixtures/src/snapshot.rt",
   "rattle/simd_tiles/src/calls.rt",
   "rattle/simd_tiles/src/cases.rt",
   "rattle/slab/src/calls.rt",
@@ -2052,6 +2053,28 @@ cargo test -p rattle-native
 cargo test --release -p rattle-native
 """
 
+# Package and MIR fixtures change independently of the generated crate's test key.
+[tests.ir-corpus]
+tier = "gate"
+paths = [
+  "generated/build.rs",
+  "generated/lib.rs",
+  "generated/rattle_fixtures/**",
+  "mir2llvm/tests/*.mir",
+  "mir2rs-rt/src/guard.rs",
+  "mir2rs-rt/src/rt.rs",
+  "mir2rs-rt/src/simd.rs",
+  "mir2rs/src/**",
+  "rattle-ir/fixtures/src/**",
+  "rattle/**/mir/**",
+  "rattle/rattle_fixtures/snek.toml",
+  "rattle/rattle_fixtures/src/snapshot.rt",
+  "record/marks/src/**",
+  "record/src/**",
+]
+after = ["mir"]
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/ir-corpus" cargo test --release -p rattle_fixtures --test differential'
+
 # This corpus changes independently of the translated crate's own test cache.
 [tests.manifest-corpus]
 tier = "gate"
@@ -2094,12 +2117,14 @@ paths = [
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
   "priority/**",
+  "rattle-ir/fixtures/src/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
   "rattle/**/snek.toml",
   "rattle/*/*.txt",
+  "rattle/rattle_fixtures/src/snapshot.rt",
   "rattle/snek.sh",
   "record/marks/src/**",
   "record/src/**",

@@ -1,0 +1,73 @@
+//! Byte drivers for comparing Rust with Rattle's MIR.
+#![never_panics]
+
+mod syntax;
+mod types;
+mod build;
+mod snapshot;
+
+use build::{Result, Types};
+use snapshot::Emit;
+use rattle_ir::pkg::{self, Package};
+use rattle_ir::syntax::{CalleeId, StmtId, OpenedId};
+
+macro_rules! site {
+    ($ty:ty) => {
+        impl Emit for $ty {
+            fn emit(&self, out: &mut Vec<u8>) { self.index().emit(out); }
+        }
+    };
+}
+site!(CalleeId);
+site!(StmtId);
+site!(OpenedId);
+
+fn run(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (&op, input) = bytes.split_first()?;
+    let pkg = match op {
+        b't' => return Some(pkg::text(input, &[]).ok()?.into_bytes()),
+        b'p' => Package::read(input).ok()?,
+        b'm' => build::package("fixture", "", std::str::from_utf8(input).ok()?).ok()?,
+        b'f' => build::package("fixture", std::str::from_utf8(input).ok()?, "").ok()?,
+        b'z' => {
+            let mut parts = input.splitn(3, |it| *it == 0);
+            let size: usize = std::str::from_utf8(parts.next()?).ok()?.parse().ok()?;
+            let digest = std::str::from_utf8(parts.next()?).ok()?;
+            let mut out = Vec::new();
+            out.try_reserve_exact(size).ok()?;
+            out.resize(size, 0);
+            let json = rattle_ir::proof::unpack(parts.next()?, digest, &mut out).ok()?;
+            Package::read(json).ok()?
+        }
+        _ => return None,
+    };
+    Some(snapshot::snapshot(&pkg.program, &pkg.interface))
+}
+
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    run(bytes).unwrap_or_default()
+}
+
+pub fn replayed(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in replay(bytes) {
+        hash = (hash ^ byte as u64).wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Count functions only, to measure hosted decoding separately from normalization.
+pub fn hosted(bytes: &[u8]) -> u64 {
+    match pkg::hosted(bytes) {
+        Err(_) => 0,
+        Ok(program) => program.functions.len() as u64,
+    }
+}
+
+fn main() -> u8 {
+    if replayed(b"m") == 0 || hosted(b"{}") != 0 {
+        1
+    } else {
+        0
+    }
+}

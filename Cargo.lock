@@ -1215,6 +1215,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle_fixtures"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "rattle-fixtures",
+ "rattle-ir",
+ "record",
+ "swole",
+]
+
+[[package]]
 name = "rcgen"
 version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"

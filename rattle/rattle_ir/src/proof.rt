@@ -1,0 +1,81 @@
+//! Check a caller-supplied snapshot of the MIR directory without accessing a filesystem.
+use std::collections::BTreeMap;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// The file with the hashes of what came of a proof, in the folder of its crate.
+pub const HASH: &str = "mir/rpkg.sha256";
+/// What [`HASH`] calls the package, which it has the hash of before compression.
+pub const PACKAGE: &str = "rpkg.json";
+
+/// The name of the file with the package of this hash, on a host and in a release.
+pub fn file_name(hash: &str) -> String {
+    format!("{hash}.rpkg.zst")
+}
+
+/// The caller supplies every sibling except the hash record itself.
+pub fn committed(text: &str, siblings: &BTreeMap<String, Vec<u8>>) -> Result<String> {
+    let mut written = BTreeMap::new();
+    for line in text.lines() {
+        let (hash, name) = line.split_once("  ").ok_or("invalid hash record")?;
+        if !is_hash(hash) {
+            return Err(format!("invalid hash for {name}"));
+        }
+        if written.insert(name.to_owned(), hash).is_some() {
+            return Err(format!("duplicate hash for {name}"));
+        }
+    }
+    let digest = written.remove(PACKAGE).ok_or("missing rpkg.json hash")?;
+    if !written.contains_key("sources.sha256") {
+        return Err("missing sources.sha256 hash".into());
+    }
+    for (name, bytes) in siblings {
+        let expected = written
+            .remove(name)
+            .ok_or_else(|| format!("unexpected sibling {name}"))?;
+        if hash_of(bytes) != expected {
+            return Err(format!("hash mismatch for {name}"));
+        }
+    }
+    if let Some((name, _)) = written.pop_first() {
+        return Err(format!("missing sibling {name}"));
+    }
+    Ok(digest.to_owned())
+}
+
+pub fn is_hash(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub fn hash_of(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in sha256::sha256(bytes) {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
+pub fn hash_of_parts(parts: &[String]) -> String {
+    let mut whole = Vec::new();
+    for part in parts {
+        whole.extend_from_copies(&(part.len() as u64).to_le_bytes());
+        whole.extend_from_copies(part.as_bytes());
+    }
+    hash_of(&whole)
+}
+
+/// The package digest covers the decompressed JSON. The caller owns the output budget.
+pub fn unpack<'a>(packed: &[u8], digest: &str, output: &'a mut [u8]) -> Result<&'a [u8]> {
+    let room = output.len();
+    let len = snek_zstd::decode::decode(packed, output, room).map_err(
+        |_| "invalid zstd package or insufficient output space",
+    )?;
+    let json = output.get(..len).ok_or("invalid decoded length")?;
+    if hash_of(json) != digest {
+        return Err("package hash mismatch".into());
+    }
+    Ok(json)
+}

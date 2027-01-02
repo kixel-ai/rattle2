@@ -1,0 +1,538 @@
+//! What a crate's public items ask of a caller, as a [package](crate::pkg) has it. MIR has none of this.
+
+use crate::syntax::Format;
+use std::collections::BTreeMap;
+use std::fmt::{self, Display, Formatter};
+
+/// The library's `Vec`, as MIR names it.
+pub const VEC: &str = "alloc::vec::Vec";
+/// A `Vec<u8>` that Rattle proved is UTF-8.
+pub const STRING: &str = "std::string::String";
+pub const OPTION: &str = "core::option::Option";
+pub const RESULT: &str = "core::result::Result";
+/// An integer that isn't zero.
+pub const NON_ZERO: &str = "core::num::nonzero::NonZero";
+/// `start..end`.
+pub const RANGE: &str = "core::ops::range::Range";
+/// `&[T]`, `&mut [T]` and `&str`.
+pub const SLICE: &str = "core::slice::RefSlice";
+pub const MUT_SLICE: &str = "core::slice::MutSlice";
+pub const STR: &str = "core::str::RefStr";
+/// `&dyn` and `&mut dyn`.
+pub const DYN: &str = "core::object::RefDyn";
+pub const MUT_DYN: &str = "core::object::MutDyn";
+/// The allocator that a `Vec` or a `Box` has if its source names none.
+const GLOBAL: &str = "alloc::alloc::Global";
+
+/// A type as the compiler resolved it, so no alias is left in it. [`Surface::read`](crate::surface::Surface::read) says which of
+/// them can cross a boundary.
+///
+/// A lifetime is `'static`, or has the name that the item declares. One that the source leaves out is `'_` and a number, and one
+/// that a closure takes any of is `'^` and two. In one item, the same text always means the same one.
+#[derive(Clone, PartialEq, Drop)]
+pub enum Type {
+    Unit,
+    Never,
+    /// A `bool`, a `char` or an integer.
+    Scalar(String),
+    /// It can be any NaN, as Rust's can.
+    Float(Format),
+    /// Rattle's own code doesn't see which NaN it is.
+    MaybeNan(Format),
+    Reference {
+        access: Access,
+        lifetime: String,
+        target: Box<Type>,
+    },
+    Pointer { is_mutable: bool, target: Box<Type> },
+    /// The element, and a [`Type::Number`] or a parameter.
+    Array(Box<Type>, Box<Type>),
+    MaybeUninit(Box<Type>),
+    Tuple(Vec<Type>),
+    /// The argument for a `const` parameter.
+    Number(u64),
+    /// A type of some crate. `&[T]`, `&str` and `&dyn` are such types of Rattle's library.
+    Named {
+        arguments: Vec<Type>,
+        lifetimes: Vec<String>,
+        path: String,
+    },
+    Dyn(Vec<Bound>),
+    /// A parameter of the item, by its name.
+    Parameter(String),
+    /// What `mirtext` has no more than a word for.
+    Other(String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Shared,
+    Unique,
+    Pinned,
+    Owning,
+    OwningPinned,
+}
+
+/// A trait, as a `dyn` has it.
+#[derive(Clone, PartialEq, Drop)]
+pub struct Bound {
+    pub arguments: Vec<Type>,
+    /// Its associated types, by their number in the trait.
+    pub bindings: Vec<(usize, Type)>,
+    pub path: String,
+}
+
+/// The type whose `impl` a method is in, and that impl's lifetimes.
+#[derive(Clone, PartialEq, Drop)]
+pub struct Owner {
+    pub lifetimes: Vec<String>,
+    pub ty: Type,
+}
+
+/// A function's parameter that isn't its receiver.
+#[derive(Clone, PartialEq, Drop)]
+pub struct Parameter {
+    /// `_` if the source gives it none.
+    pub name: String,
+    pub ty: Type,
+}
+
+#[derive(Clone, PartialEq, Drop)]
+pub struct Signature {
+    /// The keywords of its contract, and `where`.
+    pub clauses: Vec<String>,
+    pub docs: Vec<String>,
+    /// Parameters for types, numbers and levels.
+    pub generics: Vec<String>,
+    /// Rattle proved that each call of it ends, whatever it gets.
+    pub is_total: bool,
+    pub is_unsafe: bool,
+    pub lifetimes: Vec<String>,
+    pub owner: Option<Owner>,
+    pub parameters: Vec<Parameter>,
+    /// Such as the type of `&mut self`.
+    pub receiver: Option<Type>,
+    pub result: Type,
+    /// Declaration lines for imports and contract-bearing functions, without the body.
+    pub source: Vec<String>,
+}
+
+/// How the source writes a variant's fields.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Form {
+    Unit,
+    Tuple,
+    Named,
+}
+
+#[derive(Clone, PartialEq, Drop)]
+pub struct Variant {
+    pub docs: Vec<String>,
+    pub fields: Vec<Field>,
+    pub form: Form,
+    /// Its ghost fields, each of which is an invariant.
+    pub ghosts: Vec<String>,
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Drop)]
+pub struct Field {
+    pub docs: Vec<String>,
+    /// An enum's fields are as public as it is, whatever this says.
+    pub is_public: bool,
+    pub name: String,
+    /// The compiler tells no other crate of a private field, so its type is from MIR: a reference there is a [`Type::Other`], and
+    /// no lifetime is left.
+    pub ty: Type,
+}
+
+impl Display for Variance {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Variance::Covariant => "covariant",
+            Variance::Contravariant => "contravariant",
+            Variance::Invariant => "invariant",
+        })
+    }
+}
+
+/// How a type may be used for the same one with another lifetime.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Variance {
+    /// With a shorter one.
+    Covariant,
+    /// With a longer one.
+    Contravariant,
+    /// With no other. A lifetime that no field has is this too, and one of a type that may have a function pointer.
+    Invariant,
+}
+
+#[derive(Clone, PartialEq, Drop)]
+pub struct Shape {
+    pub derives: Vec<String>,
+    pub docs: Vec<String>,
+    /// The function that drops a value and all that it holds.
+    pub drop: Option<String>,
+    /// Whether `Drop` came from `#[derive(Drop)]` rather than a written impl.
+    pub is_derived_drop: bool,
+    /// The public fields that its invariant mentions.
+    pub exposed: Vec<String>,
+    /// A struct's, in the order that MIR has: the public ones come first.
+    pub fields: Vec<Field>,
+    /// C layout order, including private fields. MIR numbers public fields first.
+    pub c_order: Vec<String>,
+    pub generics: Vec<String>,
+    /// A struct's ghost fields, each of which is an invariant.
+    pub ghosts: Vec<String>,
+    /// The crate says itself what the type's values are.
+    pub has_owns: bool,
+    /// Of `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash`, those that it has, derived or not.
+    pub implements: Vec<String>,
+    /// The type carries `#[non_exhaustive]` in its defining crate.
+    pub is_non_exhaustive: bool,
+    /// Rattle's compiler found that it is `Send` and `Sync`, whatever its lifetimes.
+    pub is_send: bool,
+    pub is_sync: bool,
+    pub lifetimes: Vec<String>,
+    /// How each of its lifetimes may vary.
+    pub variances: Vec<Variance>,
+    /// What its `repr` says, such as `C` or `u8`. Without one, C can't know its layout.
+    pub reprs: Vec<String>,
+    /// `None` for a struct.
+    pub variants: Option<Vec<Variant>>,
+}
+
+impl Shape {
+    /// Whether the crate writes this trait's `impl` itself, which may do something else than a derived one.
+    pub fn has_own(&self, name: &str) -> bool {
+        let is_it = |it: &String| it == name;
+        self.implements.iter().any(is_it) && !self.derives.iter().any(is_it)
+    }
+
+    /// Whether only its crate makes one, and looks into it. An enum's fields are never private.
+    pub fn has_private(&self) -> bool {
+        self.fields.iter().any(|it| !it.is_public)
+    }
+
+    /// Whether nothing drops a value that its owner forgets.
+    pub fn is_linear(&self) -> bool {
+        let mut derives = self.derives.iter();
+        self.drop.is_none() && !derives.any(|it| it == "Copy" || it == "Drop")
+    }
+}
+
+/// An `impl` of `From` or `TryFrom`, which is how safe Rust makes a type with an invariant, and reads it.
+#[derive(Clone, PartialEq, Drop)]
+pub struct Impl {
+    pub arguments: Vec<Type>,
+    /// It has a parameter that isn't a plain lifetime, or a bound of one.
+    pub is_bounded: bool,
+    /// The exact MIR function implementing `from` or `try_from`.
+    pub method_path: String,
+    pub module: String,
+    pub trait_name: String,
+    /// `TryFrom::Error`, when this is a fallible conversion.
+    pub error: Option<Type>,
+    pub ty: Type,
+}
+
+#[derive(Clone, Default, PartialEq, Drop)]
+pub struct Declaration {
+    /// By its own mark or its crate's, of which `source` only has the first.
+    pub is_total: bool,
+    /// Its lines, without the body.
+    pub source: Vec<String>,
+}
+
+#[derive(Clone, Default, Drop)]
+pub struct Interface {
+    pub functions: BTreeMap<String, Signature>,
+    /// The public functions of the crates it uses that its exports, conversions and destructors reach, exported or not. What only a type
+    /// of the interface leads to is in its MIR and not here. A Rust function can stand in for one, and has to
+    /// do what this says. One that isn't here, such as a trait's method or what a macro makes, has no declaration that could be compared.
+    pub declared: BTreeMap<String, Declaration>,
+    /// The compiler's names in MIR of `Drop` and the closures' traits.
+    pub drop_trait: String,
+    pub fn_trait: String,
+    pub fn_mut_trait: String,
+    /// Layout-sensitive constructs by crate, including uses folded before MIR.
+    pub needs_64bit: Vec<String>,
+    pub impls: Vec<Impl>,
+    /// The functions that one of our crates only declares, in a foreign Rattle block. Whoever defines one is a stranger to that
+    /// crate, whose proof takes the contract as given. MIR has the definition, by the path that [`declared`] gives.
+    pub imports: BTreeMap<String, Signature>,
+    pub name: String,
+    /// What the crate's `targets` attribute names. A package has it beside the interface.
+    pub targets: BTreeMap<String, Vec<String>>,
+    pub types: BTreeMap<String, Shape>,
+}
+
+/// MIR adds the foreign ABI keyword to the last path component.
+pub fn declared(path: &str) -> String {
+    let (mut result, name) = match path.rsplit_once("::") {
+        Some((module, name)) => (format!("{module}::"), name),
+        None => (String::new(), path),
+    };
+    for byte in crate::modules::FOREIGN_KEYWORD {
+        result.push(char::from(byte));
+    }
+    result.push('-');
+    result.push_str(name);
+    result
+}
+
+/// Whether the source leaves this lifetime out, or writes `'_`.
+pub fn is_elided(lifetime: &str) -> bool {
+    let number = lifetime.strip_prefix("'_");
+    number.is_some_and(|it| it.bytes().all(|it| it.is_ascii_digit()))
+}
+
+/// The last name of a path.
+fn last(path: &str) -> &str {
+    path.rsplit("::").next().unwrap_or(path)
+}
+
+impl Signature {
+    /// Fails if Rust would take a lifetime that the result leaves out for another than Rattle did, as it can if an alias or
+    /// `Self` has it.
+    pub fn check_elided(&self) -> Result<(), String> {
+        Self::check_lifetimes(
+            self.receiver.as_ref(),
+            self.parameters.iter().map(|it| &it.ty).collect(),
+            &self.result,
+            self.owner.as_ref(),
+        )
+    }
+
+    /// A conversion's method is identified by its impl. It is not an exported free function.
+    pub fn check_conversion(
+        argument: &Type,
+        result: &Type,
+        error: Option<&Type>,
+    ) -> Result<(), String> {
+        for ty in [result].into_iter().chain(error) {
+            Self::check_lifetimes(None, vec![argument], ty, None)?;
+        }
+        Ok(())
+    }
+
+    fn check_lifetimes<'a>(
+        receiver: Option<&'a Type>,
+        parameters: Vec<&'a Type>,
+        result: &Type,
+        owner: Option<&Owner>,
+    ) -> Result<(), String> {
+        let all: Vec<_> = receiver
+            .into_iter()
+            .chain(parameters)
+            .flat_map(Type::lifetimes)
+            .filter(|it| !it.starts_with("'^"))
+            .collect();
+        let of_rust = match (receiver, &all[..]) {
+            (Some(Type::Reference { lifetime, .. }), _) => Some(lifetime.as_str()),
+            (_, [only]) => Some(*only),
+            _ => None,
+        };
+        let mut left = vec![result];
+        while let Some(it) = left.pop() {
+            if owner.is_some_and(|own| own.ty == *it) {
+                continue;
+            }
+            let own = match it {
+                Type::Reference { lifetime, .. } => std::slice::from_ref(lifetime),
+                Type::Named { lifetimes, .. } => lifetimes,
+                _ => &[],
+            };
+            if own
+                .iter()
+                .any(|it| is_elided(it) && of_rust != Some(it.as_str()))
+            {
+                return Err(format!(
+                    "its result `{}` has a lifetime without a name, which Rust would take for another. Give it one",
+                    result.source()
+                ));
+            }
+            left.extend(it.parts());
+        }
+        Ok(())
+    }
+}
+
+impl Type {
+    /// The types that it names, in the order of its text.
+    pub fn parts(&self) -> Vec<&Type> {
+        match self {
+            Type::Reference { target: it, .. }
+            | Type::Pointer { target: it, .. }
+            | Type::MaybeUninit(it) => vec![it],
+            Type::Array(element, len) => vec![element, len],
+            Type::Tuple(all) | Type::Named { arguments: all, .. } => all.iter().collect(),
+            Type::Dyn(bounds) => bounds.iter().flat_map(Bound::parts).collect(),
+            Type::Unit
+            | Type::Never
+            | Type::Scalar(_)
+            | Type::Float(_)
+            | Type::MaybeNan(_)
+            | Type::Number(_)
+            | Type::Parameter(_)
+            | Type::Other(_) => Vec::new(),
+        }
+    }
+
+    /// Whether this or a part of it is so.
+    pub fn any(&self, test: &(impl Fn(&Type) -> bool + Unconditional)) -> bool {
+        test(self) || self.parts().into_iter().any(|it| it.any(test))
+    }
+
+    /// The path of a type that is no reference or parameter.
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Type::Named { path, .. } => Some(path),
+            _ => None,
+        }
+    }
+
+    /// The arguments but for the allocator that each `Vec` has.
+    pub(crate) fn own_arguments(arguments: &[Type]) -> &[Type] {
+        match arguments {
+            [own @ .., Type::Named { path, .. }] if path == GLOBAL => own,
+            _ => arguments,
+        }
+    }
+
+    /// Each lifetime in it, in the order of its text.
+    pub fn lifetimes(&self) -> Vec<&str> {
+        let own: Vec<&String> = match self {
+            Type::Reference { lifetime, .. } => vec![lifetime],
+            Type::Named { lifetimes, .. } => lifetimes.iter().collect(),
+            _ => Vec::new(),
+        };
+        let own = own.into_iter().map(String::as_str);
+        let parts = self.parts().into_iter();
+        own.chain(parts.flat_map(Type::lifetimes)).collect()
+    }
+}
+
+/// How Rattle's source would write it, for messages.
+impl Type {
+    pub fn source(&self) -> String {
+        match self {
+            Type::Unit => "()".into(),
+            Type::Never => "!".into(),
+            Type::Scalar(it) | Type::Parameter(it) | Type::Other(it) => it.clone(),
+            Type::Float(it) => it.rust().into(),
+            Type::MaybeNan(it) => format!("MaybeNan<{}>", it.rust()),
+            Type::Reference {
+                access,
+                lifetime,
+                target,
+            } => {
+                let prefix = match access {
+                    Access::Shared => "",
+                    Access::Unique => "mut ",
+                    Access::Pinned => "pin mut ",
+                    Access::Owning => "own ",
+                    Access::OwningPinned => "pin own ",
+                };
+                format!("&{}{prefix}{}", lifetime_text(lifetime), target.source())
+            }
+            Type::Pointer { is_mutable, target } => {
+                let access = if *is_mutable { "mut" } else { "const" };
+                format!("*{access} {}", target.source())
+            }
+            Type::Array(element, len) => format!("[{}; {}]", element.source(), len.source()),
+            Type::MaybeUninit(it) => format!("MaybeUninit<{}>", it.source()),
+            Type::Tuple(all) => match all.as_slice() {
+                [it] => format!("({},)", it.source()),
+                _ => format!("({})", joined(all)),
+            },
+            Type::Number(it) => it.to_string(),
+            Type::Named {
+                arguments,
+                lifetimes,
+                path,
+            } => {
+                let mut names = Vec::new();
+                for name in lifetimes {
+                    if !is_elided(name) && !name.starts_with("'^") {
+                        names.push(name.clone());
+                    }
+                }
+                let arguments = Self::own_arguments(arguments);
+                let access = match path.as_str() {
+                    SLICE | STR | DYN => "",
+                    MUT_SLICE | MUT_DYN => "mut ",
+                    _ => {
+                        for ty in arguments {
+                            names.push(ty.source());
+                        }
+                        let name = last(path);
+                        if names.is_empty() {
+                            return name.into();
+                        }
+                        return format!("{name}<{}>", names.join(", "));
+                    }
+                };
+                let lifetime = names.first().map_or(String::new(), |it| lifetime_text(it));
+                let target = match (path.as_str(), arguments) {
+                    (STR, _) => "str".to_owned(),
+                    (SLICE | MUT_SLICE, [it]) => format!("[{}]", it.source()),
+                    (_, [it]) => format!("({})", it.source()),
+                    _ => last(path).to_owned(),
+                };
+                format!("&{lifetime}{access}{target}")
+            }
+            Type::Dyn(bounds) => {
+                let bounds: Vec<String> = bounds.iter().map(|it| it.source()).collect();
+                format!("dyn {}", bounds.join(" + "))
+            }
+        }
+    }
+}
+
+fn lifetime_text(it: &str) -> String {
+    if is_elided(it) || it.starts_with("'^") {
+        String::new()
+    } else {
+        format!("{it} ")
+    }
+}
+
+impl Bound {
+    pub fn source(&self) -> String {
+        let name = last(&self.path);
+        match (self.closure(), self.bindings.as_slice()) {
+            (Some(takes), []) | (Some(takes), [(_, Type::Unit)]) =>
+                format!("{name}({})", joined(takes)),
+            (Some(takes), [(_, gives)]) =>
+                format!("{name}({}) -> {}", joined(takes), gives.source()),
+            _ if self.arguments.is_empty() => name.to_owned(),
+            _ => format!("{name}<{}>", joined(&self.arguments)),
+        }
+    }
+}
+
+impl Bound {
+    fn parts(&self) -> Vec<&Type> {
+        let given = self.bindings.iter().map(|it| &it.1);
+        self.arguments.iter().chain(given).collect()
+    }
+
+    /// What it takes, if it is the trait of a closure.
+    pub fn closure(&self) -> Option<&[Type]> {
+        let is_closure = matches!(
+            self.path.as_str(),
+            "core::ops::Fn" | "core::ops::FnMut" | "core::ops::FnOnce"
+        );
+        match self.arguments.last() {
+            Some(Type::Tuple(all)) if is_closure => Some(all),
+            Some(Type::Unit) if is_closure => Some(&[]),
+            _ => None,
+        }
+    }
+}
+
+fn joined(all: &[Type]) -> String {
+    let all: Vec<String> = all.iter().map(|it| it.source()).collect();
+    all.join(", ")
+}

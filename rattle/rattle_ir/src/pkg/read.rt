@@ -1,0 +1,730 @@
+//! Strict object readers. Even nullable fields must occur exactly once.
+use super::input::{Input, Read, array, object};
+use super::Result;
+use snek_json::Event;
+
+macro_rules! record {
+    ($input:ident, $event:ident, $constructor:path, { $($field:ident : $key:literal),* } $(, $extra:ident = $init:expr)?) => {{
+        object($event)?;
+        $(let mut $field = None;)*
+        while let Some(key) = $input.key()? {
+            match key.as_str() {
+                $($key => $input.field(&mut $field, $key)?,)*
+                unknown => return Err(format!("unknown field {unknown}")),
+            }
+        }
+        $constructor {
+            $($field: $field.ok_or_else(|| format!("missing field {}", $key))?,)*
+            $($extra: $init,)?
+        }
+    }};
+}
+
+mod mir {
+    use super::*;
+    use super::super::wire::*;
+
+    impl<'a> Read<'a> for Item<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "function" => Self::Function(input.read()?),
+                "type" => Self::Type(input.read()?),
+                "impl" => Self::Impl(input.read()?),
+                "static" => Self::Static(input.read()?),
+                "thread_local" => Self::ThreadLocal(input.read()?),
+                "missing" => Self::Missing(input.read()?),
+                unknown => return Err(format!("unknown Item variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Function<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { body: "body", entry: "entry", generics: "generics", hint: "hint", name: "name", parameters: "parameters", result: "result", variables: "variables" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Generics<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(record!(input, event, Self, { parameters: "parameters", terms: "terms" }))
+        }
+    }
+
+    impl<'a> Read<'a> for Term<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "type" => Self::Type(input.read()?),
+                "fixed_array" => {
+                    array(input.event()?)?;
+                    let value = Self::FixedArray(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "fixed_simd" => {
+                    array(input.event()?)?;
+                    let value = Self::FixedSimd(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "simd" => {
+                    array(input.event()?)?;
+                    let value = Self::Simd(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "maybe_uninit" => Self::MaybeUninit(input.read()?),
+                "named" => {
+                    array(input.event()?)?;
+                    let value = Self::Named(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "impl" => {
+                    array(input.event()?)?;
+                    let value = Self::Impl(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "apply" => {
+                    array(input.event()?)?;
+                    let value = Self::Apply(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "const" => Self::Const(input.read()?),
+                "array" => {
+                    array(input.event()?)?;
+                    let value = Self::Array(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "part" => {
+                    array(input.event()?)?;
+                    let value = Self::Part(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                unknown => return Err(format!("unknown Term variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Definition<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { align: "align", discriminants: "discriminants", generics: "generics", hides_niche: "hides_niche", name: "name", orders: "orders", tag: "tag", valid: "valid", variants: "variants" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Impl<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { constants: "constants", generics: "generics", methods: "methods", name: "name", parts: "parts", trait_name: "trait" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for ImplConstant<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "static" => Self::Static(input.read()?),
+                "forwarded" => {
+                    array(input.event()?)?;
+                    let value = Self::Forwarded(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "parameter" => Self::Parameter(input.read()?),
+                unknown => return Err(format!("unknown ImplConstant variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Static<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { initial: "initial", name: "name", terms: "terms", ty: "type", writable: "writable" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for ThreadLocal<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(record!(input, event, Self, { name: "name", terms: "terms", ty: "type" }))
+        }
+    }
+
+    impl<'a> Read<'a> for Constant<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "scalar" => {
+                    array(input.event()?)?;
+                    let value = Self::Scalar(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "construct" => {
+                    array(input.event()?)?;
+                    let value = Self::Construct(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "bytes" => {
+                    array(input.event()?)?;
+                    let value = Self::Bytes(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "function" => {
+                    array(input.event()?)?;
+                    let value = Self::Function(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "table" => Self::Table(input.read()?),
+                "static" => {
+                    array(input.event()?)?;
+                    let value = Self::Static(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "repeat" => {
+                    array(input.event()?)?;
+                    let value = Self::Repeat(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                unknown => return Err(format!("unknown Constant variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Statement<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "unreachable" => Ok(Self::Unreachable),
+                    unknown => Err(format!("unknown Statement word {unknown}")),
+                };
+            }
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "assign" => {
+                    array(input.event()?)?;
+                    let value = Self::Assign(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "store" => {
+                    array(input.event()?)?;
+                    let value = Self::Store(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "call" => {
+                    array(input.event()?)?;
+                    let value = Self::Call(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "with_storage" => {
+                    array(input.event()?)?;
+                    let value = Self::WithStorage(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "cond" => {
+                    array(input.event()?)?;
+                    let value = Self::Cond(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "switch" => {
+                    array(input.event()?)?;
+                    let value = Self::Switch(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "block" => Self::Block(input.read()?),
+                "loop" => Self::Loop(input.read()?),
+                "exit" => Self::Exit(input.read()?),
+                "return" => Self::Return(input.read()?),
+                "bulk" => {
+                    array(input.event()?)?;
+                    let value = Self::Bulk(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "read_constant" => {
+                    array(input.event()?)?;
+                    let value = Self::ReadConstant(
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                    );
+                    input.end_array()?;
+                    value
+                },
+                "with_witness" => Self::WithWitness(input.read()?),
+                "label" => Self::Label(input.read()?),
+                "abort" => Self::Abort(input.read()?),
+                "vector" => {
+                    array(input.event()?)?;
+                    let value = Self::Vector(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                unknown => return Err(format!("unknown Statement variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Opened<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { body: "body", first: "first", table: "table", terms: "terms", trait_name: "trait", variables: "variables", witness: "witness" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Vector<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "each_lane" => Self::EachLane(input.read()?),
+                "all_ones_if" => Self::AllOnesIf(input.read()?),
+                "from_array" => Self::FromArray(input.read()?),
+                "to_array" => Self::ToArray(input.read()?),
+                "to_bitmask" => Self::ToBitmask(input.read()?),
+                "select" => {
+                    array(input.event()?)?;
+                    let value = Self::Select(
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                    );
+                    input.end_array()?;
+                    value
+                },
+                "fold" => {
+                    array(input.event()?)?;
+                    let value = Self::Fold(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "shuffle" => {
+                    array(input.event()?)?;
+                    let value = Self::Shuffle(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "swizzle" => {
+                    array(input.event()?)?;
+                    let value = Self::Swizzle(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "sha256_rounds" => {
+                    array(input.event()?)?;
+                    let value = Self::Sha256Rounds(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "sha256_schedule" => Self::Sha256Schedule(input.read()?),
+                "other" => Self::Other(input.read()?),
+                unknown => return Err(format!("unknown Vector variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Callee<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "function" => {
+                    array(input.event()?)?;
+                    let value = Self::Function(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "method" => {
+                    array(input.event()?)?;
+                    let value = Self::Method(
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                    );
+                    input.end_array()?;
+                    value
+                },
+                "indirect" => Self::Indirect(input.read()?),
+                "indirect_c" => Self::IndirectC(input.read()?),
+                unknown => return Err(format!("unknown Callee variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Rvalue<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "operand" => Self::Operand(input.read()?),
+                "unary" => {
+                    array(input.event()?)?;
+                    let value = Self::Unary(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "binary" => {
+                    array(input.event()?)?;
+                    let value = Self::Binary(
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                    );
+                    input.end_array()?;
+                    value
+                },
+                "cast" => {
+                    array(input.event()?)?;
+                    let value = Self::Cast(
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                    );
+                    input.end_array()?;
+                    value
+                },
+                "construct" => {
+                    array(input.event()?)?;
+                    let value = Self::Construct(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "extract" => {
+                    array(input.event()?)?;
+                    let value = Self::Extract(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "variant_of" => Self::VariantOf(input.read()?),
+                "load" => Self::Load(input.read()?),
+                "address_of" => Self::AddressOf(input.read()?),
+                "variant_at" => Self::VariantAt(input.read()?),
+                "size_of" => Self::SizeOf(input.read()?),
+                "align_of" => Self::AlignOf(input.read()?),
+                "function_pointer" => Self::FunctionPointer(input.read()?),
+                "static_pointer" => Self::StaticPointer(input.read()?),
+                "thread_local_pointer" => Self::ThreadLocalPointer(input.read()?),
+                "c_function_pointer" => Self::CFunctionPointer(input.read()?),
+                "table_pointer" => Self::TablePointer(input.read()?),
+                "const_value" => Self::ConstValue(input.read()?),
+                "size_from" => Self::SizeFrom(input.read()?),
+                "align_from" => Self::AlignFrom(input.read()?),
+                "is_same" => {
+                    array(input.event()?)?;
+                    let value = Self::IsSame(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "mul_add" => {
+                    array(input.event()?)?;
+                    let value = Self::MulAdd(
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                        input.read()?,
+                    );
+                    input.end_array()?;
+                    value
+                },
+                "choose_bits" => {
+                    array(input.event()?)?;
+                    let value = Self::ChooseBits(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "intrinsic" => {
+                    array(input.event()?)?;
+                    let value = Self::Intrinsic(input.read()?, input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                unknown => return Err(format!("unknown Rvalue variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Place<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { pointer: "pointer", projections: "projections", ty: "type" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Projection<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "unaligned" => Ok(Self::Unaligned),
+                    unknown => Err(format!("unknown Projection word {unknown}")),
+                };
+            }
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "field" => {
+                    array(input.event()?)?;
+                    let value = Self::Field(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "element" => Self::Element(input.read()?),
+                "further" => Self::Further(input.read()?),
+                unknown => return Err(format!("unknown Projection variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Bits {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            let word = <&str>::read(input, event)?;
+            word.parse()
+                .map(Bits)
+                .map_err(|_| format!("invalid constant bits {word}"))
+        }
+    }
+
+    impl<'a> Read<'a> for Operand<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if matches!(event, Event::Unsigned(_)) {
+                return Ok(Self::Copy(usize::read(input, event)?));
+            }
+            let (ty, bits) = Read::read(input, event)?;
+            Ok(Self::Constant(ty, bits))
+        }
+    }
+
+    impl<'a> Read<'a> for Generic<'a> {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if matches!(event, Event::Unsigned(_)) {
+                return Ok(Self::Known(usize::read(input, event)?));
+            }
+            let (table, part) = Read::read(input, event)?;
+            Ok(Self::Table(table, part))
+        }
+    }
+}
+
+mod public {
+    use super::*;
+    use crate::interface::*;
+    use crate::syntax::Format;
+
+    impl<'a> Read<'a> for Type {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "unit" => Ok(Self::Unit),
+                    "never" => Ok(Self::Never),
+                    unknown => Err(format!("unknown Type word {unknown}")),
+                };
+            }
+            let tag = input.tag(event)?;
+            let value = match tag.as_str() {
+                "scalar" => Self::Scalar(input.read()?),
+                "float" => Self::Float(input.read()?),
+                "maybe_nan" => Self::MaybeNan(input.read()?),
+                "reference" => {
+                    let event = input.event()?;
+                    record!(input, event, Self::Reference, { access: "access", lifetime: "lifetime", target: "target" })
+                },
+                "pointer" => {
+                    let event = input.event()?;
+                    record!(input, event, Self::Pointer, { is_mutable: "is_mutable", target: "target" })
+                },
+                "array" => {
+                    array(input.event()?)?;
+                    let value = Self::Array(input.read()?, input.read()?);
+                    input.end_array()?;
+                    value
+                },
+                "maybe_uninit" => Self::MaybeUninit(input.read()?),
+                "tuple" => Self::Tuple(input.read()?),
+                "number" => Self::Number(input.read()?),
+                "named" => {
+                    let event = input.event()?;
+                    record!(input, event, Self::Named, { arguments: "arguments", lifetimes: "lifetimes", path: "path" })
+                },
+                "dyn" => Self::Dyn(input.read()?),
+                "parameter" => Self::Parameter(input.read()?),
+                "other" => Self::Other(input.read()?),
+                unknown => return Err(format!("unknown Type variant {unknown}")),
+            };
+            input.end_object()?;
+            Ok(value)
+        }
+    }
+
+    impl<'a> Read<'a> for Access {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "shared" => Ok(Self::Shared),
+                    "unique" => Ok(Self::Unique),
+                    "pinned" => Ok(Self::Pinned),
+                    "owning" => Ok(Self::Owning),
+                    "owning_pinned" => Ok(Self::OwningPinned),
+                    unknown => Err(format!("unknown Access word {unknown}")),
+                };
+            }
+            Err("expected Access word".into())
+        }
+    }
+
+    impl<'a> Read<'a> for Bound {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { arguments: "arguments", bindings: "bindings", path: "trait" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Owner {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(record!(input, event, Self, { lifetimes: "lifetimes", ty: "type" }))
+        }
+    }
+
+    impl<'a> Read<'a> for Parameter {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(record!(input, event, Self, { name: "name", ty: "type" }))
+        }
+    }
+
+    impl<'a> Read<'a> for Signature {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { clauses: "clauses", docs: "docs", generics: "generics", is_total: "is_total", is_unsafe: "is_unsafe", lifetimes: "lifetimes", owner: "owner", parameters: "parameters", receiver: "receiver", result: "result", source: "source" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Form {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "unit" => Ok(Self::Unit),
+                    "tuple" => Ok(Self::Tuple),
+                    "named" => Ok(Self::Named),
+                    unknown => Err(format!("unknown Form word {unknown}")),
+                };
+            }
+            Err("expected Form word".into())
+        }
+    }
+
+    impl<'a> Read<'a> for Variant {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { docs: "docs", fields: "fields", form: "form", ghosts: "ghosts", name: "name" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Field {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { docs: "docs", is_public: "is_public", name: "name", ty: "type" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Variance {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "covariant" => Ok(Self::Covariant),
+                    "contravariant" => Ok(Self::Contravariant),
+                    "invariant" => Ok(Self::Invariant),
+                    unknown => Err(format!("unknown Variance word {unknown}")),
+                };
+            }
+            Err("expected Variance word".into())
+        }
+    }
+
+    impl<'a> Read<'a> for Shape {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { derives: "derives", docs: "docs", drop: "drop", is_derived_drop: "is_derived_drop", exposed: "exposed", fields: "fields", c_order: "c_order", generics: "generics", ghosts: "ghosts", has_owns: "has_owns", implements: "implements", is_non_exhaustive: "is_non_exhaustive", is_send: "is_send", is_sync: "is_sync", lifetimes: "lifetimes", variances: "variances", reprs: "reprs", variants: "variants" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Impl {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { arguments: "arguments", is_bounded: "is_bounded", method_path: "method_path", module: "module", trait_name: "trait", error: "error", ty: "type" }),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Declaration {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(record!(input, event, Self, { is_total: "is_total", source: "source" }))
+        }
+    }
+
+    impl<'a> Read<'a> for Interface {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(
+                record!(input, event, Self, { functions: "functions", declared: "declared", drop_trait: "drop_trait", fn_trait: "fn_trait", fn_mut_trait: "fn_mut_trait", needs_64bit: "needs_64bit", impls: "impls", imports: "imports", name: "name", types: "types" }, targets = std::collections::BTreeMap::new()),
+            )
+        }
+    }
+
+    impl<'a> Read<'a> for Format {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            if let Event::String(word) = event {
+                return match word.as_str() {
+                    "f32" => Ok(Self::F32),
+                    "f64" => Ok(Self::F64),
+                    unknown => Err(format!("unknown Format word {unknown}")),
+                };
+            }
+            Err("expected Format word".into())
+        }
+    }
+}

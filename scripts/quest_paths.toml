@@ -261,6 +261,9 @@ glue = ["c"]
 [emit]
 files = ["rattle/**/mir/**", "rattle/**/snek.toml"]
 
+[ir-corpus]
+files = ["mir2llvm/tests/*.mir", "rattle/**/mir/**"]
+
 [manifest-corpus]
 files = ["**/Cargo.toml", "**/snek.toml", "Cargo.toml", "snek.toml"]
 

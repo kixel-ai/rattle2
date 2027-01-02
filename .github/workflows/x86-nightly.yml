@@ -33,6 +33,8 @@ jobs:
           --only mir2llvm --only mir2llvm-fuzz --only mir2llvm-fuzz-rt
           --only snek-ffi-c --only snek-ffi-libraries --only snek-ffi-python
           --only snek-ffi-kotlin --only snek-ffi-javascript
+      - name: Check the LLVM-free snek-rs package
+        run: exec nix develop --command quest gate nix build --no-link .#checks.x86_64-linux.snek-rs-closure
       - name: Run x86-64 SIMD targets
         run: exec nix develop --command rattle/snek.sh test --strict-targets --target avx2 --target no-avx2 --target no-fma
       - name: Resolve the last green x86-64 nightly on main

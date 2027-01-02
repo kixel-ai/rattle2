@@ -48,11 +48,18 @@
           checks.snek-rs-closure =
             pkgs.runCommand "snek-rs-closure"
               {
+                full = pkgs.closureInfo { rootPaths = [ snek ]; };
                 closure = pkgs.closureInfo { rootPaths = [ snek-rs ]; };
               }
               ''
-                grep -Eiv '^${builtins.storeDir}/[^-]+-.*(llvm|clang|lld|binaryen)' "$closure/store-paths" > "$out"
+                pattern='^${builtins.storeDir}/[^-]+-.*(llvm|clang|lld|binaryen)'
+                grep -Ei "$pattern" "$full/store-paths"
+                grep -Eiv "$pattern" "$closure/store-paths" > "$out"
                 diff -u "$closure/store-paths" "$out"
+                for cmd in js c ffi; do
+                  if ${snek-rs}/bin/snek "$cmd" 2>error; then exit 1; fi
+                  grep -F "snek $cmd requires LLVM support" error
+                done
               '';
           packages = {
             inherit snek snek-rs;

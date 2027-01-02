@@ -11,6 +11,7 @@
   curl,
   git,
   gnutar,
+  gzip,
   python3,
   version,
   withLlvm ? true,
@@ -21,7 +22,7 @@ let
     curl
     git
     gnutar
-    python3
+    (if withLlvm then python3 else gzip)
   ];
   rust = rust-bin.stable.${toolchain}.minimal;
 in

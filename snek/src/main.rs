@@ -2635,6 +2635,21 @@ fn main() -> ExitCode {
         Cli::try_parse()
     }
     .unwrap_or_else(|error| {
+        #[cfg(not(feature = "llvm"))]
+        let error = {
+            use clap::error::{ContextKind, ContextValue};
+            let mut error = error;
+            if let Some(ContextValue::String(name)) = error.get(ContextKind::InvalidSubcommand)
+                && matches!(name.as_str(), "js" | "c" | "ffi")
+            {
+                let tip = format!("snek {name} requires LLVM support. Use the full snek package.");
+                error.insert(
+                    ContextKind::Suggested,
+                    ContextValue::StyledStrs(vec![tip.into()]),
+                );
+            }
+            error
+        };
         if error.use_stderr() {
             json_error(&error.to_string());
         }

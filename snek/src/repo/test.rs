@@ -815,7 +815,7 @@ fn the_sources_of_foreign_code_are_all_that_git_would_have() {
         fs::remove_file(repo.root.join(path)).unwrap();
     }
     let (left, missing) = read(&["native"]).unwrap();
-    assert_eq!(missing, ["rattle/p/image.sh", "rattle/p/p.axioms"]);
+    assert_eq!(missing, ["rattle/p/image.sh"]);
     assert_eq!((left.sources.len(), left.axioms.1), (1, None));
 }
 

@@ -264,11 +264,13 @@ fn a_foreign_declaration_can_not_be_hidden() {
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_hosted_program_stays_conditional_after_removing_the_last_extern() {
     let world = World::new(TWO);
+    fs::write(world.disk.path().join("top/list.axioms"), b"").unwrap();
+    let digest = world.host.store.add_bytes(b"").unwrap();
     let (plan, asks) = world.plan(
         &world.crates(2),
         &Mode::HostedLinked {
             executable: None,
-            committed: ("list.axioms".into(), None),
+            committed: ("list.axioms".into(), Some(digest)),
         },
     );
     let (said, passed) = world.says(&plan, &asks, Action::Prove);

@@ -441,6 +441,10 @@ fn only_the_committed_axioms_pass() -> Result<()> {
     let listed = "head\n\naxiom a::f\n    pub fn f();\n";
     let committed = "head\n\naxiom a::f\n    // Why: it does.\n    pub fn f();\n";
     let mut text = String::new();
+    assert_eq!(run::axioms(&work, &["tmp/committed".into()], &mut text)?, 1);
+    assert!(text.contains("tmp/committed is missing"));
+    text.clear();
+    fs::write(work.path("tmp/committed"), "")?;
     assert_eq!(run::axioms(&work, &["tmp/committed".into()], &mut text)?, 0);
     fs::write(work.path("tmp/listed"), listed)?;
     fs::write(work.path("tmp/committed"), committed)?;

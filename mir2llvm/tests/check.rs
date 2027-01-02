@@ -275,6 +275,12 @@ fn prepare(
     // The same versions as everywhere else.
     std::fs::copy(root.join("Cargo.lock"), folder.join("Cargo.lock"))
         .map_err(|it| it.to_string())?;
+    // Nothing else has to have built these packages here, and only the locked versions may come. It needs no network once they have.
+    let mut fetch = Command::new("cargo");
+    fetch
+        .args(["fetch", "--locked", "--target", "host-tuple"])
+        .current_dir(root);
+    tools::run_within(&mut fetch, Duration::from_secs(1200))?;
     let mut cargo = Command::new("cargo");
     cargo.args([
         "test",

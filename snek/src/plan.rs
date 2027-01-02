@@ -1317,13 +1317,17 @@ impl Plan {
                 (format!("crates/{}/{file}", last.name()), From::File(digest))
             }),
         );
-        for it in crates.iter().filter(|it| it.folder != last.folder) {
-            let Some(planned) = below.iter().find(|planned| planned.name == it.name()) else {
-                continue;
-            };
+        for (it, planned) in crates.iter().zip(below) {
             let root = root_of(it, Role::Library);
             let interface = planned.file("rti");
-            command.extend([planned.name.clone(), root, interface.clone()]);
+            let expansion = planned.file("expansion");
+            command.extend([
+                planned.name.clone(),
+                root,
+                expansion.clone(),
+                interface.clone(),
+            ]);
+            inputs.insert(expansion, From::Step(self.expansion(it, planned, below)));
             inputs.extend(it.below("src").into_iter().map(|(file, digest)| {
                 (format!("crates/{}/{file}", it.name()), From::File(digest))
             }));
@@ -1368,14 +1372,15 @@ impl Plan {
         self.aim(&last.folder, Claim::Unproved, vec![step, hosted]);
     }
 
-    /// Expands a program root for a full `mirtext package` invocation.
-    fn expansion(&mut self, last: &Crate, own: &Planned, below: &[Planned]) -> StepId {
+    /// Every crate can define private ownership in a macro. Expand each
+    /// against its own dependencies, sharing the step across programs.
+    fn expansion(&mut self, last: &Crate, own: &Planned, all: &[Planned]) -> StepId {
         let expansion = own.file("expansion");
         let mut draft = Draft::new(Kind::Expand, "expand", own, &expansion);
         draft.named(own, &[]);
-        source_words(&mut draft, below);
+        source_words(&mut draft, &below(last, all));
         draft
-            .add(vec![root_of(last, Role::Program)])
+            .add(vec![root_of(last, own.role)])
             .sees(&at(last), last.below("src"));
         self.push(draft.done(vec![expansion]))
     }
@@ -1756,13 +1761,7 @@ impl Plan {
         };
 
         let expansion = own.file("expansion");
-        let mut draft = Draft::new(Kind::Expand, "expand", &own, &expansion);
-        draft.named(&own, &[]);
-        source_words(&mut draft, below);
-        draft
-            .add(vec![root_of(last, Role::Program)])
-            .sees(&at(last), last.below("src"));
-        let expanded = self.push(draft.done(vec![expansion.clone()]));
+        let expanded = self.expansion(last, &own, below);
 
         let mirtext = self.tool("mirtext", tools);
         let printed = own.file("printed");
@@ -1797,9 +1796,11 @@ impl Plan {
             .reads(own.interface, own.file("rti"))
             .reads(Some(expanded), expansion)
             .reads(Some(mirtext), "proofs/mirtext".to_owned());
-        // `mirtext` says what the public types of those are too.
-        for it in below {
-            draft.reads(it.interface, it.file("rti"));
+        for (it, planned) in crates.iter().zip(below) {
+            let expanded = self.expansion(it, planned, below);
+            draft
+                .reads(planned.interface, planned.file("rti"))
+                .reads(Some(expanded), planned.file("expansion"));
         }
         let outputs = slices.iter().map(|it| it.2.clone());
         let print = self.push(draft.done([printed.clone()].into_iter().chain(outputs).collect()));

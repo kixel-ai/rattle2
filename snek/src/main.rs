@@ -406,6 +406,15 @@ enum Task {
         #[arg(long, conflicts_with_all = ["can_prove", "llvm"])]
         all: bool,
     },
+    /// Stage the tested printing helpers at bootstrap or for the offline corpus sandbox.
+    #[command(hide = true)]
+    StagePrinters {
+        #[command(flatten)]
+        selection: Selection,
+        mirtext: snek::Digest,
+        interpret: snek::Digest,
+        out: PathBuf,
+    },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
     /// Test the Rust of our crates, and those that use it, on this host, on others that it can be, and with sanitizers
@@ -1333,6 +1342,11 @@ impl Host {
     /// stale helper must never move the proofs into the Rust driver.
     fn printing_tools(&self, policy: Policy) -> Result<Tools> {
         let mut tools = self.tools.clone();
+        // Only printing needs to work without LLVM. Hosted builds and their
+        // status lookups must have the same plan with either runner.
+        if let Some(program) = &self.runner {
+            tools.hosted_helpers.extend(program.printers.clone());
+        }
         let mut plan = Plan::new().for_hosted(true);
         let helpers = plan.printing_helpers(&tools);
         if !helpers.is_empty() {
@@ -2470,6 +2484,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         #[cfg(not(feature = "llvm"))]
         Task::Toolchain { selection, .. } => cmd::host::toolchain(selection),
+        Task::StagePrinters {
+            selection,
+            mirtext,
+            interpret,
+            out,
+        } => cmd::host::stage_printers(&selection, [mirtext, interpret], &out),
         Task::Pins { name } => cmd::host::pins(name),
         #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {

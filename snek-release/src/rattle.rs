@@ -5,10 +5,10 @@
 //! falling back to the Rust-side checker.
 
 use anyhow::{Context, Result, bail, ensure};
-use rattle_ir::pkg::{self, Package};
+use rattle_ir::pkg::Package;
 use semver::Version;
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use snek_semver::Baseline;
 use snek_semver::{self, Finding as InterfaceFinding};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -142,21 +142,10 @@ pub fn check(
                     ));
                     continue;
                 }
-                Baseline::Loaded(package) | Baseline::Third(package) => *package,
-                Baseline::First(package) => {
-                    baseline_schema = Some(1);
-                    report.notes.push(format!(
-                        "{}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error, a Drop by derive_where or #[non_exhaustive], so those aren't compared",
-                        krate.name
-                    ));
-                    *package
-                }
-                Baseline::Second(package) => {
-                    baseline_schema = Some(2);
-                    report.notes.push(format!(
-                        "{}: its baseline has schema 2, which predates #[non_exhaustive] metadata, so gains are not compared",
-                        krate.name
-                    ));
+                Baseline::Loaded(package) => *package,
+                Baseline::Historical { version, package } => {
+                    baseline_schema = Some(version);
+                    report.notes.push(Baseline::note(&krate.name, version));
                     *package
                 }
             };
@@ -529,18 +518,6 @@ fn to_finding(finding: InterfaceFinding) -> Finding {
     }
 }
 
-enum Baseline {
-    Loaded(Box<Package>),
-    /// Of schema 1, which only a baseline may have.
-    First(Box<Package>),
-    /// Of schema 2, which omitted non-exhaustive metadata.
-    Second(Box<Package>),
-    Third(Box<Package>),
-    OlderSchema {
-        version: u32,
-    },
-}
-
 fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
     let mut manifests = Vec::new();
     if package.join("snek.toml").is_file() {
@@ -687,12 +664,11 @@ fn load(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<Package> {
         fs::write(temporary.path(), &packed)?;
         temporary.persist(&path).map_err(|error| error.error)?;
     }
-    match load_bytes(&json)? {
+    match Baseline::read(&json).map_err(anyhow::Error::msg)? {
         Baseline::Loaded(package) => Ok(*package),
-        Baseline::First(_) => bail!("MIR package uses older schema 1"),
-        Baseline::Second(_) => bail!("MIR package uses older schema 2"),
-        Baseline::Third(_) => bail!("MIR package uses older schema 3"),
-        Baseline::OlderSchema { version } => bail!("MIR package uses older schema {version}"),
+        Baseline::Historical { version, .. } | Baseline::OlderSchema { version } => {
+            bail!("MIR package uses older schema {version}")
+        }
     }
 }
 
@@ -714,7 +690,7 @@ fn load_hash_file(bytes: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<B
         fs::write(temporary.path(), &packed)?;
         temporary.persist(&path).map_err(|error| error.error)?;
     }
-    load_bytes(&json)
+    Baseline::read(&json).map_err(anyhow::Error::msg)
 }
 
 fn packed(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<(Vec<u8>, bool)> {
@@ -768,44 +744,6 @@ fn unpack(hash: &str, packed: &[u8]) -> Result<Vec<u8>> {
         "MIR package {hash} has the wrong SHA-256"
     );
     Ok(json)
-}
-
-fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
-    #[derive(serde::Deserialize)]
-    struct Header {
-        schema_version: u32,
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    decoder.disable_recursion_limit();
-    let version = Header::deserialize(&mut decoder)
-        .context("MIR package has no schema_version")?
-        .schema_version;
-    if version < pkg::SCHEMA_VERSION {
-        if version == 1 {
-            return Ok(Baseline::First(Box::new(
-                snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
-            )));
-        }
-        if version == 2 {
-            return Ok(Baseline::Second(Box::new(
-                snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
-            )));
-        }
-        if version == 3 {
-            return Ok(Baseline::Third(Box::new(
-                snek_semver::read_v3(bytes).map_err(anyhow::Error::msg)?,
-            )));
-        }
-        return Ok(Baseline::OlderSchema { version });
-    }
-    ensure!(
-        version == pkg::SCHEMA_VERSION,
-        "MIR package schema {version} is newer than {}",
-        pkg::SCHEMA_VERSION
-    );
-    Ok(Baseline::Loaded(Box::new(
-        Package::read(bytes).map_err(|error| anyhow::anyhow!(error))?,
-    )))
 }
 
 #[cfg(test)]

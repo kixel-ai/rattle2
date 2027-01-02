@@ -26,7 +26,7 @@ fi
 # How safe Rust makes a type that has an invariant, and reads it.
 mapfile -t conversions < <(grep -E "^$crate::(.*::)?impl-(TryFrom|From)-.*::(try_)?from\$" "$work/list.txt" || true)
 others=()
-for library in "${libraries[@]}"; do others+=("${library##*/}" "/ours/$library/src/lib.rt" "${library##*/}.rti"); done
+for library in "${libraries[@]}"; do others+=("${library##*/}" "/ours/$library/src/lib.rt" "${library##*/}.expansion" "${library##*/}.rti"); done
 ./mirtext package "$crate.mir" "$crate" "/ours/$folder/src/main.rt" "$crate.expansion" "$crate.rti" "${others[@]}" \
 	-- "${exports[@]}" "${conversions[@]}" "${shown[@]}" >&3
 for name in "${interpreted[@]}" ${calls:+"$calls"}; do ./mirtext slice "$crate.mir" "$name" "$crate.${name##*::}.slice"; done

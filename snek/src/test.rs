@@ -553,3 +553,17 @@ fn hosted_steps_rest_on_the_runners_proofs_alone() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn corpus_rejects_a_writer_built_from_another_checkout() {
+    let folder = tempfile::tempdir().unwrap();
+    let out = folder.path().join("mirtext");
+    let other = snek::Digest::of(b"other mirtext sources");
+    let error = cmd::host::stage_printers(&Selection::default(), [other; 2], folder.path())
+        .expect_err("incompatible writer");
+    assert!(
+        error.to_string().contains("different mirtext sources"),
+        "{error}"
+    );
+    assert!(!out.exists());
+}

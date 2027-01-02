@@ -58,7 +58,9 @@ pub(super) fn axioms(work: &Work<'_>, args: &[String], text: &mut String) -> Res
         String::new()
     };
     if !present {
-        text.push_str(&format!("error: the committed axiom list {committed} is missing\n"));
+        text.push_str(&format!(
+            "error: the committed axiom list {committed} is missing\n"
+        ));
     }
     if listed == expected {
         return Ok(u8::from(!present));

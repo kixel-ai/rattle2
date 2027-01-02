@@ -47,6 +47,8 @@ struct Listed {
 #[derive(Debug)]
 pub struct Library {
     name: String,
+    /// The native bindings use the same signatures but never call Rust's trait methods.
+    ffi: bool,
     /// All items of its crates. One that two have is there once.
     program: Program,
     interface: Interface,
@@ -301,6 +303,7 @@ impl Library {
         check_types(&own.types, &interface)?;
         Ok(Library {
             name: name.to_string(),
+            ffi,
             program,
             interface,
             crates: vec![name.to_string()],
@@ -467,7 +470,7 @@ impl Library {
             stand_ins: &self.stand_ins,
             names: &self.types,
         };
-        let entries = crate::safe::prepare(boundary, &mut types, &mut exports)?;
+        let entries = crate::safe::prepare(boundary, &mut types, &mut exports, self.ffi)?;
         let is_used = |path: &String| exports.named.iter().any(|it| it.path == *path);
         if self.is_whole
             && let Some(path) = self.types.keys().find(|it| !is_used(it))

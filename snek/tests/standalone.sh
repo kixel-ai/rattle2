@@ -432,8 +432,8 @@ planted "$work/print" 'SNEK_PRINT_DIGEST='
 says 'rattle/doubled mir: proven'
 "$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another printer"
 jq -e --argjson steps "$steps" '
-	(.ran | sort | unique) == ["doubled.expand", "doubled.print", "doubled.recorded.answers", "interpret.build", "mirtext.build"]
-	and (.ran | length) >= 5
+	(.ran | sort | unique) == ["doubled.expand", "doubled.print", "doubled.recorded.answers", "interpret.build", "mirtext.build", "record.expand"]
+	and (.ran | length) >= 6
 	and .reused > 0 and .reused + (.ran | length) == $steps
 ' "$work/log" >/dev/null || fail "the changed worker steps did not rerun while proof steps were reused"
 jq -e '(.wrote | sort) == ["rattle/doubled/mir/rpkg.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another printer"

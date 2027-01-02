@@ -23,6 +23,7 @@
 )]
 
 pub mod arms;
+pub mod equality;
 pub mod interface;
 mod join;
 pub mod layout;

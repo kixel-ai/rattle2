@@ -38,7 +38,7 @@ pub use hosted::{HOSTED_VERSION, hosted};
 type Result<T> = std::result::Result<T, String>;
 
 /// The only version that this reads. `SCHEMA_VERSION` in `rattle/mirtext/src/main.rt` is the one that is written.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// The kind repeated inside the checksummed MIR payload. A package must itself
 /// come from a trusted verdict or a verified digest before relying on this.

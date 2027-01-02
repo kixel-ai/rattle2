@@ -98,7 +98,7 @@ impl Rattle {
         rattle
     }
 
-    fn interface(
+    fn metadata(
         &self,
         name: &str,
         stem: &Path,
@@ -110,6 +110,8 @@ impl Rattle {
             .arg("--codegen-output")
             .arg(stem.with_extension("rtc"))
             .arg(root))?;
+        let expansion = stem.with_extension("expansion");
+        run(self.compiler("expand", name, &expansion, below).arg(root))?;
         Ok(())
     }
 
@@ -172,7 +174,7 @@ impl Rattle {
             .arg("--export-output")
             .arg(stem.with_extension("rtg"))
             .arg(&root))?;
-        self.interface(name, &stem, &stems, &root)?;
+        self.metadata(name, &stem, &stems, &root)?;
         Ok(below)
     }
 
@@ -212,9 +214,7 @@ impl Rattle {
             .compiler("mir", name, &mir, &stems)
             .arg("--unproved")
             .arg(&root))?;
-        self.interface(name, &stem, &stems, &root)?;
-        let expansion = stem.with_extension("expansion");
-        run(self.compiler("expand", name, &expansion, &stems).arg(&root))?;
+        self.metadata(name, &stem, &stems, &root)?;
         let mut join = Command::new(self.tools.join("join"));
         join.arg(&whole).arg(name);
         join.args(stdlib::names().map(|it| self.standard(it).with_extension("rtb")));
@@ -222,7 +222,8 @@ impl Rattle {
         run(join.arg(&mir))?;
         let mut pack = Command::new(self.tools.join("mirtext"));
         pack.arg("package").arg(&whole).arg(name).arg(&root);
-        pack.arg(&expansion).arg(stem.with_extension("rti"));
+        pack.arg(stem.with_extension("expansion"))
+            .arg(stem.with_extension("rti"));
         for (it, stem) in below.iter().zip(&stems) {
             let own = crates.folder.join(it);
             let folder = if own.exists() {
@@ -232,6 +233,7 @@ impl Rattle {
             };
             pack.arg(it)
                 .arg(folder.join("src/lib.rt"))
+                .arg(stem.with_extension("expansion"))
                 .arg(stem.with_extension("rti"));
         }
         let json = run(pack.arg("--").args(exports(&entry)))?;
@@ -270,7 +272,7 @@ impl Crates {
     pub fn copied(&self, name: &str, folder: PathBuf) -> Result<Crates, Error> {
         let made = folder.join("made");
         std::fs::create_dir_all(&made)?;
-        for it in ["rti", "rtc", "rtb", "rtg"] {
+        for it in ["rti", "rtc", "rtb", "rtg", "expansion"] {
             let it = format!("{name}.{it}");
             std::fs::copy(self.made.join(&it), made.join(&it))?;
         }

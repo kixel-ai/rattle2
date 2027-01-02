@@ -251,6 +251,7 @@ fn shape(paths: &Paths, body: &[&Line]) -> Result<Shape> {
         derives: Vec::new(),
         docs: Vec::new(),
         drop: None,
+        equality: None,
         is_derived_drop: false,
         is_non_exhaustive: false,
         c_order: Vec::new(),

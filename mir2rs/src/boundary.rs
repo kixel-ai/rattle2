@@ -1373,7 +1373,13 @@ fn collect_input_lifetimes(surface: &Surface, slots: &mut Vec<Option<String>>) {
             collect_input_lifetimes(element, slots);
         }
         Surface::Str { lifetime } => slots.push(named(lifetime)),
-        Surface::Named { lifetimes, .. } => {
+        // `is_self: true` prints as `self`/`Self` with no syntactic lifetime arguments, so its
+        // `impl` lifetimes do not contribute input lifetime slots to Rust's elision rules.
+        Surface::Named {
+            lifetimes,
+            is_self: false,
+            ..
+        } => {
             for lifetime in lifetimes {
                 slots.push((lifetime != "'_").then(|| lifetime.clone()));
             }
@@ -1390,25 +1396,11 @@ fn collect_input_lifetimes(surface: &Surface, slots: &mut Vec<Option<String>>) {
 }
 
 fn name_elided_lifetimes(surface: &mut Surface, name: &str) {
-    match surface {
-        Surface::Reference {
-            lifetime, target, ..
-        } => {
-            if lifetime.as_deref().is_none_or(|it| it == "'_") {
-                *lifetime = Some(name.to_owned());
-            }
-            name_elided_lifetimes(target, name);
-        }
-        Surface::Slice {
-            lifetime, element, ..
-        } => {
-            if lifetime.as_deref().is_none_or(|it| it == "'_") {
-                *lifetime = Some(name.to_owned());
-            }
-            name_elided_lifetimes(element, name);
-        }
-        Surface::Str { lifetime } => {
-            if lifetime.as_deref().is_none_or(|it| it == "'_") {
+    surface.visit_mut(&mut |it| match it {
+        Surface::Reference { lifetime, .. }
+        | Surface::Slice { lifetime, .. }
+        | Surface::Str { lifetime } => {
+            if lifetime.as_deref().is_none_or(|lt| lt == "'_") {
                 *lifetime = Some(name.to_owned());
             }
         }
@@ -1423,28 +1415,8 @@ fn name_elided_lifetimes(surface: &mut Surface, name: &str) {
                 }
             }
         }
-        Surface::Vec(inner) | Surface::Option(inner) | Surface::Range(inner) => {
-            name_elided_lifetimes(inner, name);
-        }
-        Surface::Array { element, .. } => name_elided_lifetimes(element, name),
-        Surface::Tuple(fields) => {
-            for field in fields {
-                name_elided_lifetimes(field, name);
-            }
-        }
-        Surface::Result(ok, err) => {
-            name_elided_lifetimes(ok, name);
-            name_elided_lifetimes(err, name);
-        }
-        Surface::Unit
-        | Surface::Scalar(_)
-        | Surface::Float(_)
-        | Surface::MaybeNan(_)
-        | Surface::NonZero(_)
-        | Surface::String
-        | Surface::Named { is_self: true, .. }
-        | Surface::Callback(_) => {}
-    }
+        _ => {}
+    });
 }
 
 #[cfg(test)]
@@ -1510,6 +1482,22 @@ mod tests {
         let own_self = named("Own", &[], true);
         let mut given = slice(None);
         normalize_elided_output_lifetimes(&mut given, Some(&own_self), &[slice(Some("'b"))]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        // `impl<'a> Cut<'a>` / `impl Cut<'_>`: `self`/`Self` carry no syntactic lifetime slots.
+        let cut_self = named("Cut", &["'a"], true);
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, Some(&cut_self), &[slice(Some("'b"))]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        let cut_elided = named("Cut", &["'_"], true);
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, Some(&cut_elided), &[slice(Some("'b"))]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        let mut given = slice(None);
+        let param = reference(Some("'b"), named("Cut", &["'a"], true));
+        normalize_elided_output_lifetimes(&mut given, None, &[param]);
         assert_eq!(given.rust(), "&'b [u8]");
     }
 

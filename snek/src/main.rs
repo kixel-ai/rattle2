@@ -783,7 +783,7 @@ impl Host {
         }
     }
 
-    /// Only hosts that cannot link native images may omit the foreign verdict.
+    /// Only hosts that cannot link native images use a MIR verdict for foreign programs.
     fn hosted_by_default(&self) -> bool {
         !self.tools.native_x64
     }

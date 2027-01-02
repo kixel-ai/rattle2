@@ -237,6 +237,34 @@ for kind in unknown-mir unproved-mir damaged; do
 	esac
 done
 
+# The same image-free verdict as the hosted runner uses, also on native x86-64.
+# Check the exact list inside the attestation against the compiler's sidecar.
+(
+	cd "$work"
+	cat >foreign.rt <<'RATTLE'
+unsafe extern "C" {
+    #[link_name = "sample_byte"]
+    safe fn sample() -> u8;
+}
+fn main() -> u8 { sample() }
+RATTLE
+	use_logic() {
+		logic=(--crate-name probe --untracked --checked-logic "$STDLIB/checked_$1" --logic-hashes "$STDLIB/$1.hashes")
+		while read -r name _; do logic+=(--logic "$name=$STDLIB/logic/$name/src"); done <"$STDLIB/$1.hashes"
+	}
+	use_logic logic
+	core=$STDLIB/crates/core
+	"$STDLIB/rattle" theorem "${logic[@]}" --interface "$core.rti" --contracts "$core.contracts" --output probe.theorem foreign.rt
+	use_logic linux_logic
+	verdict=("$STDLIB/rattle" verdict "${logic[@]}" --output probe.mir --mir "$core.theorem" probe.theorem)
+	if "${verdict[@]}" --axiom probe::other >log 2>&1; then fail "accepted an unrelated foreign axiom"; fi
+	says 'no `--axiom` allows'
+	"${verdict[@]}" --axiom probe::sample
+	grep -Fq 'axiom probe::sample, of the symbol `sample_byte`' probe.mir.axioms
+	./mirtext program probe.mir probe::main | jq -e --rawfile list probe.mir.axioms \
+		'.provenance == {kind: "conditional-mir", axioms: $list}' >/dev/null
+)
+
 # The standalone interpreter accepts both the old positional seed and the explicit option. Its
 # reliable replay stays deterministic, while an IO fixture demonstrates that --unreliable really
 # injects a short read or EINTR over a small seed range.

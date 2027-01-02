@@ -9,13 +9,13 @@ from Rattle.snek_ledger.specs.Commands use Text
 from Rattle.snek_ledger.types use
     File, command-AN_AXIOM as AN_AXIOM, command-AN_CRATE_NAME as AN_CRATE_NAME, command-AN_FOREIGN_STACK as AN_FOREIGN_STACK,
     command-AN_IMAGE as AN_IMAGE, command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_O3 as AN_O3,
-    command-AN_MIR as AN_MIR, command-UNPROVED as UNPROVED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM
+    command-AN_MIR as AN_MIR, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Steps use
     in_library, in_proofs, links, named, nothing, option, read, root, say, sources, start, starts_verdict, write
 from Rattle.snek_plan.types use
     crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic, draft-Draft as Draft, steps-ACCESS as ACCESS,
-    steps-ALLOC as ALLOC, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-ARENA as ARENA, steps-CORE as CORE, steps-DOT_MIR as DOT_MIR, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
+    steps-ALLOC as ALLOC, steps-AN_UNPROVED as AN_UNPROVED, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-ARENA as ARENA, steps-CORE as CORE, steps-DOT_MIR as DOT_MIR, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
     steps-IN_CRATES as IN_CRATES, steps-OS as OS, steps-Planned as Planned, steps-RTB as RTB, steps-SLASH as SLASH, steps-STD as STD
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, length, ltb, ◌%◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -61,7 +61,7 @@ library_bodies it =
 
 abbrev pub opens_object : Crate → Draft
 opens_object one =
-    let a = option AN_CRATE_NAME one.name (say UNPROVED (start OBJECT (object_of one))) in
+    let a = option AN_CRATE_NAME one.name (say AN_UNPROVED (start OBJECT (object_of one))) in
     say AN_WHOLE_PROGRAM (say AN_O3 (option AN_LIBRARY_CRATES ALL_OF_LIBRARY a))
 
 abbrev pub object : Crate → List Planned → ℕ → Draft

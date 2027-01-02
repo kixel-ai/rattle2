@@ -1,0 +1,95 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ⊤, ◌-◌, ◌≤◌
+from Rattle.snek_zstd.crate.given use
+    decode-decode-given, encode-code-given, encode-encode-given,
+    encode-impl-Encoder-pack_block-given, encode-impl-Encoder-write-given, encode-matched-given,
+    fse-impl-Table-description-given, sequences-copy_overlap-given, sequences-copy_wild-given,
+    sequences-decode_sequences_fast-given, sequences-fill_wild-given, xxh-impl-Hash-finish-given
+
+abbrev pub decode-decode {𝓁} : decode-decode-given {𝓁, _}
+decode-decode = record {
+  frames = λ _. ⊤;
+  frames-measure = λ now. length now.src;
+  blocks = λ now. length now.src.now ≤ length now.src-initial.now;
+  blocks-measure = λ now. length now.src;
+}
+
+abbrev pub encode-code {𝓁} : encode-code-given {𝓁, _}
+encode-code = record {
+  scan = λ _. ⊤;
+  scan-measure = λ now. now.i;
+}
+
+abbrev pub encode-encode {𝓁} : encode-encode-given {𝓁, _}
+encode-encode = record {
+  blocks = λ _. ⊤;
+  blocks-measure = λ now. length now.src - now.pos;
+}
+
+abbrev pub encode-impl-Encoder-pack_block {𝓁} : encode-impl-Encoder-pack_block-given {𝓁, _}
+encode-impl-Encoder-pack_block = record {
+  scan = λ _. ⊤;
+  scan-measure = λ now. now.block_end - now.at;
+}
+
+abbrev pub encode-impl-Encoder-write {𝓁} : encode-impl-Encoder-write-given {𝓁, _}
+encode-impl-Encoder-write = record {
+  seq = λ _. ⊤;
+  seq-measure = λ now. now.i;
+}
+
+abbrev pub encode-matched {𝓁} : encode-matched-given {𝓁, _}
+encode-matched = record {
+  words = λ now. now.n ≤ now.max_n;
+  words-measure = λ now. now.max_n - now.n;
+  loop-k = λ _. ⊤;
+  loop-k-measure = λ now. now.k-end - now.k;
+}
+
+abbrev pub fse-impl-Table-description {𝓁} : fse-impl-Table-description-given {𝓁, _}
+fse-impl-Table-description = record {
+  fill = λ _. ⊤;
+  fill-measure = λ now. 256 - now.symbol;
+  zeros = λ now. now.symbol-initial ≤ now.symbol;
+  zeros-measure = λ now. 256 - now.symbol;
+}
+
+abbrev pub sequences-copy_overlap {𝓁} : sequences-copy_overlap-given {𝓁, _}
+sequences-copy_overlap = record {
+  copy = λ _. ⊤;
+  copy-measure = λ now. now.end - now.p;
+}
+
+abbrev pub sequences-copy_wild {𝓁} : sequences-copy_wild-given {𝓁, _}
+sequences-copy_wild = record {
+  wild = λ _. ⊤;
+  wild-measure = λ now. now.end - now.p;
+}
+
+abbrev pub sequences-decode_sequences_fast {𝓁} : sequences-decode_sequences_fast-given {𝓁, _}
+sequences-decode_sequences_fast = record {
+  fast = λ _. ⊤;
+  fast-measure = λ now. now.limit_i - now.i;
+  lit_wild = λ _. ⊤;
+  lit_wild-measure = λ now. now.len - now.p;
+  match_wild = λ _. ⊤;
+  match_wild-measure = λ now. now.end - now.p;
+  loop-k = λ _. ⊤;
+  loop-k-measure = λ now. now.k-end - now.k;
+}
+
+abbrev pub sequences-fill_wild {𝓁} : sequences-fill_wild-given {𝓁, _}
+sequences-fill_wild = record {
+  rle_wild = λ _. ⊤;
+  rle_wild-measure = λ now. now.end - now.p;
+}
+
+abbrev pub xxh-impl-Hash-finish {𝓁} : xxh-impl-Hash-finish-given {𝓁, _}
+xxh-impl-Hash-finish = record {
+  loop-x = λ _. ⊤;
+  words = λ _. ⊤;
+  words-measure = λ now. length now.src;
+  loop-b = λ _. ⊤;
+}

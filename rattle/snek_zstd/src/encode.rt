@@ -1,106 +1,221 @@
-//! Greedy LZ77 with predefined entropy tables and raw literals.
-//! Each block is independent. The encoder never speculatively writes a larger block to the caller.
-use crate::bits::log2;
-use crate::fse::{LL, ML, OF, Table};
+//! Cross-block LZ77 with repeat offsets, 128 KiB blocks, Huffman literals, and caller-owned scratch.
+//! The encoder never speculatively writes a larger block to the caller.
+use crate::bits::{Writer, log2};
+use crate::fse::{Inverse, LL, ML, OF};
+use crate::huf_enc::{HufState, encode_literals};
 use crate::sequences::{LL_BASE, LL_BITS, ML_BASE, ML_BITS, append};
 use crate::xxh::checksum;
 use crate::Error;
 use crate::Error::{Invalid, Limit};
 
-#[derive(Drop)]
-struct Writer<'a> {
-    buf: &'a mut [u8],
-    at: usize,
-    word: usize,
-    held: usize,
-}
+const MAX_BLOCK: usize = 131072;
+const REBASE_LIMIT: usize = 2000000000;
 
-impl Writer<'_> {
-    fn bits(&mut self, value: usize, n: usize) -> Result<(), Error> {
-        if n > 16 || self.held > 7 {
-            return Err(Invalid);
-        }
-        self.word |= (value % (1 << n)) << self.held;
-        self.held += n;
-        while self.held >= 8 {
-            *self.buf.get_mut(self.at).ok_or(Limit)? = (self.word % 256) as u8;
-            self.at = self.at.checked_add(1).ok_or(Limit)?;
-            self.word >>= 8;
-            self.held -= 8;
-        }
-        Ok(())
+fn hash_bits_for(input_len: usize, level: u8) -> Result<usize, Error>
+    ensures { (b : _) → result ≡ Ok b → b ≤ 20 }
+{
+    if level < 1 || level > 3 {
+        return Err(Invalid);
+    }
+    if input_len <= 4096 {
+        Ok(10)
+    } else if input_len <= 32768 {
+        Ok(12)
+    } else if input_len <= 131072 {
+        Ok(if level == 1 { 13 } else { 15 })
+    } else if level == 1 {
+        Ok(14)
+    } else if level == 2 {
+        Ok(15)
+    } else {
+        Ok(17)
     }
 }
 
-// Invert the decoder transition for every (symbol, succeeding state).
-#[derive(Drop)]
-struct Inverse {
-    table: Table,
-    previous: [u8; 4096],
-}
-
-impl Inverse {
-    fn new(log: usize, counts: &[usize]) -> Result<Self, Error> {
-        let mut table = Table::new();
-        table.build(log, counts)?;
-        if log > 6 {
-            return Err(Invalid);
-        }
-        let mut previous = [0u8; 4096];
-        for i in 0..(1usize << log) {
-            let step = *table.states.get(i).ok_or(Invalid)?;
-            if step.bits > 6 || step.code >= 64 || i >= 64 {
-                return Err(Invalid);
-            }
-            for k in 0..(1usize << step.bits) {
-                let j = (step.base as usize).checked_add(k).ok_or(Invalid)?;
-                if j >= 64 {
-                    return Err(Invalid);
-                }
-                previous[64 * step.code as usize + j] = i as u8;
-            }
-        }
-        Ok(Self { table, previous })
-    }
-
-    fn push(
-        &self,
-        out: &mut Writer<'_>,
-        code: usize,
-        state: usize,
-        last: bool,
-    ) -> Result<usize, Error> {
-        if code >= 64 || state >= 64 {
-            return Err(Invalid);
-        }
-        let prev = self.previous[code * 64 + state] as usize;
-        if !last {
-            let step = self.table.states[prev];
-            out.bits(
-                state.checked_sub(step.base as usize).ok_or(Invalid)?,
-                step.bits as usize,
-            )?;
-        }
-        Ok(prev)
+fn window_for(input_len: usize) -> (u8, usize) {
+    if input_len <= 32768 {
+        (40, 32768)
+    } else if input_len <= 131072 {
+        (56, 131072)
+    } else if input_len <= 262144 {
+        (64, 262144)
+    } else if input_len <= 524288 {
+        (72, 524288)
+    } else {
+        (80, 1048576)
     }
 }
 
-#[derive(Clone, Copy)]
-struct Sequence {
-    lit: u16,
-    run: u16,
-    offset: u16,
+/// Worst-case encoded frame size for `input_len` bytes, using checked arithmetic.
+pub fn encode_bound(input_len: usize) -> Result<usize, Error> {
+    let blocks = if input_len == 0 {
+        1usize
+    } else {
+        (input_len - 1) / MAX_BLOCK + 1
+    };
+    let overhead = blocks
+        .checked_mul(3)
+        .ok_or(Limit)?
+        .checked_add(18)
+        .ok_or(Limit)?;
+    input_len.checked_add(overhead).ok_or(Limit)
 }
 
+/// Required caller-owned scratch buffer size in bytes for `encode`.
+pub fn encode_scratch_size(input_len: usize, level: u8) -> Result<usize, Error> {
+    let hash_bits = hash_bits_for(input_len, level)?;
+    let hash_bytes = (1usize << hash_bits).checked_mul(4).ok_or(Limit)?;
+    let block_cap = input_len.min(MAX_BLOCK);
+    let seq_cap = block_cap / 4;
+    let blk_bytes = block_cap.checked_add(16).ok_or(Limit)?;
+    let seq_bytes = seq_cap.checked_mul(8).ok_or(Limit)?;
+    hash_bytes
+        .checked_add(block_cap)
+        .ok_or(Limit)?
+        .checked_add(blk_bytes)
+        .ok_or(Limit)?
+        .checked_add(seq_bytes)
+        .ok_or(Limit)
+}
+
+#[inline(always)]
+fn hash_get(table: &[u8], idx: usize) -> Result<usize, Error> {
+    let off = idx.checked_mul(4).ok_or(Invalid)?;
+    if off > table.len() || table.len() - off < 4 {
+        return Err(Invalid);
+    }
+    Ok(u32::from_le_bytes(core::slice::copy_chunk_at(table, off)) as usize)
+}
+
+#[inline(always)]
+fn hash_set(table: &mut [u8], idx: usize, val: u32) -> Result<(), Error> {
+    let off = idx.checked_mul(4).ok_or(Invalid)?;
+    if off > table.len() || table.len() - off < 4 {
+        return Err(Invalid);
+    }
+    table[off..off + 4].copy_from_slice(&val.to_le_bytes());
+    Ok(())
+}
+
+#[inline(always)]
+fn seq_put(buf: &mut [u8], idx: usize, lit: usize, run: usize, offset: usize) -> Result<(), Error> {
+    if lit >= 262144 || run >= 262144 || offset >= 268435456 {
+        return Err(Invalid);
+    }
+    let off = idx.checked_mul(8).ok_or(Invalid)?;
+    if off > buf.len() || buf.len() - off < 8 {
+        return Err(Invalid);
+    }
+    let packed = (lit as u64) | ((run as u64) << 18) | ((offset as u64) << 36);
+    buf[off..off + 8].copy_from_slice(&packed.to_le_bytes());
+    Ok(())
+}
+
+#[inline(always)]
+fn seq_get(buf: &[u8], idx: usize) -> Result<(usize, usize, usize), Error> {
+    let off = idx.checked_mul(8).ok_or(Invalid)?;
+    if off > buf.len() || buf.len() - off < 8 {
+        return Err(Invalid);
+    }
+    let packed = u64::from_le_bytes(core::slice::copy_chunk_at(buf, off));
+    let lit = (packed % 262144) as usize;
+    let run = ((packed >> 18) % 262144) as usize;
+    let offset = (packed >> 36) as usize;
+    Ok((lit, run, offset))
+}
+
+#[inline(always)]
 fn code(bases: &[usize], value: usize) -> Result<usize, Error> {
     let mut i = bases.len();
-    while i > 0 {
+    'scan: while i > 0 {
         i -= 1;
         if value >= *bases.get(i).ok_or(Invalid)? {
             return Ok(i);
         }
     }
     Err(Invalid)
+}
+
+#[inline(always)]
+fn encode_offset(offsets: &mut [usize; 3], distance: usize, empty: bool) -> Result<usize, Error> {
+    if distance == 0 {
+        return Err(Invalid);
+    }
+    let [a, b, c] = *offsets;
+    if !empty {
+        if distance == a {
+            return Ok(1);
+        }
+        if distance == b {
+            *offsets = [b, a, c];
+            return Ok(2);
+        }
+        if distance == c {
+            *offsets = [c, a, b];
+            return Ok(3);
+        }
+    } else {
+        if distance == b {
+            *offsets = [b, a, c];
+            return Ok(1);
+        }
+        if distance == c {
+            *offsets = [c, a, b];
+            return Ok(2);
+        }
+        if a > 1 && distance == a - 1 {
+            *offsets = [a - 1, a, b];
+            return Ok(3);
+        }
+    }
+    *offsets = [distance, a, b];
+    distance.checked_add(3).ok_or(Invalid)
+}
+
+#[inline(always)]
+fn slot(src: &[u8], at: usize, hash_bits: usize) -> Result<usize, Error> {
+    if at > src.len() || src.len() - at < 4 || hash_bits == 0 || hash_bits > 20 {
+        return Err(Invalid);
+    }
+    let word = u32::from_le_bytes(core::slice::copy_chunk_at(src, at));
+    let hash = word.wrapping_mul(2654435761);
+    Ok((hash >> (32 - hash_bits)) as usize)
+}
+
+#[inline(always)]
+fn matched(src: &[u8], prev: usize, at: usize, limit: usize) -> usize {
+    if prev >= at || at >= limit || limit > src.len() {
+        return 0;
+    }
+    let max_n = limit - at;
+    let mut n = 0usize;
+    'words: while max_n - n >= 8 {
+        let a = u64::from_le_bytes(core::slice::copy_chunk_at(src, prev + n));
+        let b = u64::from_le_bytes(core::slice::copy_chunk_at(src, at + n));
+        let diff = a ^ b;
+        if diff != 0 {
+            return n + (diff.trailing_zeros() / 8) as usize;
+        }
+        n += 8;
+    }
+    for k in n..max_n {
+        if src[prev + k] != src[at + k] {
+            return k;
+        }
+    }
+    max_n
+}
+
+fn is_uniform(data: &[u8]) -> bool {
+    let Some((&first, rest)) = data.split_first() else {
+        return false;
+    };
+    for &b in rest {
+        if b != first {
+            return false;
+        }
+    }
+    true
 }
 
 #[derive(Drop)]
@@ -111,166 +226,280 @@ struct Encoder {
 }
 
 impl Encoder {
-    fn write(&self, seq: &[Sequence], dst: &mut [u8], at: usize) -> Result<usize, Error> {
-        let mut out = Writer {
-            buf: dst,
-            at,
-            word: 0,
-            held: 0,
-        };
-        let count = seq.len();
+    fn write(&self, seq_buf: &[u8], count: usize, dst: &mut [u8], at: usize) -> Result<usize, Error> {
+        let mut out = Writer::new(dst, at);
+        if count == 0 {
+            out.bits(0, 8)?;
+            return Ok(out.at);
+        }
         if count < 128 {
-            out.bits(count, 8)?;
+            out.bits(count as u64, 8)?;
+        } else if count < 32512 {
+            out.bits((128 + count / 256) as u64, 8)?;
+            out.bits((count % 256) as u64, 8)?;
         } else {
-            out.bits(128 + count / 256, 8)?;
-            out.bits(count, 8)?;
+            out.bits(255, 8)?;
+            out.bits((count - 32512) as u64, 16)?;
         }
         out.bits(0, 8)?;
-        let mut l = 0;
-        let mut m = 0;
-        let mut o = 0;
+        let mut l = 0usize;
+        let mut m = 0usize;
+        let mut o = 0usize;
         let mut i = count;
-        while i > 0 {
+        'seq: while i > 0 {
             i -= 1;
-            let s = seq.get(i).ok_or(Invalid)?;
-            let ll = code(&LL_BASE, s.lit as usize)?;
-            let ml = code(&ML_BASE, s.run as usize)?;
-            let of = log2(s.offset as usize)?;
-            if ll >= 36 || ml >= 53 || of > 16 {
+            let (lit, run, offset) = seq_get(seq_buf, i)?;
+            let ll = code(&LL_BASE, lit)?;
+            let ml = code(&ML_BASE, run)?;
+            let of = log2(offset)?;
+            if ll >= 36 || ml >= 53 || of > 28 {
                 return Err(Invalid);
             }
             let last = i + 1 == count;
             o = self.of.push(&mut out, of, o, last)?;
             m = self.ml.push(&mut out, ml, m, last)?;
             l = self.ll.push(&mut out, ll, l, last)?;
-            out.bits(
-                (s.lit as usize).checked_sub(LL_BASE[ll]).ok_or(Invalid)?,
-                LL_BITS[ll],
-            )?;
-            out.bits(
-                (s.run as usize).checked_sub(ML_BASE[ml]).ok_or(Invalid)?,
-                ML_BITS[ml],
-            )?;
-            out.bits(s.offset as usize, of)?;
+            out.bits(lit.checked_sub(LL_BASE[ll]).ok_or(Invalid)? as u64, LL_BITS[ll])?;
+            out.bits(run.checked_sub(ML_BASE[ml]).ok_or(Invalid)? as u64, ML_BITS[ml])?;
+            out.bits(offset as u64, of)?;
         }
-        out.bits(m, 6)?;
-        out.bits(o, 5)?;
-        out.bits(l, 6)?;
+        out.bits(m as u64, 6)?;
+        out.bits(o as u64, 5)?;
+        out.bits(l as u64, 6)?;
         out.bits(1, 1)?;
-        if out.held != 0 {
-            let n = 8usize.checked_sub(out.held).ok_or(Invalid)?;
-            out.bits(0, n)?;
-        }
+        out.flush()?;
         Ok(out.at)
     }
 
-    // One candidate per multiplicative hash. Four-byte matches bound the number of sequences.
-    fn pack(&self, src: &[u8], level: u8, buf: &mut [u8]) -> Result<usize, Error> {
-        let mut links = [0u16; 16384];
-        let mut seq = [Sequence {
-            lit: 0,
-            run: 0,
-            offset: 0,
-        }; 8192];
-        let mut count = 0usize;
-        let mut at = 0usize;
-        let mut from = 0usize;
-        let mut written = 3usize;
-        while at <= src.len() && src.len() - at >= 4 {
-            let hash = slot(src, at, level)?;
-            let link = links.get_mut(hash).ok_or(Invalid)?;
-            let prev = *link as usize;
-            *link = u16::try_from(at + 1).map_err(|_| Invalid)?;
-            let n = if prev == 0 {
-                0
-            } else {
-                matched(src, prev - 1, at)
-            };
-            if n < 4 {
-                at += if level == 1 { 2 } else { 1 };
-            } else {
-                let literals = src.get(from..at).ok_or(Invalid)?;
-                written = append(buf, written, literals)?;
-                let offset = (at + 4).checked_sub(prev).ok_or(Invalid)?;
-                if count >= 8192 {
-                    return Err(Invalid);
-                }
-                seq[count] = Sequence {
-                    lit: u16::try_from(literals.len()).map_err(|_| Invalid)?,
-                    run: u16::try_from(n).map_err(|_| Invalid)?,
-                    offset: u16::try_from(offset).map_err(|_| Invalid)?,
-                };
-                count += 1;
-                at = at.checked_add(n).ok_or(Invalid)?;
-                from = at;
-                if level == 3 && at >= 2 && at <= src.len() && src.len() - at >= 2 {
-                    let h = slot(src, at - 2, level)?;
-                    *links.get_mut(h).ok_or(Invalid)? = u16::try_from(at - 1).map_err(|_| Invalid)?;
+    fn probe(
+        src: &[u8],
+        at: usize,
+        block_end: usize,
+        hash_base: usize,
+        hash_bits: usize,
+        window: usize,
+        offsets: [usize; 3],
+        empty: bool,
+        hash_table: &mut [u8],
+    ) -> Result<(usize, usize), Error> {
+        let mut best_len = 0usize;
+        let mut best_dist = 0usize;
+        let rep = if empty { offsets[1] } else { offsets[0] };
+        if rep > 0 && rep <= at && rep <= window {
+            let n = matched(src, at - rep, at, block_end);
+            if n >= 4 {
+                best_len = n;
+                best_dist = rep;
+            }
+        }
+        let h = slot(src, at, hash_bits)?;
+        let prev = hash_get(hash_table, h)?;
+        let rel = at.checked_sub(hash_base).ok_or(Invalid)?.checked_add(1).ok_or(Invalid)?;
+        let tag = u32::try_from(rel).map_err(|_| Invalid)?;
+        hash_set(hash_table, h, tag)?;
+        if prev != 0 {
+            let p = hash_base.checked_add(prev - 1).ok_or(Invalid)?;
+            if p < at && at - p <= window {
+                let n = matched(src, p, at, block_end);
+                if n >= 4 && (best_len == 0 || n >= best_len.saturating_add(2)) {
+                    best_len = n;
+                    best_dist = at - p;
                 }
             }
         }
-        if count == 0 {
+        Ok((best_len, best_dist))
+    }
+
+    fn pack_block(
+        &self,
+        src: &[u8],
+        block_start: usize,
+        block_end: usize,
+        hash_base: usize,
+        hash_bits: usize,
+        window: usize,
+        level: u8,
+        offsets: &mut [usize; 3],
+        prev_huf: &mut HufState,
+        hash_table: &mut [u8],
+        lit_buf: &mut [u8],
+        blk_buf: &mut [u8],
+        seq_buf: &mut [u8],
+    ) -> Result<usize, Error> {
+        let block_len = block_end.checked_sub(block_start).ok_or(Invalid)?;
+        if block_len == 0 || block_len > MAX_BLOCK {
             return Ok(0);
         }
-        written = append(buf, written, src.get(from..).ok_or(Invalid)?)?;
-        if written < 3 || written > 32771 || count > 8192 {
-            return Err(Invalid);
+        let saved_offsets = *offsets;
+        let mut count = 0usize;
+        let mut lit_len = 0usize;
+        let mut at = block_start;
+        let mut from = block_start;
+        let max_seq = seq_buf.len() / 8;
+        'scan: while at <= block_end && block_end - at >= 4 {
+            let (mut n, mut dist) = Self::probe(
+                src,
+                at,
+                block_end,
+                hash_base,
+                hash_bits,
+                window,
+                *offsets,
+                at == from,
+                hash_table,
+            )?;
+            if n < 4 {
+                at += if level == 1 { 2 } else { 1 };
+                continue;
+            }
+            // Level 3 lazy match: check at + 1 before committing.
+            if level == 3 && at + 1 <= block_end && block_end - (at + 1) >= 4 {
+                let (n2, dist2) = Self::probe(
+                    src,
+                    at + 1,
+                    block_end,
+                    hash_base,
+                    hash_bits,
+                    window,
+                    *offsets,
+                    false,
+                    hash_table,
+                )?;
+                if n2 >= n.saturating_add(2) {
+                    at += 1;
+                    n = n2;
+                    dist = dist2;
+                }
+            }
+            let literals = src.get(from..at).ok_or(Invalid)?;
+            lit_len = append(lit_buf, lit_len, literals)?;
+            let off_val = encode_offset(offsets, dist, literals.is_empty())?;
+            if count >= max_seq {
+                *offsets = saved_offsets;
+                return Ok(0);
+            }
+            seq_put(seq_buf, count, literals.len(), n, off_val)?;
+            count += 1;
+            at = at.checked_add(n).ok_or(Invalid)?;
+            from = at;
+            if level >= 2 && at >= 2 && at <= block_end && block_end - at >= 2 {
+                let h = slot(src, at - 2, hash_bits)?;
+                let rel = (at - 2).checked_sub(hash_base).ok_or(Invalid)?.checked_add(1).ok_or(Invalid)?;
+                hash_set(hash_table, h, u32::try_from(rel).map_err(|_| Invalid)?)?;
+            }
         }
-        let header = ((((written - 3) as u32) << 4) | 12).to_le_bytes();
-        append(buf, 0, &header[..3])?;
-        self.write(&seq[..count], buf, written)
-    }
-}
-
-fn slot(src: &[u8], at: usize, level: u8) -> Result<usize, Error> {
-    if at > src.len() || src.len() - at < 4 {
-        return Err(Invalid);
-    }
-    let word = u32::from_le_bytes(core::slice::copy_chunk_at(src, at));
-    let hash = word.wrapping_mul(2654435761);
-    Ok((if level == 3 { hash >> 18 } else { hash >> 19 }) as usize)
-}
-
-fn matched(src: &[u8], prev: usize, at: usize) -> usize {
-    if prev >= at || at >= src.len() {
-        return 0;
-    }
-    for n in 0..src.len() - at {
-        if src[prev + n] != src[at + n] {
-            return n;
+        lit_len = append(lit_buf, lit_len, src.get(from..block_end).ok_or(Invalid)?)?;
+        let mut cand_huf = HufState::new();
+        let (lit_out, updated_huf) = match encode_literals(
+            lit_buf.get(..lit_len).ok_or(Invalid)?,
+            prev_huf,
+            &mut cand_huf,
+            blk_buf,
+        ) {
+            Ok(res) => res,
+            Err(_) => {
+                *offsets = saved_offsets;
+                return Ok(0);
+            }
+        };
+        let total = match self.write(seq_buf, count, blk_buf, lit_out) {
+            Ok(n) => n,
+            Err(_) => {
+                *offsets = saved_offsets;
+                return Ok(0);
+            }
+        };
+        if total == 0 || total >= block_len {
+            *offsets = saved_offsets;
+            return Ok(0);
         }
+        if updated_huf {
+            *prev_huf = cand_huf;
+        }
+        Ok(total)
     }
-    src.len() - at
 }
 
-/// Levels 1–3 select probe stride, hash width and insertion after a match.
-pub fn encode(src: &[u8], dst: &mut [u8], level: u8) -> Result<usize, Error> {
+/// Encode `src` into one checksummed RFC 8878 frame in `dst`, using caller-owned `scratch`.
+/// Size `dst` with [`encode_bound`] and `scratch` with [`encode_scratch_size`].
+/// Levels 1–3 trade search speed for compression ratio over up to a 1 MiB sliding window.
+pub fn encode(src: &[u8], dst: &mut [u8], scratch: &mut [u8], level: u8) -> Result<usize, Error> {
     if level < 1 || level > 3 {
         return Err(Invalid);
     }
+    let hash_bits = hash_bits_for(src.len(), level)?;
+    let hash_bytes = (1usize << hash_bits).checked_mul(4).ok_or(Limit)?;
+    let block_cap = src.len().min(MAX_BLOCK);
+    let blk_bytes = block_cap.checked_add(16).ok_or(Limit)?;
+    let seq_bytes = (block_cap / 4).checked_mul(8).ok_or(Limit)?;
+    let needed = hash_bytes
+        .checked_add(block_cap)
+        .ok_or(Limit)?
+        .checked_add(blk_bytes)
+        .ok_or(Limit)?
+        .checked_add(seq_bytes)
+        .ok_or(Limit)?;
+    if scratch.len() < needed {
+        return Err(Limit);
+    }
+    let (hash_table, rest_scratch) = scratch.split_at_mut(hash_bytes);
+    let (lit_buf, rest_scratch) = rest_scratch.split_at_mut(block_cap);
+    let (blk_buf, rest_scratch) = rest_scratch.split_at_mut(blk_bytes);
+    let (seq_buf, _) = rest_scratch.split_at_mut(seq_bytes);
+    hash_table.fill(0);
+
     let encoder = Encoder {
         ll: Inverse::new(6, &LL)?,
         ml: Inverse::new(6, &ML)?,
         of: Inverse::new(5, &OF)?,
     };
-    let mut scratch = [0u8; 98304];
-    // Advertise the actual 32 KiB search window, even on multi-gigabyte bundles.
-    let mut at = append(dst, 0, &[40, 181, 47, 253, 196, 40])?;
+    let (win_byte, window) = window_for(src.len());
+    let mut at = append(dst, 0, &[40, 181, 47, 253, 196, win_byte])?;
     at = append(dst, at, &(src.len() as u64).to_le_bytes())?;
-    let mut rest = src;
-    loop {
-        let (block, tail) = rest.split_at(rest.len().min(32768));
-        rest = tail;
-        let n = encoder.pack(block, level, &mut scratch)?;
-        let (kind, data) = if n != 0 && n < block.len() {
-            (4usize, scratch.get(..n).ok_or(Invalid)?)
+
+    let mut offsets = [1usize, 4, 8];
+    let mut huf = HufState::new();
+    let mut hash_base = 0usize;
+    let mut pos = 0usize;
+    'blocks: loop {
+        let block_end = pos.saturating_add(MAX_BLOCK).min(src.len());
+        let is_last = block_end == src.len();
+        if block_end.saturating_sub(hash_base) >= REBASE_LIMIT {
+            hash_table.fill(0);
+            hash_base = pos;
+        }
+        let block = src.get(pos..block_end).ok_or(Invalid)?;
+        if block.len() >= 4 && is_uniform(block) {
+            let head = (block.len() << 3) | 2 | (if is_last { 1 } else { 0 });
+            at = append(dst, at, &(head as u64).to_le_bytes()[..3])?;
+            at = append(dst, at, &[block[0]])?;
         } else {
-            (0usize, block)
-        };
-        let head = (data.len() << 3) | kind | (if rest.is_empty() { 1 } else { 0 });
-        at = append(dst, at, &(head as u64).to_le_bytes()[..3])?;
-        at = append(dst, at, data)?;
-        if rest.is_empty() {
+            let n = encoder.pack_block(
+                src,
+                pos,
+                block_end,
+                hash_base,
+                hash_bits,
+                window,
+                level,
+                &mut offsets,
+                &mut huf,
+                hash_table,
+                lit_buf,
+                blk_buf,
+                seq_buf,
+            )?;
+            let (kind, data) = if n != 0 && n < block.len() {
+                (4usize, blk_buf.get(..n).ok_or(Invalid)?)
+            } else {
+                (0usize, block)
+            };
+            let head = (data.len() << 3) | kind | (if is_last { 1 } else { 0 });
+            at = append(dst, at, &(head as u64).to_le_bytes()[..3])?;
+            at = append(dst, at, data)?;
+        }
+        pos = block_end;
+        if is_last {
             break;
         }
     }

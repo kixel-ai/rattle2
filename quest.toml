@@ -1263,6 +1263,7 @@ paths = [
   "rattle/qmux_wire/**",
   "rattle/slab/**",
   "rattle/slab_store/**",
+  "rattle/snek_zstd/**",
   "rattle/track_datagrams/**",
   "rattle/track_demand/**",
   "rattle/track_engine/**",

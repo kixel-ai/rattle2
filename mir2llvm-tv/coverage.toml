@@ -1143,10 +1143,10 @@ unreached = [
 ]
 
 ["rattle/snek_zstd"]
-unreached = ["f197.to_mut_array", "f199.to_mut_array", "f94.overflow"]
+unreached = ["f109.overflow"]
 
 ["rattle/snek_zstd".wasm32]
-unreached = ["f197.to_mut_array", "f199.to_mut_array"]
+web = true
 
 ["rattle/wait"]
 untranslated = [

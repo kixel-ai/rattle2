@@ -1,8 +1,10 @@
 //! RFC 8878 has forward, little-endian table descriptions and backwards entropy streams.
 use crate::Error;
-use crate::Error::{Invalid, Truncated};
+use crate::Error::{Invalid, Limit, Truncated};
 
-pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
+pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error>
+    ensures { (part : _) → result ≡ Ok part → length src.new.now + n ≡ length src.old.now }
+{
     if n > src.len() {
         return Err(Truncated);
     }
@@ -11,7 +13,9 @@ pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
     Ok(part)
 }
 
-pub fn byte(src: &mut &[u8]) -> Result<u8, Error> {
+pub fn byte(src: &mut &[u8]) -> Result<u8, Error>
+    ensures { (b : _) → result ≡ Ok b → length src.new.now + 1 ≡ length src.old.now }
+{
     let Some((&b, rest)) = src.split_first() else {
         return Err(Truncated);
     };
@@ -19,7 +23,9 @@ pub fn byte(src: &mut &[u8]) -> Result<u8, Error> {
     Ok(b)
 }
 
-pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error> {
+pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error>
+    ensures { (v : _) → result ≡ Ok v → length src.new.now + n ≡ length src.old.now }
+{
     if n > 8 {
         return Err(Invalid);
     }
@@ -30,6 +36,40 @@ pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error> {
     }
     buf[..data.len()].copy_from_slice(data);
     usize::try_from(u64::from_le_bytes(buf)).map_err(|_| Invalid)
+}
+
+#[inline(never)]
+fn load_tail64(src: &[u8], pos: usize) -> u64 {
+    if pos == 0 || pos >= 64 {
+        return 0;
+    }
+    let mut w = 0u64;
+    if src.len() >= 8 {
+        w = u64::from_le_bytes(core::slice::copy_chunk_at(src, 0));
+    } else {
+        for i in 0..7 {
+            if let Some(&b) = src.get(i) {
+                w |= (b as u64) << (8 * i);
+            }
+        }
+    }
+    w << (64 - pos)
+}
+
+/// Load up to 64 remaining bits from a reverse bitstream, MSB-aligned (bit `pos - 1` at bit 63)
+/// with zero padding in the low bits when `pos < 64`. For `pos >= 57`, returns at least 57 valid
+/// bits in one unaligned 64-bit load without touching the cold tail path.
+#[inline(always)]
+pub fn load_top64(src: &[u8], pos: usize) -> u64 {
+    if pos >= 57 {
+        let pm1 = pos - 1;
+        let high = pm1 >> 3;
+        if high < src.len() {
+            let w = u64::from_le_bytes(core::slice::copy_chunk_at(src, high - 7));
+            return w << (7 - (pm1 & 7));
+        }
+    }
+    load_tail64(src, pos)
 }
 
 /// Fetch up to 32 bits in little-endian order, padding the high end for lookahead.
@@ -84,5 +124,59 @@ impl<'a> Reverse<'a> {
     pub fn read(&mut self, count: usize) -> Result<usize, Error> {
         self.left = self.left.checked_sub(count).ok_or(Truncated)?;
         peek(self.src, self.left, count)
+    }
+}
+
+#[derive(Drop)]
+pub struct Writer<'a> {
+    pub buf: &'a mut [u8],
+    pub at: usize,
+    pub word: u64,
+    pub held: usize,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(buf: &'a mut [u8], at: usize) -> Self {
+        Self {
+            buf,
+            at,
+            word: 0,
+            held: 0,
+        }
+    }
+
+    #[inline(always)]
+    pub fn bits(&mut self, value: u64, n: usize) -> Result<(), Error> {
+        if n > 32 || self.held > 7 {
+            return Err(Invalid);
+        }
+        let mask = if n == 32 {
+            4294967295u64
+        } else {
+            (1u64 << n) - 1
+        };
+        self.word |= (value & mask) << self.held;
+        self.held += n;
+        for _ in 0..5 {
+            if self.held < 8 {
+                break;
+            }
+            *self.buf.get_mut(self.at).ok_or(Limit)? = (self.word & 255) as u8;
+            self.at = self.at.checked_add(1).ok_or(Limit)?;
+            self.word >>= 8;
+            self.held -= 8;
+        }
+        if self.held >= 8 {
+            return Err(Invalid);
+        }
+        Ok(())
+    }
+
+    pub fn flush(&mut self) -> Result<(), Error> {
+        if self.held != 0 {
+            let n = 8usize.checked_sub(self.held).ok_or(Invalid)?;
+            self.bits(0, n)?;
+        }
+        Ok(())
     }
 }

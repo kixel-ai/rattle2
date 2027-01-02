@@ -22,7 +22,7 @@ impl Writer<'_> {
         }
         self.word |= (value % (1 << n)) << self.held;
         self.held += n;
-        while self.held >= 8 {
+        'flush: while self.held >= 8 {
             *self.buf.get_mut(self.at).ok_or(Limit)? = (self.word % 256) as u8;
             self.at = self.at.checked_add(1).ok_or(Limit)?;
             self.word >>= 8;
@@ -94,7 +94,7 @@ struct Sequence {
 
 fn code(bases: &[usize], value: usize) -> Result<usize, Error> {
     let mut i = bases.len();
-    while i > 0 {
+    'scan: while i > 0 {
         i -= 1;
         if value >= *bases.get(i).ok_or(Invalid)? {
             return Ok(i);
@@ -130,7 +130,7 @@ impl Encoder {
         let mut m = 0;
         let mut o = 0;
         let mut i = count;
-        while i > 0 {
+        'seq: while i > 0 {
             i -= 1;
             let s = seq.get(i).ok_or(Invalid)?;
             let ll = code(&LL_BASE, s.lit as usize)?;
@@ -176,7 +176,7 @@ impl Encoder {
         let mut at = 0usize;
         let mut from = 0usize;
         let mut written = 3usize;
-        while at <= src.len() && src.len() - at >= 4 {
+        'scan: while at <= src.len() && src.len() - at >= 4 {
             let hash = slot(src, at, level)?;
             let link = links.get_mut(hash).ok_or(Invalid)?;
             let prev = *link as usize;
@@ -258,7 +258,7 @@ pub fn encode(src: &[u8], dst: &mut [u8], level: u8) -> Result<usize, Error> {
     let mut at = append(dst, 0, &[40, 181, 47, 253, 196, 40])?;
     at = append(dst, at, &(src.len() as u64).to_le_bytes())?;
     let mut rest = src;
-    loop {
+    'blocks: loop {
         let (block, tail) = rest.split_at(rest.len().min(32768));
         rest = tail;
         let n = encoder.pack(block, level, &mut scratch)?;

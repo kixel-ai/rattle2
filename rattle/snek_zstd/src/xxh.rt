@@ -29,7 +29,7 @@ impl Hash {
 
     pub fn stripes<'a>(&mut self, mut src: &'a [u8]) -> &'a [u8] {
         let [mut a, mut b, mut c, mut d] = self.lanes;
-        while src.len() >= 32 {
+        'stripes: while src.len() >= 32 {
             a = round(a, u64::from_le_bytes(copy_chunk_at(src, 0)));
             b = round(b, u64::from_le_bytes(copy_chunk_at(src, 8)));
             c = round(c, u64::from_le_bytes(copy_chunk_at(src, 16)));
@@ -56,7 +56,7 @@ impl Hash {
             }
         }
         h = h.wrapping_add(size);
-        while src.len() >= 8 {
+        'words: while src.len() >= 8 {
             h ^= round(0, u64::from_le_bytes(copy_chunk_at(src, 0)));
             h = h.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
             src = &src[8..];

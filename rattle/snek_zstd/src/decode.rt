@@ -27,7 +27,9 @@ fn window_size(b: u8) -> Result<usize, Error> {
 fn header(
     src: &mut &[u8],
     max_output_bytes: usize,
-) -> Result<(u8, Option<usize>, usize, usize), Error> {
+) -> Result<(u8, Option<usize>, usize, usize), Error>
+    ensures { (out : _) → result ≡ Ok out → length src.new.now < length src.old.now }
+{
     if number(src, 4)? != 0xfd2fb528 {
         return Err(Invalid);
     }
@@ -61,7 +63,9 @@ fn header(
 
 impl Decoder {
     /// Consume a frame header. Dictionary IDs require an external dictionary, unsupported here.
-    pub fn start(src: &mut &[u8], max_output_bytes: usize) -> Result<Self, Error> {
+    pub fn start(src: &mut &[u8], max_output_bytes: usize) -> Result<Self, Error>
+        ensures { (d : _) → result ≡ Ok d → length src.new.now < length src.old.now }
+    {
         let mut rest = *src;
         let (flags, size, window, limit) = header(&mut rest, max_output_bytes)?;
         *src = rest;
@@ -109,7 +113,9 @@ impl Decoder {
 
     /// Supply a complete block (including the final checksum). On Truncated before a full block,
     /// nothing is consumed. Discard all output on any frame error.
-    pub fn block(&mut self, src: &mut &[u8], output: &mut [u8]) -> Result<Option<usize>, Error> {
+    pub fn block(&mut self, src: &mut &[u8], output: &mut [u8]) -> Result<Option<usize>, Error>
+        ensures { (out : _) → result ≡ Ok out → length src.new.now < length src.old.now }
+    {
         if self.closed {
             return Err(Invalid);
         }
@@ -183,7 +189,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8], max_output_bytes: usize) -> Result
     }
     let limit = max_output_bytes.min(dst.len());
     let mut at = 0usize;
-    while !src.is_empty() {
+    'frames: while !src.is_empty() {
         let mut probe = src;
         let magic = number(&mut probe, 4)?;
         if magic >> 4 == 0x184d2a5 {
@@ -193,7 +199,7 @@ pub fn decode(mut src: &[u8], dst: &mut [u8], max_output_bytes: usize) -> Result
         } else {
             let frame = dst.get_mut(at..limit).ok_or(Limit)?;
             let mut decoder = Decoder::start(&mut src, frame.len())?;
-            loop {
+            'blocks: loop {
                 if let Some(len) = decoder.block(&mut src, frame)? {
                     at = at.checked_add(len).ok_or(Limit)?;
                     break;

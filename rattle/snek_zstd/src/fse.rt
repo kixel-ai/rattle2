@@ -91,7 +91,7 @@ impl Table {
         let mut left = 1usize << log;
         let mut pos = 4usize;
         let mut symbol = 0usize;
-        while left != 0 {
+        'fill: while left != 0 {
             if symbol > max || symbol >= 256 {
                 return Err(Invalid);
             }
@@ -125,11 +125,11 @@ impl Table {
                 .checked_sub(if count == LOW { 1 } else { count })
                 .ok_or(Invalid)?;
             if count == 0 {
-                loop {
+                'zeros: loop {
                     let extra = peek(src, pos, 2)?;
                     pos = pos.checked_add(2).ok_or(Invalid)?;
                     symbol = symbol.checked_add(extra).ok_or(Invalid)?;
-                    if symbol > max {
+                    if symbol > max || symbol >= 256 {
                         return Err(Invalid);
                     }
                     if extra != 3 {
@@ -171,11 +171,16 @@ impl Table {
             if counts[i] != LOW {
                 for _ in 0..counts[i] {
                     self.states.get_mut(at).ok_or(Invalid)?.code = i as u8;
-                    loop {
+                    let mut found = false;
+                    for _ in 0..size {
                         at = at.wrapping_add(stride) % size;
                         if at < high {
+                            found = true;
                             break;
                         }
+                    }
+                    if !found {
+                        return Err(Invalid);
                     }
                 }
             }

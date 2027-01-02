@@ -1,0 +1,75 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ⊤, ◌-◌, ◌≤◌
+from Rattle.snek_zstd.crate.given use
+    decode-decode-given, encode-code-given, encode-encode-given, encode-impl-Encoder-pack-given,
+    encode-impl-Encoder-write-given, encode-impl-Writer-bits-given,
+    fse-impl-Table-description-given, sequences-copy_match-given, xxh-impl-Hash-finish-given,
+    xxh-impl-Hash-stripes-given
+
+abbrev pub decode-decode {𝓁} : decode-decode-given {𝓁, _}
+decode-decode = record {
+  frames = λ _. ⊤;
+  frames-measure = λ now. length now.src;
+  blocks = λ now. length now.src.now ≤ length now.src-initial.now;
+  blocks-measure = λ now. length now.src;
+}
+
+abbrev pub encode-code {𝓁} : encode-code-given {𝓁, _}
+encode-code = record {
+  scan = λ _. ⊤;
+  scan-measure = λ now. now.i;
+}
+
+abbrev pub encode-encode {𝓁} : encode-encode-given {𝓁, _}
+encode-encode = record {
+  blocks = λ _. ⊤;
+  blocks-measure = λ now. length now.rest;
+}
+
+abbrev pub encode-impl-Encoder-pack {𝓁} : encode-impl-Encoder-pack-given {𝓁, _}
+encode-impl-Encoder-pack = record {
+  scan = λ _. ⊤;
+  scan-measure = λ now. length now.src - now.at;
+}
+
+abbrev pub encode-impl-Encoder-write {𝓁} : encode-impl-Encoder-write-given {𝓁, _}
+encode-impl-Encoder-write = record {
+  seq = λ _. ⊤;
+  seq-measure = λ now. now.i;
+}
+
+abbrev pub encode-impl-Writer-bits {𝓁} : encode-impl-Writer-bits-given {𝓁, _}
+encode-impl-Writer-bits = record {
+  flush = λ _. ⊤;
+  flush-measure = λ now. now.self.held;
+}
+
+abbrev pub fse-impl-Table-description {𝓁} : fse-impl-Table-description-given {𝓁, _}
+fse-impl-Table-description = record {
+  fill = λ _. ⊤;
+  fill-measure = λ now. 256 - now.symbol;
+  zeros = λ now. now.symbol-initial ≤ now.symbol;
+  zeros-measure = λ now. 256 - now.symbol;
+}
+
+abbrev pub sequences-copy_match {𝓁} : sequences-copy_match-given {𝓁, _}
+sequences-copy_match = record {
+  copy = λ _. ⊤;
+  copy-measure = λ now. now.end - now.p;
+}
+
+abbrev pub xxh-impl-Hash-finish {𝓁} : xxh-impl-Hash-finish-given {𝓁, _}
+xxh-impl-Hash-finish = record {
+  loop-x = λ _. ⊤;
+  words = λ _. ⊤;
+  words-measure = λ now. length now.src;
+  loop-b = λ _. ⊤;
+}
+
+abbrev pub xxh-impl-Hash-stripes {𝓁} : xxh-impl-Hash-stripes-given {𝓁, _}
+xxh-impl-Hash-stripes = record {
+  stripes = λ _. ⊤;
+  stripes-measure = λ now. length now.src;
+}

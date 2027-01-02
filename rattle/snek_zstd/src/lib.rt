@@ -1,5 +1,6 @@
 //! Bounded RFC 8878 frames.
 #![never_panics]
+#![total]
 
 mod bits;
 mod fse;

@@ -169,7 +169,7 @@ fn copy_match(dst: &mut [u8], at: usize, distance: usize, run: usize) -> Result<
     let start = at - distance;
     let end = at + run;
     let mut p = at;
-    while p < end {
+    'copy: while p < end {
         if p <= start || end > dst.len() {
             return Err(Invalid);
         }

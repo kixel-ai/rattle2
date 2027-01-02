@@ -2,7 +2,9 @@
 use crate::Error;
 use crate::Error::{Invalid, Truncated};
 
-pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
+pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error>
+    ensures { (part : _) → result ≡ Ok part → length src.new.now + n ≡ length src.old.now }
+{
     if n > src.len() {
         return Err(Truncated);
     }
@@ -11,7 +13,9 @@ pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
     Ok(part)
 }
 
-pub fn byte(src: &mut &[u8]) -> Result<u8, Error> {
+pub fn byte(src: &mut &[u8]) -> Result<u8, Error>
+    ensures { (b : _) → result ≡ Ok b → length src.new.now + 1 ≡ length src.old.now }
+{
     let Some((&b, rest)) = src.split_first() else {
         return Err(Truncated);
     };
@@ -19,7 +23,9 @@ pub fn byte(src: &mut &[u8]) -> Result<u8, Error> {
     Ok(b)
 }
 
-pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error> {
+pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error>
+    ensures { (v : _) → result ≡ Ok v → length src.new.now + n ≡ length src.old.now }
+{
     if n > 8 {
         return Err(Invalid);
     }

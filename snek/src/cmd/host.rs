@@ -34,15 +34,10 @@ pub(crate) fn toolchain(selection: Selection) -> Result<ExitCode> {
     let is_installing = !selection.unsafe_rust_runner && selection.runner.is_none();
     let is_proving = is_installing && runner::is_missing(&pins, &store, &root)?;
     #[cfg(feature = "llvm")]
-    let supply = {
-        let bundle = tools_bundle::ToolsBundle::of(Some(&root), cache()?);
-        if !bundle.can_supply() {
-            toolchain::ToolsSupply::PathOnly
-        } else if bundle.needs_download() {
-            toolchain::ToolsSupply::Downloadable
-        } else {
-            toolchain::ToolsSupply::Cached
-        }
+    let supply = if !crate::is_native() && is_proving {
+        tools_bundle::ToolsBundle::of(Some(&root), cache()?).supply()
+    } else {
+        toolchain::ToolsSupply::PathOnly
     };
     #[cfg(not(feature = "llvm"))]
     let supply = toolchain::ToolsSupply::PathOnly;

@@ -342,13 +342,20 @@ impl Builder {
         Ok(self.tools.selected_digest().unwrap_or(probed))
     }
 
-    /// Fingerprint host LLVM tools already on `PATH` (or an already-selected bundle) without
-    /// downloading or activating `ToolsBundle`. Returns `None` if any required tool is missing,
-    /// fails, or is an unsupported version.
+    /// The pinned tools-bundle digest configured for this host, if any, without activating it.
+    pub(crate) fn pinned_bundle_digest(&self) -> Option<Digest> {
+        self.tools.pinned_digest()
+    }
+
+    /// The tools-bundle digest if this builder activated the pinned bundle.
+    pub(crate) fn selected_bundle_digest(&self) -> Option<Digest> {
+        self.tools.selected_digest()
+    }
+
+    /// Fingerprint host LLVM tools already on `PATH` without downloading or activating
+    /// `ToolsBundle`. Returns `None` if any required tool is missing, fails, or is an
+    /// unsupported version.
     pub(crate) fn path_versions(&self, lto: Lto) -> Option<Digest> {
-        if let Some(digest) = self.tools.selected_digest() {
-            return Some(digest);
-        }
         let names = needs(self.target, lto);
         for &name in &names {
             if tools::probe(name, None).is_err() {

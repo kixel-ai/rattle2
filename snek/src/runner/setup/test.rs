@@ -169,30 +169,66 @@ fn resolve_key_uses_recorded_install_without_live_tools_but_invalidates_on_upgra
     let sandbox = Digest::of(b"sandbox");
     let v1 = Digest::of(b"llvm-23.1.6");
     let v2 = Digest::of(b"llvm-23.1.7");
+    let pin_a = Digest::of(b"tools-bundle-a");
+    let pin_b = Digest::of(b"tools-bundle-b");
 
     for is_native in [true, false] {
         // Before install, lacking live tools resolves to None (fails closed as missing).
-        assert_eq!(resolve_key(runners, &pins, sandbox, None, is_native), None);
+        assert_eq!(
+            resolve_key(runners, &pins, sandbox, None, None, is_native),
+            None
+        );
 
         let k1 = key_for(&pins, sandbox, v1, is_native);
         let k2 = key_for(&pins, sandbox, v2, is_native);
         let base = base_key_for(&pins, sandbox, is_native);
-        record_installed(runners, base, k1).unwrap();
+        record_installed(runners, base, Recorded::Path(k1)).unwrap();
 
         // Post-setup without live tools (e.g. standalone.sh with failing LLVM stubs) finds k1.
         assert_eq!(
-            resolve_key(runners, &pins, sandbox, None, is_native),
+            resolve_key(runners, &pins, sandbox, None, None, is_native),
+            Some(k1)
+        );
+        // Even if the repo also has a bundle pin, a PATH-installed runner is reused without downloading.
+        assert_eq!(
+            resolve_key(runners, &pins, sandbox, None, Some(pin_a), is_native),
             Some(k1)
         );
         // With the same live tools, resolves to k1.
         assert_eq!(
-            resolve_key(runners, &pins, sandbox, Some(v1), is_native),
+            resolve_key(runners, &pins, sandbox, Some(v1), None, is_native),
             Some(k1)
         );
         // With upgraded live tools, resolves to k2 (NOT the recorded k1), invalidating the cache.
         assert_eq!(
-            resolve_key(runners, &pins, sandbox, Some(v2), is_native),
+            resolve_key(runners, &pins, sandbox, Some(v2), None, is_native),
             Some(k2)
         );
     }
+
+    // A bundle-installed ARM64 runner must only be reused when the active [tools.hosts] pin matches.
+    let base = base_key_for(&pins, sandbox, false);
+    let k_bundle_a = key_for(&pins, sandbox, pin_a, false);
+    record_installed(
+        runners,
+        base,
+        Recorded::Bundle {
+            pin: pin_a,
+            key: k_bundle_a,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        resolve_key(runners, &pins, sandbox, None, Some(pin_a), false),
+        Some(k_bundle_a)
+    );
+    // Changing only the bundle pin (or removing it) with no live LLVM tools must invalidate the cache.
+    assert_eq!(
+        resolve_key(runners, &pins, sandbox, None, Some(pin_b), false),
+        None
+    );
+    assert_eq!(
+        resolve_key(runners, &pins, sandbox, None, None, false),
+        None
+    );
 }

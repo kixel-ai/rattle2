@@ -91,12 +91,16 @@ fn check_baseline_object(object: &Path, target: mir2llvm::NativeTarget) -> Resul
         let Some((_, rest)) = line.split_once('\t') else {
             continue;
         };
-        let Some(mnemonic) = rest.split_whitespace().next() else {
+        let mut parts = rest.split_whitespace();
+        let Some(mnemonic) = parts.next() else {
             continue;
         };
+        let first_operand = parts.next().unwrap_or("");
         let forbidden = if target.is_arm() {
+            let scalar_cssc = matches!(mnemonic, "umax" | "umin" | "smax" | "smin")
+                && (first_operand.starts_with('w') || first_operand.starts_with('x'));
             mnemonic == "<unknown>"
-                || matches!(mnemonic, "umax" | "umin" | "smax" | "smin")
+                || scalar_cssc
                 || mnemonic.starts_with("aes")
                 || mnemonic.starts_with("sha")
                 || mnemonic.starts_with("pmull")
@@ -905,6 +909,7 @@ pub fn global_allocator(folder: &Path, level: u32) -> Result<String, String> {
         let mut clang = tools::clang(options.target())?;
         clang
             .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
+            .args(hosted::baseline_flags(options.target()))
             .arg(runtime);
         clang.args(objects);
         if let Some(allocator) = env::var_os("MIR2LLVM_TEST_ALLOCATOR") {

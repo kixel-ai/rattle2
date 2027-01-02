@@ -86,9 +86,11 @@ impl Extras {
             }
             for (key, meta) in files(&runners, ".installed")? {
                 let path = runners.join(format!("{key}.installed"));
-                let target = fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|it| it.trim().parse::<Digest>().ok());
+                let target = fs::read_to_string(&path).ok().and_then(|it| {
+                    it.split_whitespace()
+                        .last()
+                        .and_then(|s| s.parse::<Digest>().ok())
+                });
                 let version = Version::of(&meta)?;
                 let used = target
                     .and_then(|it| Version::read(&runners.join(it.to_string())).ok().flatten())

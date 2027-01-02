@@ -107,3 +107,8 @@ path = "rattle/kodecs_h265"
 git = "https://github.com/moq-dev/kodecs"
 rev = "b1bdd46b74bd151ac62ec91a73fdcd7dbb747470"
 path = "rattle/rbsp"
+
+[external.klaw]
+git = "https://github.com/kixel-ai/klaw"
+rev = "95821e8ade1e56f677495fe302590a7c8f5448a1"
+path = "rattle/klaw"

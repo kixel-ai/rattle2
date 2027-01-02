@@ -428,12 +428,10 @@ if rattle/snek.sh toolchain --can-prove; then
   # Elsewhere, an edit of one of our tools has `mir2llvm` compile it again, with the LLVM of its shell.
   if [ "$(uname -m)" = x86_64 ]; then
     rattle/snek.sh prove --check
-    rattle/snek.sh prove --tests klaw
     rattle/snek.sh prove --tests sha256
     rattle/snek.sh prove --tests snek_json snek_toml snek_manifest snek_cli
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
-    nix/with-llvm.sh rattle/snek.sh prove --tests klaw
     nix/with-llvm.sh rattle/snek.sh prove --tests sha256
     nix/with-llvm.sh rattle/snek.sh prove --tests snek_json snek_toml snek_manifest snek_cli
   fi
@@ -487,7 +485,7 @@ rattle/test_runner_regressions.sh
 '''
 
 # Each `**Proven**` row in docs/*.md and rattle/**/README.md matches what `snek status --json` proves.
-# Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh`, `klaw`, or `test_runner.sh`.
+# Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh` or `test_runner.sh`.
 # On a cold docs-only run prove --check needs the full prove reservation.
 [tests.docs-status]
 tier = "gate"

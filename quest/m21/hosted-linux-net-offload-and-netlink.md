@@ -10,7 +10,7 @@ Non-goals: `sched_setaffinity` (owned exclusively by [`hosted-linux-perf-affinit
 
 Verified baseline on `main` and upstream `kixel-ai/rattle`:
 - [`snek.toml#L17`](/snek.toml#L17) pins `kixel-ai/rattle` at `02de178b9799f273b1f11f84d6f565fd8d326263`, while [`mir2llvm/src/hosted.rs#L272-L306`](/mir2llvm/src/hosted.rs#L272-L306) wires only `setsockopt_nodelay` and `setsockopt_reuseaddr`.
-- 11 Linux offload/cBPF sockopts (`setsockopt_attach_reuseport_cbpf`, `{get,set}sockopt_udp_{gro,segment}`, `{get,set}sockopt_ip_{recvtos,pktinfo,mtu_discover}`) have already landed on `kixel-ai/rattle` `main` (ahead of `02de178b`), waiting on the coordinated `[rattle].commit` bump in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md).
+- 11 Linux offload/cBPF sockopts (`setsockopt_attach_reuseport_cbpf`, `{get,set}sockopt_udp_{gro,segment}`, `{get,set}sockopt_ip_{recvtos,pktinfo,mtu_discover}`) have already landed on `kixel-ai/rattle` `main` (ahead of `02de178b`), waiting on the coordinated `[rattle].commit` bump in `/quest/m12/authenticated-proved-mir-handoff.md`.
 - `socket_netlink_route` (`kixel-ai/rattle#248`), `{get,set}sockopt_ip{,v6}_multicast_if` (`kixel-ai/rattle#255`), and the remaining IPv6 ECN/PKTINFO/MTU/RECVERR and `SO_TIMESTAMPNS`/`SO_BUSY_POLL`/`SO_INCOMING_CPU`/`TCP_NOTSENT_LOWAT` sockopts (`kixel-ai/rattle` `m1/linux-quic-tcp-sockopts-affinity-netlink.md`) are still upstream-blocked.
 
 Implementation steps once `Required` and `Waiting` clear (if `[rattle].commit` in [`snek.toml`](/snek.toml) does not yet include all merged upstream commits, bump `[rattle]` and rebuild per-arch `stdlib` bundles in this PR, honoring the `lower-relaxed-atomics-and-fences.md` ordering rule if `#56` is an ancestor):
@@ -38,7 +38,7 @@ Implementation steps once `Required` and `Waiting` clear (if `[rattle].commit` i
 
 ## Waiting
 
-- kixel-ai/rattle: [`#248`](https://github.com/kixel-ai/rattle/issues/248) (`NETLINK_ROUTE`), [`#255`](https://github.com/kixel-ai/rattle/issues/255) (`IP{,V6}_MULTICAST_IF`), and `m1/linux-quic-tcp-sockopts-affinity-netlink.md` (IPv6 ECN/PKTINFO/MTU/RECVERR and `SO_TIMESTAMPNS`/`SO_BUSY_POLL`/`SO_INCOMING_CPU`/`TCP_NOTSENT_LOWAT`) land on `kixel-ai/rattle` `main`, and the coordinated `[rattle].commit` bump in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) lands (or `[rattle].commit` advances past all merged commits). Check `gh issue view 248 255 --repo kixel-ai/rattle --json state` and inspect `kixel-ai/rattle` `main` `linux.rt` for `socket_netlink_route`, `setsockopt_ip_multicast_if`, and `setsockopt_ipv6_recvtclass`.
+- kixel-ai/rattle: [`#248`](https://github.com/kixel-ai/rattle/issues/248) (`NETLINK_ROUTE`), [`#255`](https://github.com/kixel-ai/rattle/issues/255) (`IP{,V6}_MULTICAST_IF`), and `m1/linux-quic-tcp-sockopts-affinity-netlink.md` (IPv6 ECN/PKTINFO/MTU/RECVERR and `SO_TIMESTAMPNS`/`SO_BUSY_POLL`/`SO_INCOMING_CPU`/`TCP_NOTSENT_LOWAT`) land on `kixel-ai/rattle` `main`, and the coordinated `[rattle].commit` bump in `/quest/m12/authenticated-proved-mir-handoff.md` lands (or `[rattle].commit` advances past all merged commits). Check `gh issue view 248 255 --repo kixel-ai/rattle --json state` and inspect `kixel-ai/rattle` `main` `linux.rt` for `socket_netlink_route`, `setsockopt_ip_multicast_if`, and `setsockopt_ipv6_recvtclass`.
 
 ## Closes
 
@@ -46,7 +46,6 @@ Implementation steps once `Required` and `Waiting` clear (if `[rattle].commit` i
 
 ## Related
 
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - coordinates the `[rattle].commit` bump bringing the 11 already-merged Linux offload/cBPF sockopts into `snek`
 - [Wire Darwin networking hooks into mir2llvm hosted runtime](/quest/m21/hosted-darwin-networking.md) - Darwin networking counterpart for `#955`, `#961`, and `#975`
 - [Wire Linux perf, CPU affinity, namespace-sandbox, and extended Command syscalls into mir2llvm hosted runtime](/quest/m21/hosted-linux-perf-affinity-and-sandbox.md) - exclusive owner of `sched_setaffinity`
 - [Expand mir2llvm hosted Linux/macOS syscall parity (accept/listen/connect, epoll/kqueue, timerfd/eventfd/signalfd/inotify, flock, adjtimex, sockopts, getrusage)](https://github.com/kixel-ai/snek/issues/955) - shares `socket_netlink_route`

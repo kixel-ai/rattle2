@@ -42,12 +42,22 @@ fn a_missing_tool_is_named() {
 #[cfg(unix)]
 #[test]
 fn a_tool_of_another_version_says_which() {
-    use std::os::unix::fs::PermissionsExt;
     let folder = tempfile::tempdir().unwrap();
     let write = |name: &str, script: &str| {
+        // Write and chmod in a short-lived child so this multi-threaded test process never holds a
+        // writable descriptor to the script inode across another test's fork (which causes ETXTBSY).
         let path = folder.path().join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 0755 \"$1\"",
+                "sh",
+            ])
+            .arg(&path)
+            .arg(script)
+            .status()
+            .unwrap();
+        assert!(status.success(), "write {name}: {status}");
     };
     write("opt", "echo LLVM version 22.1.0");
     write("llc", "exit 3");

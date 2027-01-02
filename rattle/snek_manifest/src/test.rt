@@ -1,0 +1,46 @@
+use crate::{Entry, Root, Host, ToolHost, CratePattern, parse};
+
+#[test]
+fn strict() -> u8 {
+    if parse("model_only = true").is_ok() {
+        return 1;
+    }
+    if !matches!(parse("model-only = true"), Ok(None)) {
+        return 2;
+    }
+    if Root::parse("crates-dir='.'").is_ok() {
+        return 3;
+    }
+    if Entry::parse("[foreign.hosted]").is_ok() {
+        return 4;
+    }
+    if !matches!(Host::of("aarch64", "macos"), Some(Host::Arm64Darwin)) {
+        return 5;
+    }
+    if !matches!(ToolHost::of("x86_64", "windows"), Some(ToolHost::X64Windows)) {
+        return 6;
+    }
+    0
+}
+
+#[test]
+fn patterns_and_exports() -> u8 {
+    let Ok(pattern) = CratePattern::parse("rattle/foo*foo") else {
+        return 1
+    };
+    if pattern.matches("rattle/fooo") || !pattern.contains("rattle/foofoo/src") {
+        return 2;
+    }
+    let Ok(entry) = Entry::parse(
+        "[rs]\nexports=['a::x','a::cases::f','a::test']\ninterpreted=['a::test']",
+    ) else {
+        return 3
+    };
+    let Some(list) = entry.web_exports(false) else {
+        return 4
+    };
+    if list != vec![String::from("a::x")] {
+        return 5;
+    }
+    0
+}

@@ -1240,6 +1240,30 @@ fn stripped_javascript_is_its_source() {
     assert_eq!(everywhere(&[Engine::Bun], &given), [json!(true)]);
 }
 
+/// `load()` uses `node:fs/promises` only for `file:` URLs in Node-compatible runtimes (without
+/// falling back to `fetch` on failure), uses `fetch` for non-Node `file:` realms, and bundles for
+/// browsers without leaking static `node:fs` imports.
+#[test]
+fn load_picks_host_transport() {
+    let folder = source("varint");
+    let exports = Crate::read(&folder).expect("its MIR").exports;
+    let source = Source::read(&folder, exports).expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Size, out.path());
+    let missing = tempfile::tempdir().expect("a folder");
+    for name in ["index.mjs", "shared.mjs"] {
+        fs::copy(out.path().join(name), missing.path().join(name)).expect("copied binding");
+    }
+    let node_given = json!({
+        "run": "loadNode",
+        "folder": out.path(),
+        "missing": missing.path(),
+    });
+    assert_eq!(everywhere(&[Engine::Node], &node_given), [json!(true)]);
+    let bundle_given = json!({ "run": "bundle", "folder": out.path() });
+    assert_eq!(everywhere(&[Engine::Bun], &bundle_given), [json!(true)]);
+}
+
 // ---- Size
 
 /// What a page may load for MoQ's messages, gzipped: https://github.com/kixel-ai/snek/issues/173.

@@ -1,0 +1,111 @@
+//! Validated, non-overlapping module path substitutions.
+use crate::decode::{Decode, Error, bad};
+use snek_toml::Document;
+use std::collections::BTreeMap;
+
+#[derive(Drop)]
+pub struct Aliases(pub(crate) BTreeMap<String, String>);
+
+impl Decode for Aliases {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        Self::new(BTreeMap::decode(doc, id)?)
+    }
+}
+
+fn part(c: char) -> bool {
+    c == '_' || c.is_ascii_alphanumeric()
+}
+
+fn path(name: &str) -> bool {
+    for segment in name.split("::") {
+        let mut chars = segment.chars();
+        let Some(c) = chars.next() else { return false };
+        if !(c == '_' || c.is_ascii_alphabetic()) {
+            return false;
+        }
+        for next in chars {
+            if !part(next) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+impl Aliases {
+    pub(crate) fn empty() -> Self {
+        Self(BTreeMap::new())
+    }
+
+    fn new(all: BTreeMap<String, String>) -> Result<Self, Error> {
+        for (from, to) in &all {
+            if !path(from) || !path(to) || from == to {
+                return Err(bad("invalid alias", from));
+            }
+        }
+        let mut destinations = std::collections::BTreeSet::new();
+        for (from, to) in &all {
+            let mut parent = from.as_str();
+            while let Some((head, _)) = parent.rsplit_once("::") {
+                if all.contains_key(head) {
+                    return Err(bad("overlapping aliases", from));
+                }
+                parent = head;
+            }
+            if !destinations.insert(to.clone()) {
+                return Err(bad("duplicate alias", to));
+            }
+        }
+        Ok(Self(all))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn paths(&self) -> &BTreeMap<String, String> {
+        &self.0
+    }
+
+    pub fn join(self, more: Self) -> Result<Self, Error> {
+        let mut all = self.0;
+        for (from, to) in more.0 {
+            if let Some(previous) = all.get(from.as_str()) {
+                if previous != &to {
+                    return Err(bad("conflicting aliases", &from));
+                }
+            }
+            all.insert(from, to);
+        }
+        Self::new(all)
+    }
+
+    /// Replace each whole path once, including paths inside compound names.
+    pub fn apply(&self, mut rest: &str) -> String {
+        let mut out = String::new();
+        let mut start = true;
+        'scan: loop {
+            let mut chars = rest.chars();
+            let Some(c) = chars.next() else { break };
+            if start && part(c) {
+                for (from, to) in &self.0 {
+                    if let Some(after) = rest.strip_prefix(from.as_str()) {
+                        if let Some(next) = after.chars().next() {
+                            if part(next) {
+                                continue;
+                            }
+                        }
+                        out.push_str(to);
+                        start = false;
+                        rest = after;
+                        continue 'scan;
+                    }
+                }
+            }
+            out.push(c);
+            start = !(part(c) || c == ':');
+            rest = chars.as_str();
+        }
+        out
+    }
+}

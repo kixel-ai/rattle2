@@ -1,0 +1,412 @@
+//! Dependency closure. Edges to other repositories stay leaves for declared
+//! inputs even after resolution. Only the requested program sees program-deps.
+use crate::decode::{bad, Error};
+use crate::discovery::{name_of, normalize_name, check_package_name, word};
+use crate::schema::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Drop)]
+pub struct Outside {
+    pub from: External,
+    pub deps: Vec<String>,
+    pub model_only: bool,
+}
+
+#[derive(Drop)]
+pub struct Manifest {
+    root: Root,
+    entries: BTreeMap<String, Entry>,
+    names: BTreeMap<String, String>,
+    packages: BTreeMap<String, String>,
+    resolved: Option<BTreeMap<String, Outside>>,
+}
+
+#[derive(Drop)]
+enum Step {
+    Enter(String),
+    Leave(String),
+}
+
+pub(crate) fn outside(name: &str) -> String {
+    word(&["external/", name])
+}
+
+impl Manifest {
+    pub fn new(root: Root, entries: Vec<(String, Entry)>) -> Result<Self, Error> {
+        root.check()?;
+        let mut m = Self {
+            root,
+            entries: BTreeMap::new(),
+            names: BTreeMap::new(),
+            packages: BTreeMap::new(),
+            resolved: None,
+        };
+        m.add_entries(entries)?;
+        for (name, pin) in &m.root.external {
+            pin.check(name)?;
+            m.check_clash(name)?;
+        }
+        m.check_uses(None)?;
+        Ok(m)
+    }
+
+    fn check_clash(&self, name: &str) -> Result<(), Error> {
+        if let Some(folder) = self.names.get(name) {
+            if self.is_brought(folder) {
+                return Err(bad("brought", name));
+            }
+            return Err(bad("clash", name));
+        }
+        Ok(())
+    }
+
+    fn add_entries(&mut self, entries: Vec<(String, Entry)>) -> Result<(), Error> {
+        let mut taken = BTreeSet::new();
+        for raw in self.packages.keys() {
+            taken.insert(check_package_name(raw)?);
+        }
+        for (folder, entry) in entries {
+            let name = normalize_name(&folder)?;
+            let mut seen = BTreeSet::new();
+            for deps in [&entry.deps, &entry.program_deps] {
+                for dep in deps {
+                    if dep.contains('/') {
+                        return Err(bad("bad path", dep));
+                    }
+                }
+            }
+            for dep in &entry.program_deps {
+                if entry.deps.contains(dep) || !seen.insert(dep.clone()) {
+                    return Err(bad("duplicate dep", dep));
+                }
+            }
+            if self.names.insert(name.clone(), folder.clone()).is_some() {
+                return Err(bad("same", &name));
+            }
+            if let Some(rs) = &entry.rs {
+                let raw = rs.package.as_deref().unwrap_or(name_of(&folder));
+                if !taken.insert(check_package_name(raw)?) {
+                    return Err(bad("same", raw));
+                }
+                self.packages.insert(String::from(raw), folder.clone());
+            }
+            entry.check(&self.root, &folder)?;
+            if let Some(rs) = &entry.rs {
+                for bench in &rs.benches {
+                    crate::validate::path(bench.sources())?;
+                    if let Some(pin) = &bench.checkout {
+                        self.root.pin(pin)?;
+                    }
+                }
+            }
+            self.entries.insert(folder, entry);
+        }
+        self.check_sources()
+    }
+
+    pub fn root(&self) -> &Root {
+        &self.root
+    }
+
+    pub fn entries(&self) -> &BTreeMap<String, Entry> {
+        &self.entries
+    }
+
+    pub fn folder(&self, name: &str) -> Result<&str, Error> {
+        if let Some(folder) = self.packages.get(name) {
+            return Ok(folder.as_str());
+        }
+        if let Some((folder, _)) = self.entries.get_key_value(name) {
+            return Ok(folder.as_str());
+        }
+        if let Ok(module) = check_package_name(name) {
+            if let Some(folder) = self.names.get(module.as_str()) {
+                return Ok(folder.as_str());
+            }
+        }
+        if let Some((folder, _)) = self
+            .entries
+            .get_key_value(word(&["rattle/", name]).as_str())
+        {
+            return Ok(folder.as_str());
+        }
+        Err(bad("unknown crate", name))
+    }
+
+    /// Only selected programs need their full external closures. A library in
+    /// those closures does not bring along its own program dependencies.
+    pub fn resolve(
+        mut self,
+        crates: BTreeMap<String, Outside>,
+        mut brought: Vec<(String, Entry)>,
+        roots: Option<&[String]>,
+    ) -> Result<Self, Error> {
+        // A fetched crate can reveal the need for a bundled dependency.
+        if !brought.is_empty() {
+            for (_, entry) in &mut brought {
+                entry.is_brought = true;
+            }
+            self.add_entries(brought)?;
+        }
+        for (name, entry) in &crates {
+            entry.from.check(name)?;
+            self.check_clash(name)?;
+            if let Some(pin) = self.root.external.get(name.as_str()) {
+                if entry.from.rev != pin.rev
+                    || entry.from.path != pin.path
+                    || entry.from.git != pin.git
+                {
+                    return Err(bad("pin mismatch", name));
+                }
+            }
+        }
+        self.resolved = Some(crates);
+        if let Some(selected) = roots {
+            self.keep(selected)?;
+        }
+        self.check_uses(roots)?;
+        if roots.is_none() {
+            if let Some(resolved) = &self.resolved {
+                for name in resolved.keys() {
+                    self.chain(&outside(name))?;
+                }
+            }
+        }
+        Ok(self)
+    }
+
+    fn keep(&mut self, roots: &[String]) -> Result<(), Error> {
+        let mut kept = BTreeSet::new();
+        for root in roots {
+            if !self.entries.contains_key(root.as_str()) {
+                return Err(bad("unknown crate", root));
+            }
+            for folder in self.chain(root)? {
+                kept.insert(folder);
+            }
+        }
+        self.entries.retain(|folder, entry| {
+            if !roots.contains(folder) {
+                entry.program_deps.clear();
+            }
+            kept.contains(folder.as_str())
+        });
+        self.names
+            .retain(|_, folder| kept.contains(folder.as_str()));
+        self.packages
+            .retain(|_, folder| kept.contains(folder.as_str()));
+        if let Some(resolved) = &mut self.resolved {
+            resolved.retain(|name, _| kept.contains(outside(name).as_str()));
+        }
+        Ok(())
+    }
+
+    fn check_uses(&self, roots: Option<&[String]>) -> Result<(), Error> {
+        'entry: for (folder, entry) in &self.entries {
+            if let Some(selected) = roots {
+                if !selected.contains(folder) {
+                    continue;
+                }
+            }
+            let chain = self.chain(folder)?;
+            let mut used = BTreeSet::new();
+            for item in chain {
+                if self.resolved.is_none() && item.starts_with("external/") {
+                    continue 'entry;
+                }
+                if &item != folder {
+                    used.insert(normalize_name(&item)?);
+                }
+            }
+            if let Some(rs) = &entry.rs {
+                for name in rs.stand_ins.keys() {
+                    if !used.contains(name.as_str()) {
+                        return Err(bad("no stand-in", name));
+                    }
+                }
+            }
+            used.insert(normalize_name(folder)?);
+            for alias in entry.aliases.paths().keys() {
+                let name = alias.split_once("::").unwrap_or((alias, "")).0;
+                if !used.contains(name) {
+                    return Err(bad("unused alias", alias));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn dependency(&self, name: &str, external: bool) -> Result<String, Error> {
+        if self.root.external.contains_key(name) {
+            return Ok(outside(name));
+        }
+        if external {
+            if let Some(resolved) = &self.resolved {
+                if resolved.contains_key(name) {
+                    return Ok(outside(name));
+                }
+            }
+        }
+        if let Ok(module) = check_package_name(name) {
+            if let Some(folder) = self.names.get(module.as_str()) {
+                return Ok(folder.clone());
+            }
+        }
+        Err(bad("no dep", name))
+    }
+
+    fn walk(&self, folder: &str, deep: bool, program: bool) -> Result<Vec<String>, Error> {
+        let key = if self.entries.contains_key(folder) || self.external(folder).is_some() {
+            folder
+        } else {
+            self.folder(folder)?
+        };
+        let mut todo = vec![Step::Enter(String::from(key))];
+        let mut active = BTreeSet::new();
+        let mut found = BTreeSet::new();
+        let mut result = Vec::new();
+        while let Some(step) = todo.pop() {
+            let current = match step {
+                Step::Enter(name) => name,
+                Step::Leave(name) => {
+                    active.remove(name.as_str());
+                    found.insert(name.clone());
+                    result.push(name);
+                    continue;
+                }
+            };
+            if found.contains(current.as_str()) {
+                continue;
+            }
+            if !active.insert(current.clone()) {
+                return Err(bad("cycle", &current));
+            }
+            todo.push(Step::Leave(current.clone()));
+            if let Some(entry) = self.entries.get(current.as_str()) {
+                if program && key == current.as_str() {
+                    for dep in entry.program_deps.iter().rev() {
+                        todo.push(Step::Enter(self.dependency(dep, false)?));
+                    }
+                }
+                for dep in entry.deps.iter().rev() {
+                    todo.push(Step::Enter(self.dependency(dep, false)?));
+                }
+            } else if deep {
+                if let Some(resolved) = &self.resolved {
+                    let entry = resolved
+                        .get(name_of(&current))
+                        .ok_or(bad("no dep", &current))?;
+                    for dep in entry.deps.iter().rev() {
+                        todo.push(Step::Enter(self.dependency(dep, true)?));
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn local_entry(&self, folder: &str) -> Option<&Entry> {
+        if let Some(entry) = self.entries.get(folder) {
+            return Some(entry);
+        }
+        self.entries.get(self.folder(folder).ok()?)
+    }
+
+    pub fn is_brought(&self, folder: &str) -> bool {
+        self.local_entry(folder)
+            .is_some_and(|entry| entry.is_brought)
+    }
+
+    pub fn is_model_only(&self, folder: &str) -> bool {
+        if let Some(name) = folder.strip_prefix("external/") {
+            if let Some(resolved) = &self.resolved {
+                if let Some(entry) = resolved.get(name) {
+                    return entry.model_only;
+                }
+            }
+        }
+        self.local_entry(folder)
+            .is_some_and(|entry| entry.model_only)
+    }
+
+    /// Module names in repository folder order, including resolved externals.
+    pub fn model_only(&self) -> Vec<String> {
+        let mut folders = BTreeMap::new();
+        for (name, folder) in &self.names {
+            if self.is_model_only(folder) {
+                folders.insert(folder.clone(), name.clone());
+            }
+        }
+        if let Some(resolved) = &self.resolved {
+            for (name, entry) in resolved {
+                if entry.model_only {
+                    folders.insert(outside(name), name.clone());
+                }
+            }
+        }
+        let mut names = Vec::new();
+        for (_, name) in folders {
+            names.push(name);
+        }
+        names
+    }
+
+    pub fn external(&self, folder: &str) -> Option<&External> {
+        let name = folder.strip_prefix("external/")?;
+        if let Some(resolved) = &self.resolved {
+            return Some(&resolved.get(name)?.from);
+        }
+        self.root.external.get(name)
+    }
+
+    pub fn chain(&self, folder: &str) -> Result<Vec<String>, Error> {
+        self.walk(folder, true, true)
+    }
+
+    pub fn library_chain(&self, folder: &str) -> Result<Vec<String>, Error> {
+        self.walk(folder, true, false)
+    }
+
+    pub fn declared(&self, folder: &str) -> Result<Vec<String>, Error> {
+        self.walk(folder, false, true)
+    }
+
+    pub fn library_declared(&self, folder: &str) -> Result<Vec<String>, Error> {
+        self.walk(folder, false, false)
+    }
+}
+
+impl Manifest {
+    fn names_below(&self, folder: &str, program: bool) -> Result<Vec<String>, Error> {
+        let mut chain = self.walk(folder, true, program)?;
+        chain.pop();
+        let mut names = Vec::new();
+        for path in chain {
+            names.push(normalize_name(&path)?);
+        }
+        Ok(names)
+    }
+
+    pub fn below(&self, folder: &str) -> Result<Vec<String>, Error> {
+        self.names_below(folder, true)
+    }
+
+    pub fn library_below(&self, folder: &str) -> Result<Vec<String>, Error> {
+        self.names_below(folder, false)
+    }
+
+    /// Visibility for an explicit proof list, which can include folders with no manifest.
+    pub fn seen(&self, folder: Option<&str>, before: Vec<String>) -> Vec<String> {
+        if let Some(key) = folder {
+            if let Ok(used) = self.library_below(key) {
+                for name in &used {
+                    if !before.contains(name) {
+                        return before;
+                    }
+                }
+                return used;
+            }
+        }
+        before
+    }
+}

@@ -15,9 +15,7 @@ test-fast *crates:
 [group('test')]
 [positional-arguments]
 miri *args:
-    # This host test builds temporary crates and runs each under strict-provenance Miri.
-    if [ "$#" -eq 0 ]; then nix develop .#nightly --command quest gate cargo test -p mir2rs --test runs strict_provenance_on_both_pointer_widths -- --ignored --exact; fi
-    just/miri.sh {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2llvm --exclude mir2llvm-tv --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    just/miri.sh {{ if args == "" { "--strict-provenance" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2llvm --exclude mir2llvm-tv --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Lint these packages, or those with a file that isn't as on origin/main, but not those that use one. That is the whole workspace if what all share changed.
 [group('test')]

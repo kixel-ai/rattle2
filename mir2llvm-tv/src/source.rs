@@ -5,7 +5,7 @@ use crate::form::{Kind, Leaf, Scalar};
 use crate::layout::Shape;
 use crate::llvm::Cast as LlvmCast;
 use crate::module::Symbol;
-use crate::rope::Rope;
+use crate::rope::{Piece, Provenance, Rope};
 use crate::term::{Arithmetic, Count, Float, Node, Op, T, mask};
 use crate::walk::{State, Step, Stop, Value, Walk};
 use rattle_ir::syntax::*;
@@ -15,6 +15,7 @@ use std::rc::Rc;
 /// A place in memory.
 pub struct Address {
     pub pointer: T,
+    pub provenance: Option<Provenance>,
     pub ty: Id,
     pub is_unaligned: bool,
 }
@@ -31,7 +32,7 @@ pub struct Strict {
 /// A witness, or the address of a table for one.
 pub enum Witness {
     Known(Id),
-    Table(T, Option<usize>),
+    Table(T, Option<Provenance>, Option<usize>),
 }
 
 impl Walk<'_, '_> {
@@ -59,6 +60,9 @@ impl Walk<'_, '_> {
                 let scalar = self.scalar(ty)?;
                 self.push(&mut rope, scalar, *it);
             }
+            Value::Pointer(it, provenance) => {
+                rope.push_pointer(&self.m.terms, *it, *provenance);
+            }
             Value::Lanes(lanes) => {
                 let (scalar, ..) = self.m.lanes(ty).ok_or("a vector of another type")?;
                 for &lane in lanes {
@@ -81,7 +85,13 @@ impl Walk<'_, '_> {
             return Err(Stop::Dead);
         }
         if let Some(scalar) = self.m.scalar(ty) {
-            return Ok(Value::Scalar(self.scalar_of(state, scalar, &bytes)?));
+            let it = self.scalar_of(state, scalar, &bytes)?;
+            return Ok(if scalar.is_pointer() {
+                let provenance = bytes.provenance(&mut self.m.terms, it);
+                Value::Pointer(it, provenance)
+            } else {
+                Value::Scalar(it)
+            });
         }
         if let Some((scalar, _, count)) = self.m.lanes(ty) {
             let mut lanes = Vec::new();
@@ -114,7 +124,12 @@ impl Walk<'_, '_> {
             let size = leaf.scalar.bytes;
             let own = bytes.part(&mut self.m.terms, at * size, size)?;
             let it = self.scalar_of(state, leaf.scalar, &own)?;
-            self.push(&mut rope, leaf.scalar, it);
+            if leaf.scalar.is_pointer() {
+                let provenance = own.provenance(&mut self.m.terms, it);
+                rope.push_pointer(&self.m.terms, it, provenance);
+            } else {
+                self.push(&mut rope, leaf.scalar, it);
+            }
         }
         Ok(rope)
     }
@@ -205,6 +220,16 @@ impl Walk<'_, '_> {
         self.decode(state, ty, Rope::slice(space, start, 0, size))
     }
 
+    /// A renewed value at a join or loop header: carries no default pointer provenance
+    /// until `join_pointers` or `loop_pointers` explicitly establishes it.
+    pub fn any_renewed_value(&mut self, state: &mut State, ty: Id, name: String) -> Step<Value> {
+        let space = self.m.terms.space();
+        self.m.values.insert(space, name);
+        let start = self.m.terms.zero();
+        let size = self.shape(ty)?.size;
+        self.decode(state, ty, Rope::raw_slice(space, start, 0, size))
+    }
+
     // ---- Operands
 
     pub fn value(&mut self, state: &State, operand: &Operand) -> Step<(Value, Id)> {
@@ -228,7 +253,12 @@ impl Walk<'_, '_> {
         let wrong = format!("{bits} isn't a {}", self.m.types.name(ty));
         if let Some(scalar) = self.m.scalar(ty) {
             let bits = self.m.narrow(bits, ty)?;
-            return Ok(Value::Scalar(self.m.terms.constant(bits, scalar.width())));
+            let it = self.m.terms.constant(bits, scalar.width());
+            return Ok(if scalar.is_pointer() {
+                Value::Pointer(it, None)
+            } else {
+                Value::Scalar(it)
+            });
         }
         match self.m.types.get(ty) {
             Type::Unit | Type::MaybeUninit(_) if bits == 0 => {
@@ -248,7 +278,7 @@ impl Walk<'_, '_> {
     pub fn one(&mut self, state: &State, operand: &Operand, lane: Option<u64>) -> Step<(T, Id)> {
         let (value, ty) = self.value(state, operand)?;
         match (value, lane) {
-            (Value::Scalar(it), _) => Ok((it, ty)),
+            (Value::Scalar(it) | Value::Pointer(it, _), _) => Ok((it, ty)),
             (Value::Lanes(all), Some(lane)) => {
                 let (_, own, _) = self.m.lanes(ty).ok_or("a vector of another type")?;
                 let it = all.get(lane as usize).ok_or("a vector has fewer lanes")?;
@@ -262,11 +292,25 @@ impl Walk<'_, '_> {
         Ok(self.one(state, operand, None)?.0)
     }
 
+    pub fn pointer(&mut self, state: &State, operand: &Operand) -> Step<(T, Option<Provenance>)> {
+        let (value, ty) = self.value(state, operand)?;
+        match value {
+            Value::Pointer(it, provenance) => Ok((it, provenance)),
+            _ => Err(format!("expected a pointer, got {}", self.m.types.name(ty)).into()),
+        }
+    }
+
     pub fn generic(&mut self, state: &State, generic: &Generic) -> Step<Witness> {
         Ok(match generic {
             Generic::Known(term) => Witness::Known(lookup(&self.environment, *term)?),
-            Generic::Table(it) => Witness::Table(self.word(state, it)?, None),
-            Generic::TablePart(it, part) => Witness::Table(self.word(state, it)?, Some(*part)),
+            Generic::Table(it) => {
+                let (ptr, prov) = self.pointer(state, it)?;
+                Witness::Table(ptr, prov, None)
+            }
+            Generic::TablePart(it, part) => {
+                let (ptr, prov) = self.pointer(state, it)?;
+                Witness::Table(ptr, prov, Some(*part))
+            }
         })
     }
 
@@ -320,7 +364,7 @@ impl Walk<'_, '_> {
                     Ok(Rope::slice(space, base, offset, size))
                 })?;
                 if let Some((pointer, size)) = read {
-                    self.touches(state, None, pointer, size)?;
+                    self.touches(state, None, pointer, place.provenance, size)?;
                     // A tag among a struct's valid numbers may be aligned to less than its size.
                     let shape = self.shape(place.ty)?;
                     let is_aligned = shape.align >= size && shape.tag.0.is_multiple_of(size);
@@ -334,7 +378,10 @@ impl Walk<'_, '_> {
                 let place = self.place(state, place)?;
                 self.load(state, &place)?
             }
-            Rvalue::AddressOf(place) => Value::Scalar(self.place(state, place)?.pointer),
+            Rvalue::AddressOf(place) => {
+                let place = self.place(state, place)?;
+                Value::Pointer(place.pointer, place.provenance)
+            }
             Rvalue::SizeOf(ty) => {
                 let ty = self.resolve(*ty)?;
                 let size = self.shape(ty)?.size;
@@ -356,20 +403,30 @@ impl Walk<'_, '_> {
                 self.m.compares_tables = true;
                 let mut numbers = Vec::new();
                 for it in [a, b] {
-                    let table = match self.generic(state, it)? {
-                        Witness::Known(witness) => self.table(witness)?,
-                        Witness::Table(it, None) => it,
+                    let (table, prov) = match self.generic(state, it)? {
+                        Witness::Known(witness) => {
+                            let table = self.table(witness)?;
+                            let prov = Some(Provenance::new(&mut self.m.terms, table));
+                            (table, prov)
+                        }
+                        Witness::Table(it, prov, None) => (it, prov),
                         Witness::Table(..) => return Err("`is_same` on a table's part".into()),
                     };
-                    numbers.push(self.table_field(state, table, 0, 4)?);
+                    numbers.push(self.table_field(state, table, prov, 0, 4)?);
                 }
                 Value::Scalar(self.m.terms.equal(numbers[0], numbers[1]))
             }
             Rvalue::TablePointer(term) => {
                 let witness = lookup(&self.environment, *term)?;
-                Value::Scalar(self.table(witness)?)
+                let it = self.table(witness)?;
+                let prov = Some(Provenance::new(&mut self.m.terms, it));
+                Value::Pointer(it, prov)
             }
-            Rvalue::StaticPointer(path) => Value::Scalar(self.statics(state, path)?.0),
+            Rvalue::StaticPointer(path) => {
+                let it = self.statics(state, path)?.0;
+                let prov = Some(Provenance::new(&mut self.m.terms, it));
+                Value::Pointer(it, prov)
+            }
             Rvalue::ThreadLocalPointer(path) => {
                 let item = self.m.types.program.thread_locals.get(path);
                 let item = item.ok_or_else(|| format!("no thread local {path}"))?;
@@ -379,7 +436,8 @@ impl Walk<'_, '_> {
                 let shape = self.shape(ty)?;
                 let it = self.symbol(Symbol::ThreadLocal(path.clone()));
                 self.given_aligned(state, it, shape.align)?;
-                Value::Scalar(it)
+                let prov = Some(Provenance::new(&mut self.m.terms, it));
+                Value::Pointer(it, prov)
             }
             Rvalue::FunctionPointer(_) | Rvalue::Intrinsic(..) => {
                 return Err("an expression that is a statement".into());
@@ -392,10 +450,17 @@ impl Walk<'_, '_> {
     }
 
     /// The number at an offset of a table, which never changes.
-    pub fn table_field(&mut self, state: &mut State, table: T, at: i64, size: u64) -> Step<T> {
+    pub fn table_field(
+        &mut self,
+        state: &mut State,
+        table: T,
+        provenance: Option<Provenance>,
+        at: i64,
+        size: u64,
+    ) -> Step<T> {
         let space = self.m.tables_space();
         let word = self.m.llvm.target.pointer_bytes();
-        self.touches(state, Some(space), table, 3 * word)?;
+        self.touches(state, Some(space), table, provenance, 3 * word)?;
         self.given_aligned(state, table, word)?;
         let (base, offset) = self.m.terms.split_address(table);
         let it = self.m.terms.load(space, base, offset + at, size);
@@ -411,10 +476,10 @@ impl Walk<'_, '_> {
                 self.m.terms.number(it)?
             }
             // A witness's first part is its own type.
-            Witness::Table(it, Some(0)) => {
+            Witness::Table(it, prov, Some(0)) => {
                 let word = self.m.llvm.target.pointer_bytes();
                 let at = if is_size { word } else { 2 * word };
-                self.table_field(state, it, at as i64, word)?
+                self.table_field(state, it, prov, at as i64, word)?
             }
             Witness::Table(..) => return Err("the size of another part of a table".into()),
         })
@@ -441,7 +506,7 @@ impl Walk<'_, '_> {
         if !place.is_unaligned {
             self.given_aligned(state, place.pointer, shape.align)?;
         }
-        self.touches(state, None, place.pointer, shape.size)
+        self.touches(state, None, place.pointer, place.provenance, shape.size)
     }
 
     /// Loads a constant of a known witness.
@@ -456,8 +521,10 @@ impl Walk<'_, '_> {
             Held::Number(it) => Ok(Value::Scalar(self.m.terms.number(it)?)),
             Held::Static(path) => {
                 let (pointer, ty) = self.statics(state, &path)?;
+                let provenance = Some(Provenance::new(&mut self.m.terms, pointer));
                 let place = Address {
                     pointer,
+                    provenance,
                     ty,
                     is_unaligned: false,
                 };
@@ -626,8 +693,10 @@ impl Walk<'_, '_> {
     // ---- Places
 
     pub fn place(&mut self, state: &mut State, place: &Place) -> Step<Address> {
+        let (pointer, provenance) = self.pointer(state, &place.pointer)?;
         let mut at = Address {
-            pointer: self.word(state, &place.pointer)?,
+            pointer,
+            provenance,
             ty: self.resolve(place.ty)?,
             is_unaligned: false,
         };
@@ -1354,6 +1423,11 @@ impl Walk<'_, '_> {
                     (Value::Scalar(a), Value::Scalar(b)) => {
                         Value::Scalar(self.m.terms.pick(condition, a, b))
                     }
+                    (Value::Pointer(a, x), Value::Pointer(b, y)) => {
+                        let address = self.m.terms.pick(condition, a, b);
+                        let prov = Provenance::pick(&mut self.m.terms, condition, x, y);
+                        Value::Pointer(address, prov)
+                    }
                     (Value::Lanes(a), Value::Lanes(b)) => {
                         let each = a.into_iter().zip(b);
                         let each = each.map(|(a, b)| self.m.terms.pick(condition, a, b));
@@ -1393,6 +1467,11 @@ impl Walk<'_, '_> {
                     self.reject_enum_restrictions(to)?;
                     self.restricted_parts(state, to, &bytes)?;
                 }
+                let bytes = if same_type {
+                    bytes
+                } else {
+                    self.strip_non_pointer_slices(from, to, bytes)?
+                };
                 Some(self.decode(state, to, bytes)?)
             }
             (Intrinsic::Prefetch, [_]) | (Intrinsic::SpinLoop, []) => unit(),
@@ -1470,8 +1549,9 @@ impl Walk<'_, '_> {
                 word(self.m.terms.funnel(is_left, high, low, amount))
             }
             (Intrinsic::Offset, [at, bytes]) => {
-                let (at, bytes) = (self.word(state, at)?, self.word(state, bytes)?);
-                word(self.m.terms.add(at, bytes))
+                let (at, prov) = self.pointer(state, at)?;
+                let bytes = self.word(state, bytes)?;
+                Some(Value::Pointer(self.m.terms.add(at, bytes), prov))
             }
             (Intrinsic::Distance, [to, from]) => {
                 let (to, from) = (self.word(state, to)?, self.word(state, from)?);
@@ -1479,27 +1559,66 @@ impl Walk<'_, '_> {
                 self.pointer_cast(state, LlvmCast::PtrToAddr, from)?;
                 word(self.m.terms.sub(to, from))
             }
-            (
-                Intrinsic::Addr | Intrinsic::ExposeProvenance | Intrinsic::WithExposedProvenance,
-                [it],
-            ) => {
-                let how = match intrinsic {
-                    Intrinsic::Addr => LlvmCast::PtrToAddr,
-                    Intrinsic::ExposeProvenance => LlvmCast::PtrToInt,
-                    _ => LlvmCast::IntToPtr,
-                };
-                let value = self.word(state, it)?;
-                self.pointer_cast(state, how, value)?;
+            (Intrinsic::Addr, [it]) => {
+                let (value, _) = self.pointer(state, it)?;
+                self.pointer_cast(state, LlvmCast::PtrToAddr, value)?;
                 word(value)
             }
+            (Intrinsic::ExposeProvenance, [it]) => {
+                let (value, prov) = self.pointer(state, it)?;
+                self.pointer_cast(state, LlvmCast::PtrToInt, value)?;
+                if let Some(origin) = prov {
+                    let entry = state
+                        .mir_exposed_origins
+                        .entry(value)
+                        .or_insert(Some(origin));
+                    if *entry != Some(origin) {
+                        *entry = None;
+                    }
+                }
+                word(value)
+            }
+            (Intrinsic::WithExposedProvenance, [it]) => {
+                let value = self.word(state, it)?;
+                self.pointer_cast(state, LlvmCast::IntToPtr, value)?;
+                let prov = state.mir_exposed_origins.get(&value).copied().flatten();
+                Some(Value::Pointer(value, prov))
+            }
             (Intrinsic::WithAddr, [base, address]) => {
-                let base = self.word(state, base)?;
+                let (base, prov) = self.pointer(state, base)?;
                 let address = self.word(state, address)?;
                 self.with_addr(state, base, address)?;
-                word(address)
+                Some(Value::Pointer(address, prov))
             }
             _ => None,
         })
+    }
+
+    /// Prevent non-pointer `Piece::Slice` loads (e.g., `load *(_0: [u8; 8])`) from
+    /// gaining provenance across `transmute` into a pointer-bearing type.
+    fn strip_non_pointer_slices(&mut self, from: Id, to: Id, mut bytes: Rope) -> Step<Rope> {
+        let to_pointers = self.m.pointer_offsets(to)?;
+        if to_pointers.is_empty() {
+            return Ok(bytes);
+        }
+        let word = self.m.llvm.target.pointer_bytes();
+        for at in to_pointers {
+            if self.m.has_pointer_at(from, at)? {
+                continue;
+            }
+            let part = bytes.part(&mut self.m.terms, at, word)?;
+            if matches!(
+                part.pieces(),
+                [(_, Piece::Slice(.., true) | Piece::Opaque(..))]
+            ) {
+                let (it, holes) = part.whole(&mut self.m.terms)?;
+                if holes.is_empty() {
+                    let term = Rope::term(&self.m.terms, it);
+                    bytes.write(&mut self.m.terms, at, &term)?;
+                }
+            }
+        }
+        Ok(bytes)
     }
 
     /// A struct of two fields.

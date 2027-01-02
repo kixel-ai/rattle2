@@ -87,13 +87,24 @@ impl<'p> Walk<'_, 'p> {
         }
     }
 
+    fn scalar_bits(&self, ty: &Ty) -> u32 {
+        match ty {
+            Ty::Int(bits) => *bits,
+            Ty::Float => 32,
+            Ty::Double => 64,
+            Ty::Pointer => self.m.terms.word(),
+            Ty::Vector(_, lane) => self.scalar_bits(lane),
+            _ => 1,
+        }
+    }
+
     /// A number that LLVM computes with, so it has to have a value.
     pub fn number(&mut self, state: &mut State, ty: &Ty, it: &Operand) -> Step<T> {
         let it = self.operand(state, ty, it)?;
-        self.as_number(state, &it)
+        self.as_number(state, ty, &it)
     }
 
-    fn as_number(&mut self, state: &mut State, it: &Reg) -> Step<T> {
+    fn as_number(&mut self, state: &mut State, ty: &Ty, it: &Reg) -> Step<T> {
         match it {
             Reg::Term(it) | Reg::Pointer(it, _) => {
                 self.is_set(state, *it)?;
@@ -106,7 +117,9 @@ impl<'p> Walk<'_, 'p> {
                 self.is_set(state, *it)?;
                 Ok(*it)
             }
-            Reg::Undef | Reg::Poison if self.is_learning => Ok(self.m.terms.bit(false)),
+            Reg::Undef | Reg::Poison if self.is_learning => {
+                Ok(self.m.terms.constant(0, self.scalar_bits(ty)))
+            }
             Reg::Undef | Reg::Poison => failed("LLVM computes with a value that isn't there"),
             Reg::Private(_) => Err("computing with the address of an `alloca`".into()),
             Reg::Lanes(_) | Reg::Struct(_) => Err("computing with several values".into()),
@@ -115,8 +128,8 @@ impl<'p> Walk<'_, 'p> {
 
     fn lanes_of(&mut self, state: &mut State, ty: &Ty, it: &Operand) -> Step<Vec<T>> {
         match self.operand(state, ty, it)? {
-            Reg::Lanes(all) => all.iter().map(|it| self.as_number(state, it)).collect(),
-            it => Ok(vec![self.as_number(state, &it)?]),
+            Reg::Lanes(all) => all.iter().map(|it| self.as_number(state, ty, it)).collect(),
+            it => Ok(vec![self.as_number(state, ty, &it)?]),
         }
     }
 
@@ -413,7 +426,7 @@ impl<'p> Walk<'_, 'p> {
                 };
                 let it = self.register_of(ty, &bytes)?;
                 if range.is_some() || *nonnull {
-                    let it = self.as_number(state, &it)?;
+                    let it = self.as_number(state, ty, &it)?;
                     self.is_in_range(state, it, *range, *nonnull);
                 }
                 self.give(line, it)?;
@@ -532,7 +545,7 @@ impl<'p> Walk<'_, 'p> {
                         // Past the end it is poison, which only an arm of a `select` may be that isn't taken.
                         let mut lanes = Vec::new();
                         for it in &all {
-                            lanes.push(self.as_number(state, it)?);
+                            lanes.push(self.as_number(state, ty, it)?);
                         }
                         let count = self
                             .m
@@ -671,7 +684,7 @@ impl<'p> Walk<'_, 'p> {
             ));
         }
         let operand = self.operand(state, from, value)?;
-        let bits = self.as_number(state, &operand)?;
+        let bits = self.as_number(state, from, &operand)?;
         self.same(state, expected, bits, &|| {
             format!("the result of `{how}` has another address")
         })?;
@@ -1449,7 +1462,7 @@ impl<'p> Walk<'_, 'p> {
         state: &mut State,
         argument: &Argument,
         size: T,
-        expected: Option<T>,
+        expected: Option<Option<Provenance>>,
     ) -> Step<T> {
         let Reg::Pointer(address, provenance) =
             self.operand(state, &Ty::Pointer, &argument.value.1)?
@@ -1464,17 +1477,26 @@ impl<'p> Walk<'_, 'p> {
         let zero = terms.zero();
         let empty = terms.equal(size, zero);
         let goal = if let Some(p) = provenance {
-            let origin = terms.split_address(p.origin).0;
             let allowed = if let Some(own) = expected {
-                terms.origin_matches(own, origin, true)
+                match own {
+                    Some(mir) => {
+                        let same = terms.origin_matches(mir.origin, p.origin);
+                        terms.and(mir.valid, same)
+                    }
+                    None => terms.bit(false),
+                }
             } else {
                 let mut any = terms.bit(false);
                 for region in state.regions.iter().rev() {
+                    let Some(mir) = region.provenance else {
+                        continue;
+                    };
                     let same = terms.equal(address, region.address);
                     let fits = terms.at_most(false, size, region.size);
                     let both = terms.and(same, fits);
-                    let matches = terms.origin_matches(region.address, origin, true);
-                    let allowed = terms.and(both, matches);
+                    let matches = terms.origin_matches(mir.origin, p.origin);
+                    let valid = terms.and(mir.valid, matches);
+                    let allowed = terms.and(both, valid);
                     any = terms.or(any, allowed);
                     if terms.is_true(any) {
                         break;

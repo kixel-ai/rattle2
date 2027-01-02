@@ -42,11 +42,17 @@ impl Provenance {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Piece {
     Term(T),
-    /// A spilled pointer whose provenance differs from its address. Equal
-    /// addresses in two slots need not have the same provenance.
+    /// A spilled pointer with explicit provenance metadata. Never collapsed
+    /// into plain `Term` bytes so joins and loops always see it.
     Pointer(T, Option<Provenance>),
-    /// Bytes of a space, from an address and an offset.
-    Slice(Space, T, i64),
+    /// Opaque memory bytes selected between arms, keeping slice provenance
+    /// without marking untyped integer bytes as explicit pointer slots.
+    Opaque(T, Option<Provenance>),
+    /// Bytes of a space, from an address and an offset. Only `opaque = true`
+    /// (memory loads, parameters, call results) may supply pointer provenance;
+    /// renewed join/loop placeholders use `opaque = false` so untracked slots
+    /// fail closed with `None` provenance.
+    Slice(Space, T, i64, bool),
     /// This byte in each.
     Fill(T),
     /// These bytes over and over.
@@ -75,7 +81,14 @@ impl Rope {
 
     pub fn slice(space: Space, address: T, offset: i64, len: u64) -> Rope {
         let mut rope = Rope::new();
-        rope.push(len, Piece::Slice(space, address, offset));
+        rope.push(len, Piece::Slice(space, address, offset, true));
+        rope
+    }
+
+    /// Unknown bytes for a renewed join/loop placeholder: never grants default pointer provenance.
+    pub fn raw_slice(space: Space, address: T, offset: i64, len: u64) -> Rope {
+        let mut rope = Rope::new();
+        rope.push(len, Piece::Slice(space, address, offset, false));
         rope
     }
 
@@ -108,8 +121,8 @@ impl Rope {
         if let Some(last) = self.pieces.last_mut() {
             let is_one = match (&last.1, &piece) {
                 (Piece::Hole, Piece::Hole) => true,
-                (Piece::Slice(a, at, from), Piece::Slice(b, other, to)) => {
-                    a == b && at == other && from + last.0 as i64 == *to
+                (Piece::Slice(a, at, from, op1), Piece::Slice(b, other, to, op2)) => {
+                    a == b && at == other && from + last.0 as i64 == *to && op1 == op2
                 }
                 (Piece::Fill(a), Piece::Fill(b)) => a == b,
                 _ => false,
@@ -122,8 +135,21 @@ impl Rope {
         self.pieces.push((len, piece));
     }
 
-    /// Adds a term's bytes. Those that were loaded stay a slice.
+    /// Adds non-pointer register bytes. Never promotes integer loads into `Piece::Slice`.
     pub fn push_term(&mut self, terms: &Terms, it: T) {
+        let parts = match terms.node(it) {
+            Node::Concat(parts) if parts.iter().all(|&it| terms.width(it).is_multiple_of(8)) => {
+                &parts[..]
+            }
+            _ => &[it],
+        };
+        for &part in parts {
+            let len = u64::from(terms.width(part) / 8);
+            self.push(len, Piece::Term(part));
+        }
+    }
+
+    fn push_pairing_term(&mut self, terms: &Terms, it: T) {
         let parts = match terms.node(it) {
             Node::Concat(parts) if parts.iter().all(|&it| terms.width(it).is_multiple_of(8)) => {
                 &parts[..]
@@ -134,7 +160,7 @@ impl Rope {
             let len = u64::from(terms.width(part) / 8);
             match terms.node(part) {
                 Node::Load(space, address, offset) => {
-                    self.push(len, Piece::Slice(*space, *address, *offset))
+                    self.push(len, Piece::Slice(*space, *address, *offset, true))
                 }
                 _ => self.push(len, Piece::Term(part)),
             }
@@ -147,20 +173,28 @@ impl Rope {
         }
     }
 
-    /// MIR records only the address when matching locals to LLVM allocas.
+    /// Normalize pointers and loaded terms for matching locals to LLVM allocas.
     /// Use this representation only to score candidate pairs, never for a load.
     pub fn for_pairing(&self, terms: &Terms) -> Rope {
         let mut bytes = Rope::new();
         for (len, piece) in &self.pieces {
             match piece {
-                Piece::Pointer(address, _) => bytes.push_term(terms, *address),
+                Piece::Pointer(address, _) | Piece::Opaque(address, _) | Piece::Term(address) => {
+                    bytes.push_pairing_term(terms, *address)
+                }
+                Piece::Slice(space, address, offset, _) => {
+                    bytes.push(*len, Piece::Slice(*space, *address, *offset, true));
+                }
+                Piece::Cycle(unit) => {
+                    bytes.push(*len, Piece::Cycle(Rc::new(unit.for_pairing(terms))));
+                }
                 _ => bytes.push(*len, piece.clone()),
             }
         }
         bytes
     }
 
-    /// Only pointers with explicit metadata need special handling at joins.
+    /// Explicit pointers that need provenance tracking across joins and loops.
     pub fn pointers(&self) -> impl Iterator<Item = (u64, u64, T, Option<Provenance>)> {
         let mut at = 0;
         self.pieces.iter().filter_map(move |&(len, ref piece)| {
@@ -173,6 +207,23 @@ impl Rope {
         })
     }
 
+    /// Selected opaque memory words that carry conditional provenance across joins.
+    pub fn opaque_slots(&self) -> impl Iterator<Item = (u64, u64)> {
+        let mut at = 0;
+        self.pieces.iter().filter_map(move |&(len, ref piece)| {
+            let start = at;
+            at += len;
+            matches!(piece, Piece::Opaque(..)).then_some((start, len))
+        })
+    }
+
+    pub fn push_opaque(&mut self, terms: &Terms, address: T, provenance: Option<Provenance>) {
+        self.push(
+            u64::from(terms.width(address) / 8),
+            Piece::Opaque(address, provenance),
+        );
+    }
+
     pub fn has_pointer_cycle(&self) -> bool {
         self.pieces
             .iter()
@@ -183,11 +234,18 @@ impl Rope {
         self.pointers().next().is_some() || self.has_pointer_cycle()
     }
 
+    fn is_opaque_slice(&self) -> bool {
+        matches!(
+            self.pieces(),
+            [(_, Piece::Slice(.., true) | Piece::Opaque(..))]
+        )
+    }
+
     pub fn provenance(&self, terms: &mut Terms, address: T) -> Option<Provenance> {
         match self.pieces() {
-            [(_, Piece::Pointer(_, origin))] => *origin,
-            _ if self.has_pointers() => None,
-            _ => Some(Provenance::new(terms, address)),
+            [(_, Piece::Pointer(_, origin) | Piece::Opaque(_, origin))] => *origin,
+            [(_, Piece::Slice(.., true))] => Some(Provenance::new(terms, address)),
+            _ => None,
         }
     }
 
@@ -209,14 +267,10 @@ impl Rope {
     }
 
     pub fn push_pointer(&mut self, terms: &Terms, address: T, provenance: Option<Provenance>) {
-        if provenance.is_some_and(|p| p.origin == address && terms.is_true(p.valid)) {
-            self.push_term(terms, address);
-        } else {
-            self.push(
-                u64::from(terms.width(address) / 8),
-                Piece::Pointer(address, provenance),
-            );
-        }
+        self.push(
+            u64::from(terms.width(address) / 8),
+            Piece::Pointer(address, provenance),
+        );
     }
 
     /// The bytes from `start` on.
@@ -247,7 +301,7 @@ impl Rope {
     ) -> Result<(), String> {
         match piece {
             _ if len == own => self.push(len, piece.clone()),
-            Piece::Term(it) => {
+            Piece::Term(it) | Piece::Opaque(it, _) => {
                 let it = terms.extract(*it, 8 * from as u32, 8 * len as u32);
                 self.push_term(terms, it);
             }
@@ -255,9 +309,10 @@ impl Rope {
                 let it = terms.extract(*it, 8 * from as u32, 8 * len as u32);
                 self.push(len, Piece::Pointer(it, None));
             }
-            Piece::Slice(space, address, offset) => {
-                self.push(len, Piece::Slice(*space, *address, offset + from as i64))
-            }
+            Piece::Slice(space, address, offset, opaque) => self.push(
+                len,
+                Piece::Slice(*space, *address, offset + from as i64, *opaque),
+            ),
             Piece::Fill(_) | Piece::Hole => self.push(len, piece.clone()),
             Piece::Cycle(unit) => {
                 let size = unit.len();
@@ -330,8 +385,8 @@ impl Rope {
         let (mut parts, mut holes) = (Vec::new(), Vec::new());
         for (len, piece) in &self.pieces {
             match piece {
-                Piece::Term(it) | Piece::Pointer(it, _) => parts.push(*it),
-                Piece::Slice(space, address, offset) => {
+                Piece::Term(it) | Piece::Pointer(it, _) | Piece::Opaque(it, _) => parts.push(*it),
+                Piece::Slice(space, address, offset, _) => {
                     parts.push(terms.load(*space, *address, *offset, *len))
                 }
                 Piece::Fill(byte) => parts.extend((0..*len).map(|_| *byte)),
@@ -375,14 +430,15 @@ impl Rope {
         }
         cuts.sort_unstable();
         cuts.dedup();
+        let word = u64::from(terms.word() / 8);
         let mut found = Rope::new();
         for ends in cuts.windows(2) {
             let mut at = ends[0];
             while at < ends[1] {
                 let mut count = ends[1] - at;
                 let (mut own, mut other) = (a.part(terms, at, count)?, b.part(terms, at, count)?);
-                if own != other && count > 8 {
-                    count = 8;
+                if own != other && count > word {
+                    count = word;
                     (own, other) = (a.part(terms, at, count)?, b.part(terms, at, count)?);
                 }
                 if own == other {
@@ -397,6 +453,11 @@ impl Rope {
                         let b = other.provenance(terms, y);
                         let provenance = Provenance::pick(terms, condition, a, b);
                         found.push_pointer(terms, it, provenance);
+                    } else if count == word && (own.is_opaque_slice() || other.is_opaque_slice()) {
+                        let a = own.provenance(terms, x);
+                        let b = other.provenance(terms, y);
+                        let provenance = Provenance::pick(terms, condition, a, b);
+                        found.push(word, Piece::Opaque(it, provenance));
                     } else {
                         found.push_term(terms, it);
                     }

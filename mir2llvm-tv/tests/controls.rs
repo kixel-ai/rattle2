@@ -384,25 +384,61 @@ fn guarded_nullable_pointer() {
 
 #[test]
 fn selected_spill_slots_keep_provenance() {
-    use mir2llvm_tv::rope::Rope;
+    use mir2llvm_tv::rope::{Piece, Provenance, Rope};
     use mir2llvm_tv::term::Terms;
 
     for width in [32, 64] {
         let mut t = Terms::new(width);
         let address = t.any_word();
-        let plain = Rope::term(&t, address);
+        let word = u64::from(width / 8);
+
+        // Plain integer terms, memset fills, and partial holes never forge provenance.
+        let plain_int = Rope::term(&t, address);
+        assert!(plain_int.provenance(&mut t, address).is_none());
+        let mut fill = Rope::new();
+        fill.push(word, Piece::Fill(t.constant(0, 8)));
+        assert!(fill.provenance(&mut t, address).is_none());
+        let half = t.constant(0, width / 2);
+        let mut partial_hole = Rope::new();
+        partial_hole.push_term(&t, half);
+        partial_hole.push(word / 2, Piece::Hole);
+        assert!(partial_hole.provenance(&mut t, address).is_none());
+
+        let prov = Provenance::new(&mut t, address);
+        let mut valid_ptr = Rope::new();
+        valid_ptr.push_pointer(&t, address, Some(prov));
         let mut missing = Rope::new();
         missing.push_pointer(&t, address, None);
         let cond = t.variable(1);
-        for (yes, no, valid) in [(&plain, &missing, cond), (&missing, &plain, t.not(cond))] {
+        for (yes, no, valid) in [
+            (&valid_ptr, &missing, cond),
+            (&missing, &valid_ptr, t.not(cond)),
+        ] {
             let bytes = Rope::pick(&mut t, cond, yes, no).unwrap();
-            let (bits, p) = bytes.pointer_at(&mut t, 0, plain.len()).unwrap();
+            let (bits, p) = bytes.pointer_at(&mut t, 0, valid_ptr.len()).unwrap();
             let p = p.unwrap();
             assert_eq!((bits, p.origin, p.valid), (address, address, valid));
             let partial = bytes.part(&mut t, 0, 1).unwrap();
             assert!(partial.pointer_at(&mut t, 0, 1).unwrap().1.is_none());
         }
     }
+}
+
+fn swap_select_ptrs(module: &str, cond: &str) -> String {
+    let prefix = format!("select i1 {cond}, ptr ");
+    let line = module
+        .lines()
+        .find(|l| l.contains(&prefix))
+        .expect("select on pointer");
+    let (_, rest) = line.split_once(&prefix).unwrap();
+    let (first, rest) = rest.split_once(", ptr ").unwrap();
+    let second = rest.split(',').next().unwrap().trim();
+    let swapped = line.replace(
+        &format!("ptr {first}, ptr {second}"),
+        &format!("ptr {second}, ptr {first}"),
+    );
+    assert_ne!(swapped, line);
+    module.replacen(line, &swapped, 1)
 }
 
 #[test]
@@ -416,8 +452,18 @@ fn only_the_selected_origin_may_reach_a_parameter() {
         cond _2 { _6 = load *(_5: u8) return _6 }
         return 0:u8
     }";
-    validates(mir);
-    fails_provenance(&mir.replace("_2, _5, _4", "_2, _4, _5"));
+    let module = validates(mir);
+    // MIR itself selecting _4 is faithfully translated when LLVM also selects _4 (#963).
+    validates(&mir.replace("_2, _5, _4", "_2, _4, _5"));
+    // Swapping the select arms in LLVM keeps the same address (_1) but gives the wrong origin (_0).
+    let wrong = swap_select_ptrs(&module, "%a2");
+    let all = verdicts(mir, &wrong);
+    assert!(
+        all.iter()
+            .any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+        "{all:?}\n{wrong}"
+    );
 }
 
 #[test]
@@ -444,11 +490,19 @@ fn bulk_runs_require_provenance_only_when_nonempty() {
             validates(&guarded);
             let bad = guarded.replace("cond _2", "cond 1:bool");
             fails_provenance(&bad);
-            let foreign = bad.replace(
+            // Same address (_0) with foreign origin (_1) swapped in LLVM must fail.
+            let foreign_mir = guarded.replace(
                 "_4 = intrinsic with_exposed_provenance(1:usize)",
                 "_8 = intrinsic addr(_0) _4 = intrinsic with_addr(_1, _8)",
             );
-            fails_provenance(&foreign);
+            let foreign_mod = validates(&foreign_mir);
+            let wrong = swap_select_ptrs(&foreign_mod, "%a2");
+            let all = verdicts(&foreign_mir, &wrong);
+            assert!(
+                all.iter().any(|v| v.kind == Kind::Failed
+                    && v.findings.iter().any(|f| f.why.contains("provenance"))),
+                "{all:?}\n{wrong}"
+            );
         }
         validates(
             &mir.replace("SIZE", "0:usize")
@@ -662,29 +716,59 @@ fn loop_scratch_copied_after_a_join() {
 
 #[test]
 fn with_addr_cannot_launder_an_origin() {
+    // Same numeric address (_1), but MIR keeps origin _1 while buggy LLVM substitutes _6 (origin _0)
+    // across a join, on a loop back edge, or on both loop entry and back edge.
     for body in [
-        "cond _2 { _4 = intrinsic with_addr(_0, _3) }
+        "cond _2 { _4 = address_of *(_1: u8) }
          _5 = load *(_4: u8) return _5",
         "loop {
             cond _2 { _5 = load *(_4: u8) return _5 }
-            _4 = intrinsic with_addr(_0, _3)
+            _4 = address_of *(_1: u8)
         }",
-        "_4 = intrinsic with_addr(_0, _3)
-         loop {
-            cond _2 { _5 = load *(_4: u8) return _5 }
-            _4 = intrinsic with_addr(_0, _3)
-         }",
     ] {
         let mir = format!(
             "fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {{
-            let _3: usize let _4: raw_pointer let _5: u8
+            let _3: usize let _4: raw_pointer let _5: u8 let _6: raw_pointer
             _3 = intrinsic addr(_1)
+            _6 = intrinsic with_addr(_0, _3)
             _4 = address_of *(_1: u8)
             {body}
         }}"
         );
-        validates(&mir.replace("with_addr(_0", "with_addr(_1"));
-        fails_provenance(&mir);
+        let module = validates(&mir);
+        let gep_line = module
+            .lines()
+            .find(|l| l.contains("getelementptr i8, ptr %a0,"))
+            .unwrap();
+        let foreign_reg = gep_line.trim().split(" = ").next().unwrap();
+        let store_lines: Vec<&str> = module
+            .lines()
+            .filter(|l| l.contains("store ptr %a1, ptr "))
+            .collect();
+        assert!(store_lines.len() >= 2, "{module}");
+        // Replace the branch/back-edge store of %a1 with the foreign-provenance register.
+        let last_store = *store_lines.last().unwrap();
+        let pos = module.rfind(last_store).unwrap();
+        let mut wrong = module.clone();
+        wrong.replace_range(
+            pos..pos + last_store.len(),
+            &last_store.replace("store ptr %a1,", &format!("store ptr {foreign_reg},")),
+        );
+        assert_ne!(wrong, module);
+        let all = verdicts(&mir, &wrong);
+        assert!(
+            all.iter().any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+            "{all:?}\n{wrong}"
+        );
+        // Also replace EVERY store of %a1 (both entry and back edge).
+        let wrong_all = module.replace("store ptr %a1,", &format!("store ptr {foreign_reg},"));
+        let all_both = verdicts(&mir, &wrong_all);
+        assert!(
+            all_both.iter().any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+            "{all_both:?}\n{wrong_all}"
+        );
     }
 }
 
@@ -770,6 +854,991 @@ fn reloaded_indexed_pointer_with_usize_index_is_valid() {
             return _3
         }";
     validates(mir);
+}
+
+#[test]
+fn ptrtoaddr_store_i64_load_ptr_cannot_forge_provenance() {
+    let mir = "fn t::f(_0: non_null) -> u8 {
+        let _1: usize let _2: u8
+        _1 = intrinsic addr(_0)
+        _2 = load *(_0: u8)
+        return _2
+    }";
+    let module = validates(mir);
+    let addr_line = module
+        .lines()
+        .find(|l| l.contains("ptrtoaddr ptr %a0 to i64"))
+        .unwrap();
+    let addr_reg = addr_line.trim().split(" = ").next().unwrap();
+    let load_line = module
+        .lines()
+        .find(|l| l.contains("load i8, ptr %a0"))
+        .unwrap();
+    let forged = module
+        .replacen("entry:\n", "entry:\n  %pun = alloca i64, align 8\n", 1)
+        .replacen(
+            load_line,
+            &format!(
+                "  store i64 {addr_reg}, ptr %pun, align 8\n  %forged = load ptr, ptr %pun, align 8\n{}",
+                load_line.replace("ptr %a0", "ptr %forged")
+            ),
+            1,
+        );
+    assert_ne!(forged, module);
+    let all = verdicts(mir, &forged);
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}\n{forged}"
+    );
+
+    // Also reject loading a pointer's bytes as i64, spilling i64, and loading ptr.
+    let mir_load = "fn t::f(_0: non_null) -> u8 {
+        let _1: raw_pointer let _2: u8
+        _1 = load *(_0: raw_pointer)
+        _2 = load *(_1: u8)
+        return _2
+    }";
+    let module_load = validates(mir_load);
+    let ptr_load = module_load
+        .lines()
+        .find(|l| l.contains("load ptr, ptr %a0"))
+        .unwrap();
+    let ptr_reg = ptr_load.trim().split(" = ").next().unwrap();
+    let forged_load = module_load
+        .replacen("entry:\n", "entry:\n  %pun = alloca i64, align 8\n", 1)
+        .replacen(
+            ptr_load,
+            &format!(
+                "  %bits = load i64, ptr %a0, align 8\n  store i64 %bits, ptr %pun, align 8\n  {ptr_reg} = load ptr, ptr %pun, align 8"
+            ),
+            1,
+        );
+    assert_ne!(forged_load, module_load);
+    let all = verdicts(mir_load, &forged_load);
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}\n{forged_load}"
+    );
+}
+
+#[test]
+fn unoffset_pointer_join_and_loop_with_uninit_arm_require_guard() {
+    let mir_join = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: raw_pointer let _3: u8
+        cond _1 { _2 = _0 } else {}
+        _3 = load *(_2: u8)
+        return _3
+    }";
+    validates(&mir_join.replace(
+        "_3 = load *(_2: u8)\n        return _3",
+        "cond _1 { _3 = load *(_2: u8) return _3 } return 0:u8",
+    ));
+    fails_provenance(mir_join);
+
+    let mir_mu_join = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        term t0 = maybe_uninit raw_pointer
+        let _2: t0 let _3: raw_pointer let _4: u8
+        cond _1 { _2 = intrinsic transmute<raw_pointer, t0>(_0) }
+        else { _2 = 0:t0 }
+        _3 = intrinsic transmute<t0, raw_pointer>(_2)
+        _4 = load *(_3: u8)
+        return _4
+    }";
+    validates(&mir_mu_join.replace(
+        "_3 = intrinsic transmute<t0, raw_pointer>(_2)\n        _4 = load *(_3: u8)\n        return _4",
+        "cond _1 { _3 = intrinsic transmute<t0, raw_pointer>(_2) _4 = load *(_3: u8) return _4 } return 0:u8",
+    ));
+    fails_provenance(mir_mu_join);
+
+    let mir_mu_loop = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        term t0 = maybe_uninit raw_pointer
+        let _2: t0 let _3: raw_pointer let _4: u8
+        _2 = 0:t0
+        loop {
+            _3 = intrinsic transmute<t0, raw_pointer>(_2)
+            _4 = load *(_3: u8)
+            cond _1 { return _4 }
+            _2 = intrinsic transmute<raw_pointer, t0>(_0)
+        }
+    }";
+    fails_provenance(mir_mu_loop);
+
+    // Positive + negative controls for un-offset Option<raw_pointer> join and loop.
+    let mir_opt_join = "type t::Opt { variant() variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::Opt
+            let _2: t0 let _3: raw_pointer let _4: u8 let _5: u32 let _6: bool
+            cond _1 { _2 = construct t0.1(_0) } else { _2 = construct t0.0() }
+            _5 = variant_of _2
+            _6 = eq u32 _5, 1:u32
+            cond _6 { _3 = extract _2.1.0 _4 = load *(_3: u8) return _4 }
+            return 0:u8
+        }";
+    validates(mir_opt_join);
+    fails_provenance(&mir_opt_join.replace(
+        "_2 = construct t0.1(_0)",
+        "_3 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_3)",
+    ));
+
+    let mir_opt_loop = "type t::Opt { variant() variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::Opt
+            let _2: t0 let _3: raw_pointer let _4: u8 let _5: u32 let _6: bool
+            _2 = construct t0.0()
+            loop {
+                _5 = variant_of _2
+                _6 = eq u32 _5, 1:u32
+                cond _6 { _3 = extract _2.1.0 _4 = load *(_3: u8) return _4 }
+                _2 = construct t0.1(_0)
+            }
+        }";
+    validates(mir_opt_loop);
+    fails_provenance(&mir_opt_loop.replace(
+        "_2 = construct t0.1(_0)",
+        "_3 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_3)",
+    ));
+}
+
+#[test]
+fn memset_zero_pointer_load_has_no_provenance() {
+    let mir = "fn t::f() -> u8 {
+        term t0 = [u8; 8]
+        let _0: t0 let _1: raw_pointer let _2: u8
+        _0 = intrinsic repeat<t0>(0:u8)
+        _1 = intrinsic transmute<t0, raw_pointer>(_0)
+        _2 = load *(_1: u8)
+        return _2
+    }";
+    let module = translate(mir);
+    assert!(module.contains("llvm.memset"), "{module}");
+    let all = verdicts(mir, &module);
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}\n{module}"
+    );
+}
+
+#[test]
+fn partial_hole_pointer_load_has_no_provenance() {
+    let mir = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        term t0 = maybe_uninit raw_pointer
+        let _2: t0 let _3: raw_pointer let _4: u8
+        cond _1 {
+            _3 = intrinsic offset(_0, 1:isize)
+            _2 = intrinsic transmute<raw_pointer, t0>(_3)
+        } else {
+            _2 = 0:t0
+        }
+        _3 = intrinsic transmute<t0, raw_pointer>(_2)
+        _4 = load *(_3: u8)
+        return _4
+    }";
+    let module = translate(mir);
+    let undef_store = module
+        .lines()
+        .find(|l| l.contains("store ptr undef, ptr "))
+        .expect("else arm stores undef to local _2");
+    let slot_reg = undef_store
+        .rsplit("ptr ")
+        .next()
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap()
+        .trim();
+    let forged = module
+        .replacen("entry:\n", "entry:\n  %part = alloca [8 x i8], align 8\n", 1)
+        .replacen(
+            undef_store,
+            &format!(
+                "  store i32 0, ptr %part, align 4\n  %bad = load ptr, ptr %part, align 8\n  store ptr %bad, ptr {slot_reg}, align 8"
+            ),
+            1,
+        );
+    assert_ne!(forged, module);
+    let all = verdicts(mir, &forged);
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}\n{forged}"
+    );
+}
+
+#[test]
+fn additive_sum_cannot_match_unrelated_summand_origin() {
+    let mir = "fn t::f(_0: non_null, _1: non_null, _2: non_null) -> u8 {
+        let _3: usize let _4: usize let _5: usize let _6: isize let _7: raw_pointer let _8: u8
+        _3 = intrinsic addr(_0)
+        _4 = intrinsic addr(_1)
+        _5 = intrinsic addr(_2)
+        _6 = intrinsic distance(_1, _2)
+        _7 = intrinsic offset(_0, _6)
+        _8 = load *(_7: u8)
+        return _8
+    }";
+    let module = validates(mir);
+    let reg_of = |needle: &str| {
+        module
+            .lines()
+            .find(|l| l.contains(needle))
+            .unwrap()
+            .trim()
+            .split(" = ")
+            .next()
+            .unwrap()
+            .to_string()
+    };
+    let r0 = reg_of("ptrtoaddr ptr %a0 to i64");
+    let r1 = reg_of("ptrtoaddr ptr %a1 to i64");
+    let r2 = reg_of("ptrtoaddr ptr %a2 to i64");
+    let gep_line = module
+        .lines()
+        .find(|l| l.contains("getelementptr i8, ptr %a0,"))
+        .unwrap();
+    let gep_reg = gep_line.trim().split(" = ").next().unwrap();
+
+    // Substitute q (%a1, coefficient +1): %a1 + (%a0 - %a2) == %a0 + %a1 - %a2
+    let wrong_q = module.replacen(
+        gep_line,
+        &format!(
+            "  %off_q = sub i64 {r0}, {r2}\n  {gep_reg} = getelementptr i8, ptr %a1, i64 %off_q"
+        ),
+        1,
+    );
+    assert_ne!(wrong_q, module);
+    let all_q = verdicts(mir, &wrong_q);
+    assert!(
+        all_q.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("touches 1 bytes where MIR touches nothing"))),
+        "{all_q:?}\n{wrong_q}"
+    );
+
+    // Substitute r (%a2, coefficient -1): %a2 + (%a0 + %a1 - 2*%a2) == %a0 + %a1 - %a2
+    let wrong_r = module.replacen(
+        gep_line,
+        &format!(
+            "  %sum_pq = add i64 {r0}, {r1}\n  %two_r = add i64 {r2}, {r2}\n  %off_r = sub i64 %sum_pq, %two_r\n  {gep_reg} = getelementptr i8, ptr %a2, i64 %off_r"
+        ),
+        1,
+    );
+    assert_ne!(wrong_r, module);
+    let all_r = verdicts(mir, &wrong_r);
+    assert!(
+        all_r.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("touches 1 bytes where MIR touches nothing"))),
+        "{all_r:?}\n{wrong_r}"
+    );
+}
+
+#[test]
+fn with_addr_retains_mir_base_for_bulk_and_memory_accesses() {
+    // Exact reproducer from issue #963: with_addr followed by bulk copy_bytes.
+    for op in [
+        "_4 = bulk copy_bytes(_3, _0, _2)",
+        "_4 = bulk copy_nonoverlapping(_3, _0, _2)",
+        "_4 = bulk fill_bytes(_3, 0:u8, _2)",
+    ] {
+        let mir = format!(
+            "fn t::f(_0: raw_pointer, _1: usize, _2: usize) -> unit {{
+                let _3: raw_pointer let _4: unit
+                _3 = intrinsic with_addr(_0, _1)
+                {op}
+                return 0:unit
+            }}"
+        );
+        validates(&mir);
+    }
+    let compare = "fn t::f(_0: raw_pointer, _1: usize, _2: usize) -> i8 {
+        let _3: raw_pointer let _4: i8
+        _3 = intrinsic with_addr(_0, _1)
+        _4 = bulk compare_bytes(_3, _0, _2)
+        return _4
+    }";
+    validates(compare);
+
+    // with_addr across a cursor loop.
+    let loop_mir = "fn t::f(_0: non_null, _1: usize, _2: bool) -> u8 {
+        let _3: raw_pointer let _4: u8
+        _3 = intrinsic with_addr(_0, _1)
+        loop {
+            _4 = load *(_3: u8)
+            cond _2 { return _4 }
+            _3 = intrinsic offset(_3, 1:isize)
+        }
+    }";
+    validates(loop_mir);
+}
+
+#[test]
+fn mixed_int_and_pointer_enum_loop_validates() {
+    let mir = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E
+            let _2: t0 let _3: raw_pointer let _4: u8 let _5: u32 let _6: bool
+            _2 = construct t0.0(42:u64)
+            loop {
+                _5 = variant_of _2
+                _6 = eq u32 _5, 1:u32
+                cond _6 { _3 = extract _2.1.0 _4 = load *(_3: u8) return _4 }
+                _2 = construct t0.1(_0)
+            }
+        }";
+    validates(mir);
+
+    // Reverse entry/back-edge variants: start with Ptr, switch to Int inside loop.
+    let rev = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E
+            let _2: t0 let _3: raw_pointer let _4: u8 let _5: u32 let _6: bool
+            _2 = construct t0.1(_0)
+            loop {
+                _5 = variant_of _2
+                _6 = eq u32 _5, 1:u32
+                cond _6 { _3 = extract _2.1.0 _4 = load *(_3: u8) cond _1 { return _4 } }
+                _2 = construct t0.0(7:u64)
+            }
+        }";
+    validates(rev);
+
+    // Negative control: unexposed pointer in Ptr variant still fails provenance.
+    let bad = mir.replace(
+        "_2 = construct t0.1(_0)",
+        "_3 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_3)",
+    );
+    fails_provenance(&bad);
+
+    // Padded enum local joined before a loop, then overwritten field-by-field before every read
+    // in the loop: the pointer slot is scratch, not loop-carried, and must not fail on entry.
+    let scratch_loop = "type t::Opt { variant() variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::Opt
+            let _2: t0 let _3: raw_pointer let _4: u8
+            cond _1 { _2 = construct t0.1(_0) } else {}
+            loop {
+                _2 = construct t0.1(_0)
+                _3 = extract _2.1.0
+                _4 = load *(_3: u8)
+                cond _1 { return _4 }
+            }
+        }";
+    validates(scratch_loop);
+    // Negative control: reading the unguarded joined enum before overwriting it in the loop fails.
+    let carried_bad = scratch_loop.replace("_2 = construct t0.1(_0)\n                _3", "_3");
+    fails_provenance(&carried_bad);
+
+    // Nested struct containing a tagged Int/Ptr enum in a loop (both entry orders).
+    let nested_enum = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::Outer { term t0 = t::E variant(t0, usize) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = t::Outer
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = construct t0.1(_0)
+            _3 = construct t1.0(_2, 1:usize)
+            loop {
+                _2 = extract _3.0.0
+                _6 = variant_of _2
+                _7 = eq u32 _6, 1:u32
+                cond _7 { _4 = extract _2.1.0 _5 = load *(_4: u8) cond _1 { return _5 } }
+                _2 = construct t0.0(7:u64)
+                _3 = construct t1.0(_2, 2:usize)
+            }
+        }";
+    validates(nested_enum);
+    let nested_int_first = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::Outer { term t0 = t::E variant(t0, usize) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = t::Outer
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = construct t0.0(7:u64)
+            _3 = construct t1.0(_2, 1:usize)
+            loop {
+                _2 = extract _3.0.0
+                _6 = variant_of _2
+                _7 = eq u32 _6, 1:u32
+                cond _7 { _4 = extract _2.1.0 _5 = load *(_4: u8) return _5 }
+                _2 = construct t0.1(_0)
+                _3 = construct t1.0(_2, 2:usize)
+            }
+        }";
+    validates(nested_int_first);
+    fails_provenance(&nested_int_first.replace(
+        "_2 = construct t0.1(_0)",
+        "_4 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_4)",
+    ));
+
+    // Option<E> (niche enum over tagged Int/Ptr enum) in loops:
+    // back edge Some(Int(7)), back edge None, and entry None.
+    let opt_enum_int_back = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::Opt { term t0 = t::E variant() variant(t0) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = t::Opt
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = construct t0.1(_0)
+            _3 = construct t1.1(_2)
+            loop {
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 {
+                    _2 = extract _3.1.0
+                    _6 = variant_of _2
+                    _7 = eq u32 _6, 1:u32
+                    cond _7 { _4 = extract _2.1.0 _5 = load *(_4: u8) cond _1 { return _5 } }
+                }
+                _2 = construct t0.0(7:u64)
+                _3 = construct t1.1(_2)
+            }
+        }";
+    validates(opt_enum_int_back);
+
+    let opt_enum_none_back = opt_enum_int_back.replace(
+        "_2 = construct t0.0(7:u64)\n                _3 = construct t1.1(_2)",
+        "_3 = construct t1.0()",
+    );
+    validates(&opt_enum_none_back);
+
+    let opt_enum_none_entry = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::Opt { term t0 = t::E variant() variant(t0) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = t::Opt
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _3 = construct t1.0()
+            loop {
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 {
+                    _2 = extract _3.1.0
+                    _6 = variant_of _2
+                    _7 = eq u32 _6, 1:u32
+                    cond _7 { _4 = extract _2.1.0 _5 = load *(_4: u8) return _5 }
+                }
+                _2 = construct t0.1(_0)
+                _3 = construct t1.1(_2)
+            }
+        }";
+    validates(opt_enum_none_entry);
+    fails_provenance(&opt_enum_none_entry.replace(
+        "_2 = construct t0.1(_0)",
+        "_4 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.1(_4)",
+    ));
+
+    // Explicitly tagged outer enum wrapping tagged inner enum: R { variant(E) variant(u32) tag u8 }.
+    let tagged_in_tagged = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        type t::R { term t0 = t::E variant(t0) variant(u32) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E term t1 = t::R
+            let _3: t0 let _4: t1 let _5: raw_pointer let _6: u8 let _7: u32 let _8: bool
+            _3 = construct t0.1(_0)
+            _4 = construct t1.0(_3)
+            loop {
+                _7 = variant_of _4
+                _8 = eq u32 _7, 0:u32
+                cond _8 {
+                    _3 = extract _4.0.0
+                    _7 = variant_of _3
+                    _8 = eq u32 _7, 1:u32
+                    cond _8 { _5 = extract _3.1.0 _6 = load *(_5: u8) cond _1 { return _6 } }
+                }
+                cond _2 { _3 = construct t0.0(7:u64) _4 = construct t1.0(_3) }
+                else { _4 = construct t1.1(42:u32) }
+            }
+        }";
+    validates(tagged_in_tagged);
+
+    // Niche Option<(non_null, non_null)> reset to None on back edge guards the second pointer too.
+    let opt_pair_reset = "type t::Pair { variant(non_null, non_null) }
+        type t::Opt { term t0 = t::Pair variant() variant(t0) }
+        fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {
+            term t0 = t::Pair term t1 = t::Opt
+            let _3: t0 let _4: t1 let _5: u32 let _6: bool let _7: non_null let _8: u8
+            _3 = construct t0.0(_0, _1)
+            _4 = construct t1.1(_3)
+            loop {
+                _5 = variant_of _4
+                _6 = eq u32 _5, 1:u32
+                cond _6 {
+                    _3 = extract _4.1.0
+                    _7 = extract _3.0.1
+                    _8 = load *(_7: u8)
+                    cond _2 { return _8 }
+                }
+                _4 = construct t1.0()
+            }
+        }";
+    validates(opt_pair_reset);
+    fails_provenance(&opt_pair_reset.replace(
+        "_3 = construct t0.0(_0, _1)",
+        "_7 = intrinsic with_exposed_provenance(1:usize) _3 = construct t0.0(_0, _7)",
+    ));
+
+    // Uninitialized maybe_uninit E on loop entry does not crash and still refuses uninit reads.
+    let mu_enum_loop = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = maybe_uninit t0
+            let _2: t1 let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = 0:t1
+            loop {
+                _3 = intrinsic transmute<t1, t0>(_2)
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 { _4 = extract _3.1.0 _5 = load *(_4: u8) return _5 }
+                _3 = construct t0.1(_0)
+                _2 = intrinsic transmute<t0, t1>(_3)
+            }
+        }";
+    fails_provenance(mu_enum_loop);
+    // When overwritten before any read, uninitialized maybe_uninit E validates cleanly.
+    let mu_enum_scratch = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E term t1 = maybe_uninit t0
+            let _2: t1 let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _2 = 0:t1
+            loop {
+                _3 = construct t0.1(_0)
+                _2 = intrinsic transmute<t0, t1>(_3)
+                _3 = intrinsic transmute<t1, t0>(_2)
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 { _4 = extract _3.1.0 _5 = load *(_4: u8) cond _1 { return _5 } }
+            }
+        }";
+    validates(mu_enum_scratch);
+
+    // Conditionally valid pointer (`select(cond, valid_ptr, null)`) stored into E::Ptr
+    // on a loop back edge downgrades the enum-guarded slot to `Nonzero` + `payload`.
+    let select_nullable_enum_back = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E
+            let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool let _8: usize let _9: bool
+            _3 = construct t0.1(_0)
+            loop {
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 {
+                    _4 = extract _3.1.0
+                    _8 = intrinsic addr(_4)
+                    _9 = ne usize _8, 0:usize
+                    cond _9 { _5 = load *(_4: u8) cond _2 { return _5 } }
+                }
+                cond _1 { _4 = _0 } else { _4 = 0:raw_pointer }
+                _3 = construct t0.1(_4)
+            }
+        }";
+    validates(select_nullable_enum_back);
+    // Negative controls: forged nonzero pointer in the else arm, or dereferencing without the nonzero check.
+    fails_provenance(&select_nullable_enum_back.replace(
+        "else { _4 = 0:raw_pointer }",
+        "else { _4 = intrinsic with_exposed_provenance(1:usize) }",
+    ));
+    fails_provenance(&select_nullable_enum_back.replace(
+        "cond _9 { _5 = load *(_4: u8) cond _2 { return _5 } }",
+        "_5 = load *(_4: u8) cond _2 { return _5 }",
+    ));
+
+    // Joined non-pointer enum (`cond c { A(1) } else { B(2) }`) entering a loop uses `Always` + `payload`
+    // and discharges entry from `state.facts`, both at top level and after overwriting an outer-loop scratch slot.
+    let joined_non_ptr_enum = "type t::E { variant(u64) variant(u32) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E
+            let _2: t0 let _3: raw_pointer let _4: u8 let _5: u32 let _6: bool
+            cond _1 { _2 = construct t0.0(1:u64) } else { _2 = construct t0.1(2:u32) }
+            loop {
+                _5 = variant_of _2
+                _6 = eq u32 _5, 2:u32
+                cond _6 { _3 = extract _2.2.0 _4 = load *(_3: u8) return _4 }
+                _2 = construct t0.2(_0)
+            }
+        }";
+    validates(joined_non_ptr_enum);
+    let joined_non_ptr_in_outer_loop = "type t::E { variant(u64) variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E
+            let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _3 = construct t0.0(0:u64)
+            loop {
+                cond _1 { _3 = construct t0.0(1:u64) } else { _3 = construct t0.1(2:u64) }
+                block {
+                    loop {
+                        _6 = variant_of _3
+                        _7 = eq u32 _6, 2:u32
+                        cond _7 { _4 = extract _3.2.0 _5 = load *(_4: u8) cond _2 { return _5 } exit 1 }
+                        _3 = construct t0.2(_0)
+                    }
+                }
+                _4 = intrinsic with_exposed_provenance(1:usize)
+                _3 = construct t0.2(_4)
+            }
+        }";
+    validates(joined_non_ptr_in_outer_loop);
+    // Smaller inactive variant (`u32`) inside an outer loop leaves stale LLVM payload bytes,
+    // which must not downgrade the inner loop's `Always` + `payload` to `Nonzero`.
+    let joined_smaller_variant_in_outer_loop = "type t::E { variant(u64) variant(u32) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E
+            let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _3 = construct t0.0(0:u64)
+            loop {
+                cond _1 { _3 = construct t0.0(1:u64) } else { _3 = construct t0.1(2:u32) }
+                block {
+                    loop {
+                        _6 = variant_of _3
+                        _7 = eq u32 _6, 2:u32
+                        cond _7 { _4 = extract _3.2.0 _5 = load *(_4: u8) cond _2 { return _5 } exit 1 }
+                        _3 = construct t0.2(_0)
+                    }
+                }
+            }
+        }";
+    validates(joined_smaller_variant_in_outer_loop);
+    // Negative controls: one arm constructs Ptr with an unexposed pointer, or an outer-loop
+    // `Validity::Never` scratch slot reaches the inner loop without being overwritten on every path.
+    fails_provenance(&joined_non_ptr_enum.replace(
+        "else { _2 = construct t0.1(2:u32) }",
+        "else { _3 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.2(_3) }",
+    ));
+    fails_provenance(
+        &joined_non_ptr_in_outer_loop.replace("else { _3 = construct t0.1(2:u64) }", "else {}"),
+    );
+}
+
+#[test]
+fn niche_option_joins_and_loop_resets_validate_and_reject_punning() {
+    // Joining two Option<non_null> parameters keeps both MIR and LLVM origins aligned.
+    let param_join = "type t::Opt { variant() variant(non_null) }
+        fn t::f(_0: t0, _1: t0, _2: bool) -> u8 {
+            term t0 = t::Opt
+            let _3: t0 let _4: u32 let _5: bool let _6: non_null let _7: u8
+            cond _2 { _3 = _0 } else { _3 = _1 }
+            _4 = variant_of _3
+            _5 = eq u32 _4, 1:u32
+            cond _5 { _6 = extract _3.1.0 _7 = load *(_6: u8) return _7 }
+            return 0:u8
+        }";
+    validates(param_join);
+
+    // Joining maybe_uninit raw_pointer loaded from memory in both arms.
+    let mu_load_join = "fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {
+        term t0 = maybe_uninit raw_pointer
+        let _3: t0 let _4: raw_pointer let _5: u8
+        cond _2 { _3 = load *(_0: t0) } else { _3 = load *(_1: t0) }
+        _4 = intrinsic transmute<t0, raw_pointer>(_3)
+        _5 = load *(_4: u8)
+        return _5
+    }";
+    validates(mu_load_join);
+
+    // Loop resetting a niche Option<non_null> to None (LLVM stores i64 0) on the back edge.
+    let niche_reset = "type t::Opt { variant() variant(non_null) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::Opt
+            let _2: t0 let _3: u32 let _4: bool let _5: non_null let _6: u8
+            _2 = construct t0.1(_0)
+            loop {
+                _3 = variant_of _2
+                _4 = eq u32 _3, 1:u32
+                cond _4 { _5 = extract _2.1.0 _6 = load *(_5: u8) cond _1 { return _6 } }
+                _2 = construct t0.0()
+            }
+        }";
+    validates(niche_reset);
+
+    // Negative control: joining two loaded Option<non_null> arms where LLVM type-puns via i64.
+    let load_join = "type t::Opt { variant() variant(non_null) }
+        fn t::f(_0: non_null, _1: non_null, _2: bool) -> u8 {
+            term t0 = t::Opt
+            let _3: t0 let _4: u32 let _5: bool let _6: non_null let _7: u8
+            cond _2 { _3 = load *(_0: t0) } else { _3 = load *(_1: t0) }
+            _4 = variant_of _3
+            _5 = eq u32 _4, 1:u32
+            cond _5 { _6 = extract _3.1.0 _7 = load *(_6: u8) return _7 }
+            return 0:u8
+        }";
+    let module = validates(load_join);
+    let mut forged = module.clone();
+    let mut replaced = 0;
+    for line in module.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains("call void @llvm.memcpy.p0.p0.i64(ptr align 8 ")
+            && (trimmed.contains("ptr align 8 %a0, i64 8")
+                || trimmed.contains("ptr align 8 %a1, i64 8"))
+        {
+            let rest = trimmed
+                .strip_prefix("call void @llvm.memcpy.p0.p0.i64(ptr align 8 ")
+                .unwrap();
+            let (dst, rest) = rest.split_once(", ptr align 8 ").unwrap();
+            let src = rest.split(',').next().unwrap();
+            let tmp = format!("%pun{replaced}");
+            forged = forged.replacen(
+                line,
+                &format!(
+                    "  {tmp} = load i64, ptr {src}, align 8\n  store i64 {tmp}, ptr {dst}, align 8"
+                ),
+                1,
+            );
+            replaced += 1;
+        }
+    }
+    assert_eq!(replaced, 2, "{module}");
+    let all = verdicts(load_join, &forged);
+    assert!(
+        all.iter().any(|v| v.kind == Kind::Failed
+            && v.findings
+                .iter()
+                .any(|f| f.why.contains("loads through a pointer without provenance"))),
+        "{all:?}\n{forged}"
+    );
+}
+
+#[test]
+fn loop_and_aggregate_renewals_cannot_launder_missing_provenance() {
+    // Scalar pointer loop where buggy LLVM stores ptrtoaddr i64 on both entry and back edge.
+    let loop_mir = "fn t::f(_0: non_null, _1: bool) -> u8 {
+        let _2: usize let _3: raw_pointer let _4: u8
+        _2 = intrinsic addr(_0)
+        _3 = address_of *(_0: u8)
+        loop {
+            cond _1 { _4 = load *(_3: u8) return _4 }
+            _3 = address_of *(_0: u8)
+        }
+    }";
+    let module = validates(loop_mir);
+    let addr_reg = module
+        .lines()
+        .find(|l| l.contains("ptrtoaddr ptr %a0 to i64"))
+        .unwrap()
+        .trim()
+        .split(" = ")
+        .next()
+        .unwrap();
+    assert_eq!(module.matches("store ptr %a0,").count(), 2, "{module}");
+    let forged = module.replace("store ptr %a0,", &format!("store i64 {addr_reg},"));
+    let all = verdicts(loop_mir, &forged);
+    assert!(
+        all.iter()
+            .any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+        "{all:?}\n{forged}"
+    );
+
+    // 3-field aggregate (form.leaves == None) cannot forge provenance across a join or loop.
+    let agg_join = "type t::S { variant(raw_pointer, u64, u64) }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::S term t1 = [u8; 24]
+            let _2: t0 let _3: t1 let _4: raw_pointer let _5: u8
+            cond _1 { _2 = load *(_0: t0) }
+            else { _3 = intrinsic repeat<t1>(0:u8) _2 = intrinsic transmute<t1, t0>(_3) }
+            _4 = extract _2.0.0
+            _5 = load *(_4: u8)
+            return _5
+        }";
+    validates(&agg_join.replace(
+        "_4 = extract _2.0.0\n            _5 = load *(_4: u8)\n            return _5",
+        "cond _1 { _4 = extract _2.0.0 _5 = load *(_4: u8) return _5 } return 0:u8",
+    ));
+    fails_provenance(agg_join);
+
+    let agg_loop = "type t::S { variant(raw_pointer, u64, u64) }
+        fn t::f(_0: bool) -> u8 {
+            term t0 = t::S term t1 = [u8; 24]
+            let _1: t1 let _2: t0 let _3: raw_pointer let _4: u8
+            _1 = intrinsic repeat<t1>(0:u8)
+            _2 = intrinsic transmute<t1, t0>(_1)
+            loop {
+                _3 = extract _2.0.0
+                _4 = load *(_3: u8)
+                cond _0 { return _4 }
+                _2 = intrinsic transmute<t1, t0>(_1)
+            }
+        }";
+    fails_provenance(agg_loop);
+
+    // Conditional Piece::Opaque from select on a 3-field struct cannot lose its guard at a join.
+    let agg_select_join = "type t::S { variant(raw_pointer, u64, u64) }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::S term t1 = [u8; 24]
+            let _3: t0 let _4: t1 let _5: t0 let _6: t0 let _7: raw_pointer let _8: u8
+            _3 = load *(_0: t0)
+            _4 = intrinsic repeat<t1>(0:u8)
+            _5 = intrinsic transmute<t1, t0>(_4)
+            _6 = intrinsic select<t0>(_1, _3, _5)
+            cond _2 {} else { _6 = _3 }
+            _7 = extract _6.0.0
+            _8 = load *(_7: u8)
+            return _8
+        }";
+    validates(&agg_select_join.replace(
+        "_7 = extract _6.0.0\n            _8 = load *(_7: u8)\n            return _8",
+        "cond _1 { _7 = extract _6.0.0 _8 = load *(_7: u8) return _8 } return 0:u8",
+    ));
+    fails_provenance(agg_select_join);
+}
+
+#[test]
+fn joined_slice_length_correlates_with_nullable_pointer() {
+    // Exact reproducer from issue #964.
+    let mir = "type t::S { variant(raw_pointer, usize) }
+        fn t::f(_0: non_null, _1: bool, _2: non_null) -> unit {
+            term t0 = t::S
+            let _3: raw_pointer let _4: t0 let _5: usize let _6: unit
+            _3 = intrinsic offset(_0, 1:isize)
+            cond _1 { _4 = construct t0.0(_3, 1:usize) }
+            else { _4 = construct t0.0(0:raw_pointer, 0:usize) }
+            _3 = extract _4.0.0
+            _5 = extract _4.0.1
+            _6 = bulk copy_nonoverlapping(_2, _3, _5)
+            return 0:unit
+        }";
+    validates(mir);
+    // Negative control: nonzero length in the null arm must fail.
+    fails_provenance(&mir.replace("(0:raw_pointer, 0:usize)", "(0:raw_pointer, 1:usize)"));
+
+    // Reversed arms.
+    let reversed = mir
+        .replace(
+            "cond _1 { _4 = construct t0.0(_3, 1:usize) }",
+            "cond _1 { _4 = construct t0.0(0:raw_pointer, 0:usize) }",
+        )
+        .replace(
+            "else { _4 = construct t0.0(0:raw_pointer, 0:usize) }",
+            "else { _4 = construct t0.0(_3, 1:usize) }",
+        );
+    validates(&reversed);
+    fails_provenance(&reversed.replace("(0:raw_pointer, 0:usize)", "(0:raw_pointer, 1:usize)"));
+
+    // Nested aggregate with sibling length and padding.
+    let nested = "type t::S { variant(raw_pointer, u8, usize) }
+        type t::Outer { term t0 = t::S variant(t0, bool) }
+        fn t::f(_0: non_null, _1: bool, _2: non_null) -> unit {
+            term t0 = t::S term t1 = t::Outer
+            let _3: raw_pointer let _4: t0 let _5: t1 let _6: usize let _7: unit
+            _3 = intrinsic offset(_0, 1:isize)
+            cond _1 {
+                _4 = construct t0.0(_3, 1:u8, 1:usize)
+                _5 = construct t1.0(_4, 1:bool)
+            } else {
+                _4 = construct t0.0(0:raw_pointer, 0:u8, 0:usize)
+                _5 = construct t1.0(_4, 0:bool)
+            }
+            _4 = extract _5.0.0
+            _3 = extract _4.0.0
+            _6 = extract _4.0.2
+            _7 = bulk copy_nonoverlapping(_2, _3, _6)
+            return 0:unit
+        }";
+    validates(nested);
+    fails_provenance(&nested.replace(
+        "(0:raw_pointer, 0:u8, 0:usize)",
+        "(0:raw_pointer, 0:u8, 1:usize)",
+    ));
+
+    // Reassociation through extra locals before bulk copy.
+    let reassoc = "type t::S { variant(raw_pointer, usize) }
+        fn t::f(_0: non_null, _1: bool, _2: non_null) -> unit {
+            term t0 = t::S
+            let _3: raw_pointer let _4: t0 let _5: usize let _6: raw_pointer let _7: usize let _8: unit
+            _3 = intrinsic offset(_0, 1:isize)
+            cond _1 { _4 = construct t0.0(_3, 1:usize) }
+            else { _4 = construct t0.0(0:raw_pointer, 0:usize) }
+            _6 = extract _4.0.0
+            _7 = extract _4.0.1
+            _3 = _6
+            _5 = _7
+            _8 = bulk copy_nonoverlapping(_2, _3, _5)
+            return 0:unit
+        }";
+    validates(reassoc);
+
+    // Negative control: unrelated non-null pointer substituted in LLVM fails provenance.
+    let unrelated_mir = "type t::S { variant(raw_pointer, usize) }
+        fn t::f(_0: non_null, _1: bool, _2: non_null) -> unit {
+            term t0 = t::S
+            let _3: raw_pointer let _4: t0 let _5: usize let _6: usize let _7: raw_pointer let _8: unit
+            _3 = intrinsic offset(_0, 1:isize)
+            _6 = intrinsic addr(_3)
+            _7 = intrinsic with_addr(_2, _6)
+            cond _1 { _4 = construct t0.0(_3, 1:usize) }
+            else { _4 = construct t0.0(0:raw_pointer, 0:usize) }
+            _3 = extract _4.0.0
+            _5 = extract _4.0.1
+            _8 = bulk copy_nonoverlapping(_2, _3, _5)
+            return 0:unit
+        }";
+    let module = validates(unrelated_mir);
+    let gep_a2 = module
+        .lines()
+        .find(|l| l.contains("getelementptr i8, ptr %a2,"))
+        .unwrap();
+    let foreign = gep_a2.trim().split(" = ").next().unwrap();
+    let yes_start = module.find("yes").unwrap();
+    let yes_store = module[yes_start..]
+        .lines()
+        .find(|l| l.trim_start().starts_with("store ptr %"))
+        .unwrap();
+    let stored_reg = yes_store
+        .trim()
+        .strip_prefix("store ptr ")
+        .unwrap()
+        .split(',')
+        .next()
+        .unwrap();
+    let wrong = module.replacen(
+        yes_store,
+        &yes_store.replace(
+            &format!("store ptr {stored_reg},"),
+            &format!("store ptr {foreign},"),
+        ),
+        1,
+    );
+    assert_ne!(wrong, module);
+    let all = verdicts(unrelated_mir, &wrong);
+    assert!(
+        all.iter()
+            .any(|v| v.kind == Kind::Failed
+                && v.findings.iter().any(|f| f.why.contains("provenance"))),
+        "{all:?}\n{wrong}"
+    );
+
+    // Joined Option<&[T]> (niche enum over (non_null, usize)) with length 0 in invalid-pointer arm (#964).
+    let opt_slice = "type t::S { variant(non_null, usize) }
+        type t::Opt { term t0 = t::S variant() variant(t0) }
+        fn t::f(_0: non_null, _1: bool, _2: non_null) -> unit {
+            term t0 = t::S term t1 = t::Opt
+            let _3: non_null let _4: t0 let _5: t1 let _6: u32 let _7: bool let _8: usize let _9: unit
+            _3 = intrinsic offset(_0, 1:isize)
+            cond _1 {
+                _4 = construct t0.0(_3, 1:usize)
+                _5 = construct t1.1(_4)
+            } else {
+                _3 = intrinsic with_exposed_provenance(1:usize)
+                _4 = construct t0.0(_3, 0:usize)
+                _5 = construct t1.1(_4)
+            }
+            _6 = variant_of _5
+            _7 = eq u32 _6, 1:u32
+            cond _7 {
+                _4 = extract _5.1.0
+                _3 = extract _4.0.0
+                _8 = extract _4.0.1
+                _9 = bulk copy_nonoverlapping(_2, _3, _8)
+            }
+            return 0:unit
+        }";
+    validates(opt_slice);
+    fails_provenance(&opt_slice.replace("0:usize)", "1:usize)"));
 }
 
 #[test]

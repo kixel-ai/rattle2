@@ -42,6 +42,10 @@ impl Scalar {
         matches!(self.kind, Kind::Float(_))
     }
 
+    pub fn is_pointer(self) -> bool {
+        matches!(self.kind, Kind::Pointer | Kind::NonNull)
+    }
+
     /// The register of LLVM's for it.
     pub fn register(self) -> Ty {
         match self.kind {
@@ -237,6 +241,28 @@ impl Module<'_> {
         }
     }
 
+    /// Whether any variant of `id` contains a pointer scalar at any offset.
+    pub fn contains_pointer(&mut self, id: Id) -> Result<bool> {
+        if self.shape(id)?.size == 0 {
+            return Ok(false);
+        }
+        match self.types.get(id).clone() {
+            Type::RawPointer | Type::NonNull => Ok(true),
+            Type::MaybeUninit(inner) => self.contains_pointer(inner),
+            Type::Array(element, count) => Ok(count > 0 && self.contains_pointer(element)?),
+            Type::Named(path, arguments) => {
+                let variants = self.types.variants(&path, &arguments)?;
+                for field in variants.into_iter().flatten() {
+                    if self.contains_pointer(field)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
     /// Where any variant has a pointer.
     fn add_pointers(&mut self, id: Id, offset: u64, into: &mut Vec<u64>) -> Result<()> {
         match self.types.get(id).clone() {
@@ -244,8 +270,10 @@ impl Module<'_> {
             Type::MaybeUninit(inner) => self.add_pointers(inner, offset, into)?,
             Type::Array(element, count) => {
                 let size = self.shape(element)?.size;
-                for index in 0..if size == 0 { 0 } else { count } {
-                    self.add_pointers(element, offset + index * size, into)?;
+                if size != 0 && count != 0 && self.contains_pointer(element)? {
+                    for index in 0..count {
+                        self.add_pointers(element, offset + index * size, into)?;
+                    }
                 }
             }
             Type::Named(path, arguments) => {
@@ -260,5 +288,45 @@ impl Module<'_> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Whether any variant of `id` has a pointer scalar at byte offset `target`.
+    pub fn has_pointer_at(&mut self, id: Id, target: u64) -> Result<bool> {
+        if target >= self.shape(id)?.size {
+            return Ok(false);
+        }
+        match self.types.get(id).clone() {
+            Type::RawPointer | Type::NonNull => Ok(target == 0),
+            Type::MaybeUninit(inner) => self.has_pointer_at(inner, target),
+            Type::Array(element, count) => {
+                let size = self.shape(element)?.size;
+                if size == 0 || target / size >= count {
+                    return Ok(false);
+                }
+                self.has_pointer_at(element, target % size)
+            }
+            Type::Named(path, arguments) => {
+                let shape = self.shape(id)?;
+                let variants = self.types.variants(&path, &arguments)?;
+                for (fields, offsets) in variants.iter().zip(&shape.offsets) {
+                    for (&field, &at) in fields.iter().zip(offsets) {
+                        if target >= at && self.has_pointer_at(field, target - at)? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// All byte offsets where any variant of `id` has a pointer scalar.
+    pub fn pointer_offsets(&mut self, id: Id) -> Result<Vec<u64>> {
+        let mut offsets = Vec::new();
+        self.add_pointers(id, 0, &mut offsets)?;
+        offsets.sort_unstable();
+        offsets.dedup();
+        Ok(offsets)
     }
 }

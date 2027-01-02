@@ -3,6 +3,7 @@ use super::simd128::{Simd128Bug, ask, resolve, version, wrong};
 use super::source::place;
 use crate::emit::WASM32_DECLARATIONS;
 use rattle_ir::interface::{Field, Shape, Type};
+use rattle_ir::surface::Surface;
 
 /// The runtime defines just what a module's text says that it can call. `wasm-ld` compares the types.
 #[test]
@@ -104,6 +105,31 @@ fn a_non_exhaustive_value_is_refused_but_an_opaque_handle_is_allowed() {
     assert!(error.contains("c::Visible"), "{error}");
     super::refuse_non_exhaustive_value("c::Hidden", &shape, false)
         .expect("an opaque handle hides the attribute");
+}
+
+#[test]
+fn references_to_option_are_refused() {
+    let named = Surface::Named {
+        name: "T".into(),
+        lifetimes: Vec::new(),
+        is_self: false,
+        path: "c::T".into(),
+    };
+    for is_mut in [false, true] {
+        for inner in [Surface::Scalar("u64".into()), named.clone()] {
+            let surface = Surface::Reference {
+                lifetime: None,
+                is_mut,
+                target: Box::new(Surface::Option(Box::new(inner))),
+            };
+            let error = super::check_parameter(&surface)
+                .expect_err("web bindings pass Option by value, not by reference");
+            assert!(
+                error.contains(&format!("no web binding for `{}`", surface.rust())),
+                "{error}"
+            );
+        }
+    }
 }
 
 /// What an `llc` writes for the five shifts, with this in each function.

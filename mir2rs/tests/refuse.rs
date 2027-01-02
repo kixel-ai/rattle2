@@ -2117,11 +2117,16 @@ fn a_result_beside_what_is_lent() {
     );
     assert!(api.contains("core::ptr::write(a1, "), "{api}");
     // So it is beside a `&` to a struct that Rust lays out in its own way, and to an `Option` of one.
-    for (ty, value) in [("&T", "T__ref_into_mir(a1)"), ("&Option<T>", "Some(it) =>")] {
+    for (ty, value, writes) in [
+        ("&T", "T__ref_into_mir(a1)", false),
+        ("&Option<T>", "Some(it) =>", false),
+        ("&mut Option<T>", "core::ptr::read(a1)", true),
+    ] {
         let lines = format!("lifetime 'a\n{data}parameter x \"{ty}\" \"c::T\"\n{event}");
         let api = with_lent(&lines, "_0: t4, _1: non_null", "t7");
         let api = api.unwrap_or_else(|error| panic!("{ty}: {error}"));
-        assert!(api.contains(value) && !api.contains("ptr::write"), "{api}");
+        assert!(api.contains(value), "{ty}: {api}");
+        assert_eq!(api.contains("core::ptr::write(a1, "), writes, "{ty}: {api}");
     }
 
     for (lines, message) in [
@@ -2220,6 +2225,27 @@ fn what_is_lent_cannot_escape() {
             KEPT,
         ),
         (
+            "for `'static`, to change an `Option`",
+            "parameter x \"&'static mut Option<T>\" \"c::T\"".to_string(),
+            "_0: non_null",
+            "unit",
+            KEPT,
+        ),
+        (
+            "by the result, from a `&mut Option` with a name",
+            "lifetime 'a\nparameter x \"&'a mut Option<u64>\"\nresult \"&'a u64\"".to_string(),
+            "_0: non_null",
+            "non_null",
+            KEPT,
+        ),
+        (
+            "by the result, from a `&mut Option` without a name",
+            "parameter x \"&mut Option<u64>\"\nresult \"&u64\"".to_string(),
+            "_0: non_null",
+            "non_null",
+            HELD,
+        ),
+        (
             "by the result",
             format!(
                 "lifetime 'a\n{}result \"&'a [u8]\"",
@@ -2242,7 +2268,7 @@ fn what_is_lent_cannot_escape() {
     }
 }
 
-/// What a `&` to an `Option` can lead to: only what MIR can have a second one of, without a copy of any element.
+/// What a `&` or `&mut` to an `Option` can lead to: shared borrows need a shallow read; `&mut` moves in and writes back.
 #[test]
 fn an_option_behind_a_reference() {
     let takes = |ty: &str, paths: &str| {
@@ -2268,13 +2294,39 @@ fn an_option_behind_a_reference() {
             "{ty}: {api}"
         );
     }
+    for (ty, paths, value) in [
+        ("&mut Option<bool>", "", "core::ptr::read(a0)"),
+        ("&mut Option<T>", "\"c::T\"", "T__into_mir(it)"),
+        (
+            "&mut Option<Vec<u8>>",
+            "\"alloc::vec::Vec\"",
+            "rt::vec_parts::<u8>(it)",
+        ),
+        (
+            "&mut Option<Holder<'_>>",
+            "\"c::Holder\"",
+            "ManuallyDrop::new(it)",
+        ),
+    ] {
+        let api = takes(ty, paths).unwrap_or_else(|error| panic!("{ty}: {error}"));
+        assert!(api.contains(&format!("x: {ty})")), "{ty}: {api}");
+        assert!(
+            api.contains(value)
+                && api.contains("core::ptr::read(a0)")
+                && api.contains("core::ptr::write(a0, "),
+            "{ty}: {api}"
+        );
+    }
     let second = "of which MIR can't have a second one";
-    let leads = "no rule for what its reference leads to";
     for (ty, paths, message) in [
-        ("&mut Option<T>", "\"c::T\"", leads),
         ("&Option<Holder<'_>>", "\"c::Holder\"", second),
         (
             "&Option<&mut u8>",
+            "",
+            "no rule for a reference to `&mut u8`",
+        ),
+        (
+            "&mut Option<&mut u8>",
             "",
             "no rule for a reference to `&mut u8`",
         ),
@@ -2284,11 +2336,38 @@ fn an_option_behind_a_reference() {
             "\"alloc::vec::Vec\" \"c::T\"",
             "would convert every element",
         ),
+        (
+            "&mut Option<Vec<T>>",
+            "\"alloc::vec::Vec\" \"c::T\"",
+            "would convert every element",
+        ),
         ("&'static Option<bool>", "", KEPT),
+        ("&'static mut Option<bool>", "", KEPT),
     ] {
         let error = takes(ty, paths).expect_err(ty);
         assert!(error.contains(message), "{ty}: {error}");
     }
+    let returned = with_lent(
+        "lifetime 'a\nparameter x \"&'a mut Holder<'a>\" \"c::Holder\"\nresult \"&'a mut Option<bool>\"",
+        "_0: non_null",
+        "non_null",
+    )
+    .expect_err("returning `&mut Option<bool>`");
+    assert!(
+        returned.contains("which has to be a function's own parameter"),
+        "{returned}"
+    );
+    let callback_mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0> return 0:unit }
+        type core::object::MutDyn<t0> { variant(non_null, non_null) }";
+    let callback = export(
+        &function(
+            "parameter f \"&mut (dyn FnMut(&mut Option<bool>) + Unconditional)\"\nresult \"()\"",
+        ),
+        callback_mir,
+        "",
+    )
+    .expect_err("callback taking `&mut Option<bool>`");
+    assert!(callback.contains("only by value"), "{callback}");
 }
 
 #[test]
@@ -2332,6 +2411,13 @@ fn nonzero_and_ranges() {
             "Option<core::ops::Range<u32>>",
             "f0: it.start",
         ),
+        (
+            "&mut Option<Range<u32>>",
+            RANGE,
+            "non_null",
+            "&mut Option<core::ops::Range<u32>>",
+            "core::ptr::write(a0, ",
+        ),
     ] {
         let (interface, mir) = with(ty, paths, mir);
         let api = export(&interface, &mir, "").unwrap_or_else(|error| panic!("{ty}: {error}"));
@@ -2353,7 +2439,6 @@ fn nonzero_and_ranges() {
             "a `Range` has to be of numbers",
         ),
         ("&Range<u32>", RANGE, "non_null", leads),
-        ("&mut Option<Range<u32>>", RANGE, "non_null", leads),
         ("&NonZero<u32>", NON_ZERO, "non_null", leads),
         (
             "Range<u64>",

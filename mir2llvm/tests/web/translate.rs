@@ -565,6 +565,12 @@ fn what_javascript_could_break_is_refused() {
     let number = "parameter x \"&mut u32\"\nresult \"()\"";
     let unit = "fn t::f(_0: non_null) -> unit { return 0:unit }";
     refused(number, unit, "`&mut u32`");
+    for written in ["&Option<u64>", "&mut Option<u64>"] {
+        let signature = format!("parameter x \"{written}\"\nresult \"()\"");
+        let mir = "fn t::f(_0: non_null) -> unit { term t0 = u64 term t1 = core::option::Option<t0> return 0:unit }
+             type core::option::Option<t0> { variant() variant(t0) }";
+        refused(&signature, mir, &format!("`{written}`"));
+    }
     // A bool slice has no JavaScript representation with the module's byte-level lending API.
     for (path, written) in [("RefSlice", "&[bool]"), ("MutSlice", "&mut [bool]")] {
         let element = written.trim_matches(|it: char| !it.is_ascii_lowercase());

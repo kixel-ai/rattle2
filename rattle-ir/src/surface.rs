@@ -421,12 +421,12 @@ fn surface(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
                 }
                 (_, Ok(to))
                     if to.is_number()
-                        || !is_mut && matches!(to, Surface::Option(_))
                         || matches!(
                             to,
                             Surface::Named { .. }
                                 | Surface::Vec(_)
                                 | Surface::String
+                                | Surface::Option(_)
                                 | Surface::Array { .. }
                         ) =>
                 {

@@ -15,6 +15,8 @@ exports = [
   "mir2rs_portability::exercise",
   "mir2rs_portability::impl-Bulk::swap",
   "mir2rs_portability::impl-Bulk::mark",
+  "mir2rs_portability::lent::impl-Bucket::len",
+  "mir2rs_portability::lent::impl-Bucket::total",
   "mir2rs_portability::lent::impl-Session::count",
   "mir2rs_portability::lent::impl-Session::receive",
   "mir2rs_portability::lent::impl-Session::seeded",
@@ -23,8 +25,12 @@ exports = [
   "mir2rs_portability::lent::lent_cases",
   "mir2rs_portability::lent::limit_or",
   "mir2rs_portability::lent::material_number",
+  "mir2rs_portability::lent::submitted",
   "mir2rs_portability::lent::turn",
   "mir2rs_portability::lent::units_number",
+  "mir2rs_portability::lent::update_bucket",
+  "mir2rs_portability::lent::update_material",
+  "mir2rs_portability::lent::update_nonzero",
 ]
 zeroed = ["mir2rs_portability::Bulk"]
 # Rust makes the calls of `bulk_cases` itself, as a value of that size is too much for its stack.

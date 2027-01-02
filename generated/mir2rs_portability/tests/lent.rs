@@ -149,16 +149,7 @@ fn lent_cases(bytes: &[u8], seen: &mut [bool; 9]) -> u64 {
             6 => {
                 let time = u64::from(byte / 9);
                 let keyframe = byte % 2 == 0;
-                let expected_restarted = match latest {
-                    Some(last) if time < last => {
-                        if keyframe {
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    _ => false,
-                };
+                let expected_restarted = matches!(latest, Some(last) if time < last && keyframe);
                 let expected_latest = match latest {
                     Some(last) if time < last && !keyframe => Some(last),
                     _ => Some(time),

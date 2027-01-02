@@ -7,7 +7,7 @@ use crate::types::{Id, Type};
 use crate::view::{VIEW, view_name, view_surface};
 use rattle_lower::export::ExportedFunction;
 use rattle_lower::mono::{Dispatch, Purpose};
-use rattle_lower::safe::{Conversion, Inspect, Kind, Part, Value};
+use rattle_lower::safe::{Conversion, Inspect, Kind, Lending, Part, Value};
 use rattle_lower::stand_ins::CONDITIONAL;
 use snek_manifest::TAKEN_TYPES;
 use std::collections::BTreeSet;
@@ -345,8 +345,7 @@ impl Emitter<'_, '_> {
                     target,
                     ..
                 } if matches!(&**target, Surface::Named { .. }) => {
-                    let own = self.unit.target(target)?;
-                    !self.is_shallow(target, own, false)?
+                    matches!(self.unit.exports.lending(target)?, Lending::Deep(_))
                 }
                 _ => false,
             };
@@ -381,48 +380,43 @@ impl Emitter<'_, '_> {
         if !self.is_lent(target, own)? {
             return Ok(None);
         }
-        let is_enum = self
-            .value(target, own)?
-            .is_some_and(|value| self.is_enum(&value));
-        if is_enum
-            && matches!(&**target, Surface::Named { .. })
-            && !self.is_shallow(target, own, false)?
+        let lending = self.unit.exports.lending(target)?;
+        if let Lending::Deep(why) = &lending
+            && self
+                .value(target, own)?
+                .is_some_and(|value| self.is_enum(&value))
         {
             return Err(format!(
-                "a deep borrowed view of enum `{}` isn't supported",
+                "a deep borrowed view of enum `{}` isn't supported: {why} needs element conversion",
                 surface.rust()
             ));
         }
         self.unit.check(surface, id)?;
         if lifetime.as_ref().is_some_and(|it| it != "'_")
-            && (*is_mut || self.is_shallow(target, own, false)?)
+            && (*is_mut || !matches!(lending, Lending::Deep(_)))
         {
             return Err(format!(
                 "`{}` could be kept after the call, for which alone MIR has what it leads to",
                 surface.rust()
             ));
         }
-        if allow_view
-            && !is_mut
-            && matches!(&**target, Surface::Named { .. })
-            && !self.is_shallow(target, own, false)?
-        {
-            let view = view_surface(target, lifetime.as_deref().unwrap_or("'_"))?;
-            return Ok(Some(Lent {
-                name: String::new(),
-                value: format!("{place}.0.as_ptr().cast::<u8>()"),
-                back: None,
-                view: Some(view),
-            }));
-        }
-        if !self.is_shallow(target, own, false)? {
+        if let Lending::Deep(why) = lending {
+            if allow_view && !is_mut && matches!(&**target, Surface::Named { .. }) {
+                let view = view_surface(target, lifetime.as_deref().unwrap_or("'_"))?;
+                return Ok(Some(Lent {
+                    name: String::new(),
+                    value: format!("{place}.0.as_ptr().cast::<u8>()"),
+                    back: None,
+                    view: Some(view),
+                }));
+            }
             return Err(format!(
-                "each call would convert every element of a `Vec` in `{}`. Take it by value",
+                "each call would convert every element of {why} in `{}`. Use an element with exact layout or keep the value in an opaque handle",
                 surface.rust()
             ));
         }
         // For the call, MIR's value and Rust's lead to the same blocks.
-        if !is_mut && !self.is_shallow(target, own, true)? {
+        if !is_mut && matches!(lending, Lending::Exclusive) {
             return Err(format!(
                 "`{}` leads to an opaque type that isn't `Copy` or to a `&mut`, of which MIR can't have a second one",
                 surface.rust()

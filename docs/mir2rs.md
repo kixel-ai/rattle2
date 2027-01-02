@@ -331,6 +331,9 @@ let mut message = boundary::Message::new("track", [1, 2, 3, 4]);
 message.body = vec![5, 6]; // Rust's block
 message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
+let number = message.number();
+let shared = std::sync::Arc::new(message);
+assert_eq!(shared.number(), number);
 ```
 
 - **It has nothing to hide**, so anyone can make one, and each binding can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
@@ -399,7 +402,8 @@ let own: views::Entry = entry.try_to_owned()?;    // fallible copy, with partial
 - **Each field is a method** with the field's name, or `field0` and so on for those without one. It gives a number, an `Option` or a tuple by value, and the rest where it is: `&[E]`, `&str`, `&F` of what has [one layout](#one-layout), and an `FRef` of any other struct. An enum without a block is a copy.
 - **A list whose items Rust has in another way**, such as a `Vec<String>` or a `[Option<u16>; 3]`, is an iterator that also has `len` and `get`, and reads an item when you ask for it.
 - **The view of an enum with a `Vec` or a `String` is an enum**, whose variants have views of their fields.
-- **A `&self` method of a struct is there on its view**, with nothing to convert. `T` itself has it too if that takes [a few words](#what-lasts-for-one-call) and its result borrows nothing.
+- **A `&self` method on a view can also be called on an owned `T` or `Arc<T>`** when the receiver can be [lent for one call](#what-lasts-for-one-call) and its result borrows nothing. For example, `Message::number` borrows the buffers of both `Vec<u8>` and `Vec<Sample>`. The wrapper builds temporary MIR headers on the stack. It neither clones the buffers nor converts their elements.
+- **Every vector element must have [one layout](#one-layout) for that loan.** In `Entry.items: Vec<Item>`, an `Item` contains a Rust `String`, so `EntryRef::number` stays on the view. Exporting the method alone fails with the field name and vector type. For a bounded collection, an inline array such as `[Option<Item>; 7]` lets the wrapper borrow each string buffer.
 - **`to_owned` copies it all.** It is there if Rust's `T` is `Clone`. `try_to_owned` performs the
   same copy with `try_reserve_exact` for every `Vec` and `String`, returning
   `std::collections::TryReserveError` while dropping any elements already built.

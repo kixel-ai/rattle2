@@ -15,7 +15,7 @@ Verified baseline on `main`:
 Implementation steps:
 
 1. **Port all `mir2rs` emission and materialization logic (`rattle/mir2rs`):**
-   - Port type/layout emission (all three target layouts + big-endian), body/SIMD/intrinsic emission (including any landed `m9`/`m21`/`m23` improvements: `wasm32 +simd128` shift guard, AVX2 leaf inlining, proved optimization metadata, opaque `PartialEq`, owned `Value` `&self` methods from [`/quest/m23/mir2rs-owned-value-methods.md`](/quest/m23/mir2rs-owned-value-methods.md), and split/shrunk `mir.rs` emission if landed), `[rs.stand-ins]` conditional banners, and zero-`build-dep` `.rs` materialization embedding `mir2rs-rt/src/{rt,simd}.rs`.
+   - Port type/layout emission (all three target layouts + big-endian), body/SIMD/intrinsic emission (including any landed `m9`/`m21`/`m23` improvements: `wasm32 +simd128` shift guard, AVX2 leaf inlining, proved optimization metadata, opaque `PartialEq`, [owned `Value` `&self` methods](https://github.com/kixel-ai/snek/pull/983), and split/shrunk `mir.rs` emission if landed), `[rs.stand-ins]` conditional banners, and zero-`build-dep` `.rs` materialization embedding `mir2rs-rt/src/{rt,simd}.rs`.
    - Port all `mir2rs` unit, refusal, and negative-control test suites (`mir2rs/src/**/test.rs`, `mir2rs/tests/`) into `rattle/mir2rs` native Rattle `#[test]` suites so deleting Rust `mir2rs/` in Wave 5 loses zero refusal or codegen test coverage.
    - Add `specs/Allows.antt` proving zero syscalls and zero panics across `rattle/mir2rs`.
 2. **Differential verification (proven vs tested):**
@@ -31,7 +31,6 @@ Implementation steps:
 
 ## Related
 
-- [Export &self methods on owned Value structs holding Vecs in mir2rs](/quest/m23/mir2rs-owned-value-methods.md) - keep export behavior in sync
 - [Verify stage-1 == stage-2 self-hosting bootstrap and retire Rust snek](/quest/m24/self-host-bootstrap-and-retire-rust-snek.md) - cuts `snek rs` over to `rattle/mir2rs`
 
 ## Hosts

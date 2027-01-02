@@ -1,0 +1,79 @@
+//! Only the selected string tokens change. Spans always refer to the original text,
+//! so the order of edits and the lengths of earlier replacements do not matter.
+use crate::document::{Document, Error, Value};
+use std::collections::BTreeMap;
+
+#[derive(Drop)]
+pub struct DocumentMut<'a> {
+    source: &'a str,
+    document: Document,
+    edits: BTreeMap<usize, (usize, String)>,
+}
+
+impl<'a> DocumentMut<'a> {
+    pub fn parse(source: &'a str) -> Result<Self, Error> {
+        Ok(Self {
+            source,
+            document: Document::parse(source)?,
+            edits: BTreeMap::new(),
+        })
+    }
+
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    pub fn set_string(&mut self, path: &[&str], replacement: &str) -> Result<(), Error> {
+        let id = self.document.locate(path)?;
+        self.replace(id, replacement)
+    }
+
+    pub fn replace(&mut self, id: usize, replacement: &str) -> Result<(), Error> {
+        let entry = self.document.entries.get_mut(id).ok_or(Error::Span)?;
+        if !matches!(entry.value, Value::String(_)) {
+            return Err(Error::Type);
+        }
+        entry.value = Value::String(String::from(replacement));
+        self.edits
+            .insert(entry.start, (entry.end, quote(replacement)));
+        Ok(())
+    }
+
+    pub fn render(&self) -> Result<String, Error> {
+        let mut out = String::new();
+        let mut at = 0;
+        for (&start, (end, text)) in &self.edits {
+            out.push_str(self.source.get(at..start).ok_or(Error::Span)?);
+            out.push_str(text.as_str());
+            at = *end;
+        }
+        out.push_str(self.source.get(at..).ok_or(Error::Span)?);
+        Ok(out)
+    }
+}
+
+fn quote(s: &str) -> String {
+    let mut text = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' | '\\' => {
+                text.push('\\');
+                text.push(c);
+            }
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            '\x08' => text.push_str("\\b"),
+            '\x0c' => text.push_str("\\f"),
+            '\x00'..='\x1f' | '\x7f' => {
+                let hex = b"0123456789ABCDEF";
+                text.push_str("\\u00");
+                text.push(hex[((c as usize) / 16) % 16] as char);
+                text.push(hex[(c as usize) % 16] as char);
+            }
+            _ => text.push(c),
+        }
+    }
+    text.push('"');
+    text
+}

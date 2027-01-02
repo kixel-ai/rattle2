@@ -1,0 +1,7 @@
+deps = []
+
+[rs]
+targets = ["host"]
+exports = ["snek_json::replay", "snek_json::replayed", "snek_json::scan"]
+interpreted = ["snek_json::replayed", "snek_json::scan"]
+no-interp-reason = "replayed runs replay and hashes its variable-length output for the interpreter."

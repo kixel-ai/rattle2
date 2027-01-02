@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Guarantee ⦃this_target : ThisTarget⦄ where
+from Rattle.snek_json.contracts use codec-impl-Value-a-parse-allows
+from Rattle.snek_json.specs.Allows use allowances
+from RattleDescriptions.Calls use ThisCall, panic
+from RattleDescriptions.Mode use allocations
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- Refuse any exception to the library's effect limit.
+confined {𝓁} : allowances {𝓁} ≡ [ ("", allocations) ]
+confined = refl
+
+never_panics {𝓁} : (call : ThisCall) (input limits : _)
+    → ¬ (codec-impl-Value-a-parse-allows {𝓁} call input limits panic)
+never_panics _ _ _ cause = cause.lower

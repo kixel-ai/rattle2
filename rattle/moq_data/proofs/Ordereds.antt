@@ -78,7 +78,7 @@ mod _ {K V : Type 0} {eq : K → K → Bool} (laws : IsEquivalence eq) where
           | inr differs ↦ at_set_other items node i (some (key, new)) differs ∙ grind_qf only differs
         ]
 
-    mod _ {hash : K → ℕ → Type 0} {after-index : List (K × ℕ)} {after : List (Option (K × V))} {node : ℕ} where
+    mod _ {S : Type 0} {hash : S → K → ℕ → Type 0} {after-index : List (K × ℕ)} {after : List (Option (K × V))} {node : ℕ} where
       added : {key : K} {value : V} → lookup index (eq key) ≡ none → IsPut items node (key, value) after
           → Assigns eq hash (eq key) (some node) index after-index → AreSynced eq after-index after
       added {key} {value} new puts assigns = record {

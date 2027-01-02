@@ -131,7 +131,7 @@ mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}�
         (omega only (known.if-cost-total.is, valid.total)) }
 
   -- An attempt was lent, and costs what it did.
-  kept : {T : Type 0} {hash : ℕ → ℕ → Type 0} (limits : Limits) (all id : ℕ) (got : MutValue (Attempt T)) (old new : List (ℕ × Attempt T)) (result : Option (MutValue (Attempt T)))
+  kept : {T : Type 0} {S : Type 0} {hash : S → ℕ → ℕ → Type 0} (limits : Limits) (all id : ℕ) (got : MutValue (Attempt T)) (old new : List (ℕ × Attempt T)) (result : Option (MutValue (Attempt T)))
       → Bounded limits all old
       → Lends same_id hash (λ key. same_id id key) old new result → result ≡ some got
       → got.new.cost ≡ got.old.cost → cost_of got.new.items ≡ cost_of got.old.items → Bounded limits all new

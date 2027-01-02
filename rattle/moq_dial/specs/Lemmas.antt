@@ -62,7 +62,7 @@ first_there (entry ∷ _) key _ e none =
     let found : same_name key entry.0 ≡ true = ap (same_name key) same ∙ name_itself key in
     grind only (found, none)
 
-pub lent : {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} {test : K → Bool} {old new : List (K × V)}
+pub lent : {K V : Type 0} {eq : K → K → Bool} {S : Type 0} {hash : S → K → ℕ → Type 0} {test : K → Bool} {old new : List (K × V)}
     (lent : Option (MutValue V)) (it : MutValue V)
     → Lends eq hash test old new lent → lent ≡ Some it
     → (lookup old test ≡ Some it.old) × Assigns eq hash test (Some it.new) old new
@@ -137,7 +137,7 @@ tagged_still seeds name tag is value old new each were key there = elim (either 
   ]
 
 -- The same for a step that lends what the name has.
-pub tagged_lent : {V : Type 0} {hash : Tagged (List ℕ) → ℕ → Type 0} (seeds : Seeds) (name : List ℕ) (tag : ℕ)
+pub tagged_lent : {V : Type 0} {S : Type 0} {hash : S → Tagged (List ℕ) → ℕ → Type 0} (seeds : Seeds) (name : List ℕ) (tag : ℕ)
     → tag ≡ siphash seeds.key0 seeds.key1 name → (old new : List (Tagged (List ℕ) × V)) (it : Option (MutValue V))
     → Lends same_name hash (same_name (record { tag = tag; key = name })) old new it → AreTagged seeds old → AreTagged seeds new
 tagged_lent seeds _ _ _ _ _ None lends were = subst (AreTagged seeds) (sym lends.1) were

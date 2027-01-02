@@ -18,6 +18,12 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- Reading
 
+pub timestamps-impl-Timestamps-a-read-ranges-init {𝓁} : needs.timestamps-impl-Timestamps-a-read-ranges-init-goal {𝓁}
+timestamps-impl-Timestamps-a-read-ranges-init known = record {
+  count = omega;
+  walks = ([], sym known.new-rest.ensures.value, λ tail stamps. stamps)
+}
+
 pub timestamps-impl-Timestamps-a-read-times-init {𝓁} : needs.timestamps-impl-Timestamps-a-read-times-init-goal {𝓁}
 timestamps-impl-Timestamps-a-read-times-init known = record {
   count = omega;

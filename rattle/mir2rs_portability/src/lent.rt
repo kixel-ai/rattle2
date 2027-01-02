@@ -1,6 +1,8 @@
 //! What a caller lends for one call, and what a result may borrow beside that. `mir2rs` gives MIR a value of its own in place of
 //! an `Option`, a `Vec` and a struct with one, and the caller's own address for all else.
 
+use std::num::NonZero;
+
 /// How long a seed is, by a name.
 pub const SEED: usize = 32;
 
@@ -37,6 +39,97 @@ pub fn limit_or(limit: &Option<u32>, other: u32) -> u32 {
     match limit {
         Some(it) => *it,
         None => other,
+    }
+}
+
+/// Tracks a monotonic timestamp in place, restarting on a keyframe and returning early without changing `latest` otherwise.
+pub fn submitted(latest: &mut Option<u64>, time: u64, keyframe: bool) -> bool {
+    if let Some(last) = *latest {
+        if time < last {
+            if !keyframe {
+                return false;
+            }
+            *latest = Some(time);
+            return true;
+        }
+    }
+    *latest = Some(time);
+    false
+}
+
+/// Updates a niche-optimized `Option<NonZero<u64>>` across `None` and `Some`, returning whether a value was already stored.
+pub fn update_nonzero(slot: &mut Option<NonZero<u64>>, value: u64) -> bool {
+    let had = slot.is_some();
+    *slot = NonZero::new(value);
+    had
+}
+
+/// Mutates an optional value struct with a `Vec<u8>` in place, or clears it when `byte == 0`.
+pub fn update_material(slot: &mut Option<Material>, byte: u8) -> u64 {
+    if byte == 0 {
+        *slot = None;
+        return 0;
+    }
+    match slot {
+        Some(it) => {
+            it.key.push(byte);
+            it.is_even = !it.is_even;
+        }
+        None => {
+            let mut key = Vec::new();
+            key.push(byte);
+            *slot = Some(Material { salt: [byte, 1, 2, 3], key, is_even: true });
+        }
+    }
+    material_number(slot)
+}
+
+/// An opaque `Drop` handle owning heap memory, to exercise `&mut Option<T>` drop and ownership transfers.
+#[derive(Drop)]
+pub struct Bucket {
+    bytes: Vec<u8>,
+}
+
+impl Bucket {
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    pub fn total(&self) -> u64 {
+        bytes_number(11, &self.bytes)
+    }
+}
+
+/// Exercises `None -> None`, `None -> Some`, in-place mutation, replacement, and `Some -> None` on an opaque `Drop` handle.
+pub fn update_bucket(slot: &mut Option<Bucket>, byte: u8) -> u64 {
+    match byte % 3 {
+        0 => {
+            *slot = None;
+            0
+        }
+        1 => {
+            let mut bytes = Vec::new();
+            bytes.push(byte);
+            *slot = Some(Bucket { bytes });
+            match slot {
+                Some(it) => it.total(),
+                None => 0,
+            }
+        }
+        _ => {
+            match slot {
+                Some(it) => it.bytes.push(byte),
+                None => {
+                    let mut bytes = Vec::new();
+                    bytes.push(byte);
+                    *slot = Some(Bucket { bytes });
+                }
+            }
+            match slot {
+                Some(it) => it.total(),
+                None => 0,
+            }
+        }
     }
 }
 
@@ -184,30 +277,25 @@ pub fn lent_cases(bytes: &[u8]) -> u64 {
     let mut session = Session::seeded(&[3; SEED]);
     let mut out = Vec::new();
     let mut material: Option<Material> = None;
+    let mut latest: Option<u64> = None;
+    let mut nonzero: Option<NonZero<u64>> = None;
+    let mut bucket: Option<Bucket> = None;
     let mut header = Header { mode: Mode::Intra, limit: None, units: Vec::new(), entries: Vec::new() };
     let mut result: u64 = 0;
     let mut rest = bytes;
     while let Some((first, more)) = rest.split_first() {
         let byte = *first;
-        let found = match byte % 6 {
+        let found = match byte % 9 {
             0 => match session.receive(more, &mut out) {
                 Ok(Event::Idle) => 1,
                 Ok(Event::Data(body)) => bytes_number(2, body),
                 Err(Short(missing)) => 1000 + missing as u64,
             },
             1 => {
-                material = match material {
-                    Some(it) => {
-                        let mut key = it.key;
-                        key.push(byte);
-                        Some(Material { salt: it.salt, key, is_even: !it.is_even })
-                    }
-                    None => Some(Material { salt: [byte, 1, 2, 3], key: Vec::new(), is_even: true }),
-                };
-                material_number(&material)
+                update_material(&mut material, byte)
             }
             2 => {
-                let mode = match byte / 6 % 4 {
+                let mode = match byte / 9 % 4 {
                     0 => Mode::Intra,
                     1 => Mode::Pcm,
                     2 => Mode::Inter,
@@ -225,13 +313,37 @@ pub fn lent_cases(bytes: &[u8]) -> u64 {
                 header.entries.push(byte as u32 * 65537);
                 header_number(&header)
             }
+            5 => {
+                update_material(&mut material, 0)
+            }
+            6 => {
+                let restarted = submitted(&mut latest, (byte / 9) as u64, byte % 2 == 0);
+                let current = match latest {
+                    Some(v) => v.wrapping_add(1),
+                    None => 0,
+                };
+                next(current, restarted as u64)
+            }
+            7 => {
+                let had = update_nonzero(&mut nonzero, (byte / 9 % 4) as u64);
+                let current = match nonzero {
+                    Some(v) => v.get(),
+                    None => 0,
+                };
+                next(current, had as u64)
+            }
             _ => {
-                material = None;
-                material_number(&material)
+                update_bucket(&mut bucket, byte / 9)
             }
         };
         result = next(result, found);
         rest = more;
     }
-    next(next(result, session.count()), bytes_number(header_number(&header), &out))
+    let tail = match bucket {
+        Some(ref it) => next(it.total(), it.len() as u64),
+        None => 0,
+    };
+    let tail = next(tail, match latest { Some(v) => v.wrapping_add(1), None => 0 });
+    let tail = next(tail, match nonzero { Some(v) => v.get(), None => 0 });
+    next(next(next(result, session.count()), tail), bytes_number(header_number(&header), &out))
 }

@@ -141,7 +141,7 @@ pub enum Surface {
         /// As MIR names it.
         path: String,
     },
-    /// A reference to a number, to an array of what a slice can have, or to a public type of the crate, a `&` to an `Option`, or a
+    /// A reference to a number, to an array of what a slice can have, to a public type of the crate, or to an `Option`, or a
     /// `&mut` to a `Vec` or a `String`. If Rust lays out one of the last four in its own way, MIR gets a value of its own for the
     /// call.
     Reference {
@@ -421,12 +421,12 @@ fn surface(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
                 }
                 (_, Ok(to))
                     if to.is_number()
-                        || !is_mut && matches!(to, Surface::Option(_))
                         || matches!(
                             to,
                             Surface::Named { .. }
                                 | Surface::Vec(_)
                                 | Surface::String
+                                | Surface::Option(_)
                                 | Surface::Array { .. }
                         ) =>
                 {

@@ -276,8 +276,10 @@ fn check_parameter(surface: &Surface) -> Result<()> {
             }
         },
         Surface::Reference { target, is_mut, .. } => {
-            // A number of JavaScript's never changes.
-            !is_borrowed(target) && !(*is_mut && is_plain(target))
+            // A number of JavaScript's never changes, and `Option` crosses by value.
+            !is_borrowed(target)
+                && !(*is_mut && is_plain(target))
+                && !matches!(**target, Surface::Option(_))
         }
         Surface::Slice {
             element, is_mut, ..

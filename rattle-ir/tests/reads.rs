@@ -170,3 +170,29 @@ fn what_c_shares() {
         assert!(program.functions.contains_key(&path), "MIR has no {path}");
     }
 }
+
+#[test]
+fn option_references_are_rust_only() {
+    for access in [interface::Access::Shared, interface::Access::Unique] {
+        let ty = interface::Type::Reference {
+            access,
+            lifetime: "'_".into(),
+            target: Box::new(interface::Type::Named {
+                path: interface::OPTION.into(),
+                lifetimes: Vec::new(),
+                arguments: vec![interface::Type::Scalar("u64".into())],
+            }),
+        };
+        let surface = Surface::read_for_rust(&ty, None).expect("Rust accepts Option references");
+        let expected = if access == interface::Access::Unique {
+            "&mut Option<u64>"
+        } else {
+            "&Option<u64>"
+        };
+        assert_eq!(surface.rust(), expected);
+        let error =
+            Surface::read(&ty, None).expect_err("non-Rust backends refuse Option references");
+        assert!(error.contains("only Rust has a rule"), "{error}");
+        assert!(error.contains(expected), "{error}");
+    }
+}

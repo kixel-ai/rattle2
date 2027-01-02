@@ -388,6 +388,32 @@ fn a_borrow_of_what_owns_items() {
     }
 }
 
+/// Foreign bindings pass `Option` by value, refusing both `&Option<T>` and `&mut Option<T>`.
+#[test]
+fn references_to_option_are_refused() {
+    let program = Program::default();
+    let interface = interface(&[]);
+    let unit = fixture(&program, &interface, &[]);
+    let mut collector = Collector {
+        name: "c",
+        unit: &unit,
+        caller: crate::Caller::C,
+        types: HashMap::new(),
+        api: Api::default(),
+    };
+    for (text, is_mut) in [("&Option<u64>", false), ("&mut Option<u64>", true)] {
+        let error = parsed(text).expect_err(text);
+        assert!(error.contains("only Rust has a rule"), "{text}: {error}");
+        let surface = Surface::Reference {
+            lifetime: None,
+            is_mut,
+            target: Box::new(Surface::Option(Box::new(Surface::Scalar("u64".into())))),
+        };
+        let error = collector.ty(&surface).expect_err(text);
+        assert!(error.contains("by value"), "{text}: {error}");
+    }
+}
+
 /// What borrows with a field keeps what lent it, so there has to be a borrow in it.
 #[test]
 fn a_field_that_may_borrow() {

@@ -216,6 +216,7 @@ fn only_types(mir: &str) -> String {
         // Generated function bodies contain nested blocks, all starting in column zero.
         if depth != 0
             || line.starts_with("pub unsafe fn ")
+            || line.starts_with("unsafe fn check_non_zero_")
             || line.starts_with("std::thread_local! {")
         {
             inline = None;

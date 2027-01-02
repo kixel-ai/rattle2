@@ -29,7 +29,6 @@ Implementation steps:
 
 ## Required
 
-- [Implement proven native-Rattle snek_json and snek_toml crates](/quest/m24/rattle-json-and-toml-crates.md) - provides `rattle/snek_json` for `.rpkg.json` decoding
 - [Implement proven native-Rattle snek_zstd and snek_archive crates](/quest/m24/rattle-zstd-and-archive-crates.md) - provides `rattle/snek_zstd` for `.rpkg.zst` decompression
 
 ## Related

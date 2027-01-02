@@ -10,7 +10,7 @@ Non-goals: modifying or deleting Rust `snek-manifest` yet (kept until Wave 5 cut
 
 Verified baseline on `main`:
 - [`snek-manifest`](/snek-manifest/src) is 3 prod files (1,296 LOC) + 2 test files (330 LOC), depending only on `serde`, `toml`, and `sha2`.
-- [`rattle/sha256`](/rattle/sha256) already exists and proves in Rattle, and [`rattle/snek_toml`](/quest/m24/rattle-json-and-toml-crates.md) provides strict TOML 1.0 parsing with unknown-key refusal.
+- [`rattle/sha256`](/rattle/sha256) already exists and proves in Rattle, and [`rattle/snek_toml`](/rattle/snek_toml) provides strict TOML 1.0 parsing with unknown-key refusal.
 
 Implementation steps:
 
@@ -26,10 +26,6 @@ Implementation steps:
      - Differential test parsing root [`snek.toml`](/snek.toml) and all 266 in-repo `rattle/*/snek.toml` files plus every negative-control invalid-manifest fixture in `snek-manifest` and `snek/src/manifest/test.rs`, asserting identical parsed structures, settings digests, and error refusals against Rust `snek-manifest`.
      - Unit tests for `rattle/snek_cli` covering every flag/group/conflict/error pattern used by [`snek/src/main.rs`](/snek/src/main.rs).
      - Run `just fix`, `just docs`, and `nix develop --command quest gate just ci`.
-
-## Required
-
-- [Implement proven native-Rattle snek_json and snek_toml crates](/quest/m24/rattle-json-and-toml-crates.md) - provides strict TOML 1.0 parsing for `rattle/snek_manifest`
 
 ## Related
 

@@ -1,0 +1,31 @@
+use crate::{Document, DocumentMut, Error};
+
+#[test]
+fn quoted_key_and_crlf() -> u8 {
+    let Ok(mut doc) = DocumentMut::parse("'a.b' = 'old'  # keep\r\n") else {
+        return 1
+    };
+    if doc.set_string(&["a.b"], "new\"\n").is_err() {
+        return 2;
+    }
+    let Ok(text) = doc.render() else { return 3 };
+    if text.as_str() != "'a.b' = \"new\\\"\\n\"  # keep\r\n" {
+        return 4;
+    }
+    0
+}
+
+#[test]
+fn strict_schema() -> u8 {
+    let Ok(doc) = Document::parse("x = 1\ny = false") else {
+        return 1
+    };
+    let Ok(table) = doc.root() else { return 2 };
+    let Err(Error::Unknown(key)) = table.only(&["x"]) else {
+        return 3
+    };
+    if key.as_str() != "y" {
+        return 4;
+    }
+    0
+}

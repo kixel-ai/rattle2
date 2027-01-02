@@ -18,7 +18,47 @@ use std::time::Duration;
 const LIMIT: Duration = Duration::from_secs(60);
 
 /// Each vector that LLVM 23 gets wrong, by its lanes and their bits. All have to be right, so a fix of one size doesn't pass.
-const VECTORS: [(u32, u32); 5] = [(4, 8), (8, 8), (16, 8), (4, 16), (8, 16)];
+pub(super) const VECTORS: [(u32, u32); 5] = [(4, 8), (8, 8), (16, 8), (4, 16), (8, 16)];
+
+/// Each LHS shape probed for every vector in [`VECTORS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// Constant splat LHS (`splat (i8 -128)` / `splat (i16 -32768)`).
+    Const,
+    /// Variable scalar LHS truncated from `i32` and splatted to every lane.
+    Scalar,
+    /// Variable vector LHS (`<lanes x i{bits}> %lhs`).
+    Vector,
+}
+
+impl Kind {
+    pub(super) const ALL: [Self; 3] = [Self::Const, Self::Scalar, Self::Vector];
+
+    pub(super) fn name(self, lanes: u32, bits: u32) -> String {
+        match self {
+            Self::Const => format!("shift_{lanes}_{bits}"),
+            Self::Scalar => format!("shift_var_{lanes}_{bits}"),
+            Self::Vector => format!("shift_vec_{lanes}_{bits}"),
+        }
+    }
+
+    pub(super) fn label(self, lanes: u32, bits: u32) -> String {
+        let ty = format!("<{lanes} x i{bits}>");
+        match self {
+            Self::Const => format!("`{ty}` (const)"),
+            Self::Scalar => format!("`{ty}` (scalar var)"),
+            Self::Vector => format!("`{ty}` (vector var)"),
+        }
+    }
+
+    fn signature(self) -> &'static str {
+        match self {
+            Self::Const => "(v128, i32) -> ()",
+            Self::Scalar => "(i32, v128, i32) -> ()",
+            Self::Vector => "(v128, v128, i32) -> ()",
+        }
+    }
+}
 
 /// That `llc` has the bug.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,56 +163,243 @@ pub(super) fn ask(
     Ok(None)
 }
 
-/// A function for each of [`VECTORS`], which shifts the least number of each lane to the right by what it gets.
+/// Functions for each of [`VECTORS`] across constant splat, variable scalar splat, and variable vector LHS.
 fn module() -> String {
     let mut text = String::from("target triple = \"wasm32-unknown-unknown\"\n");
     for (lanes, bits) in VECTORS {
-        let (ty, least) = (format!("<{lanes} x i{bits}>"), -1i32 << (bits - 1));
+        let (ty, least, mask) = (
+            format!("<{lanes} x i{bits}>"),
+            -1i32 << (bits - 1),
+            bits - 1,
+        );
         let _ = write!(
             text,
-            "define void @{}({ty} %by, ptr %out) {{\n  %amount = and {ty} %by, splat (i{bits} {})\n  \
+            "define void @{}({ty} %by, ptr %out) {{\n  %amount = and {ty} %by, splat (i{bits} {mask})\n  \
              %r = lshr {ty} splat (i{bits} {least}), %amount\n  store {ty} %r, ptr %out\n  ret void\n}}\n",
-            name(lanes, bits),
-            bits - 1,
+            Kind::Const.name(lanes, bits),
+        );
+        let _ = write!(
+            text,
+            "define void @{}(i32 %x, {ty} %by, ptr %out) {{\n  %t = trunc i32 %x to i{bits}\n  \
+             %ins = insertelement {ty} poison, i{bits} %t, i32 0\n  \
+             %lhs = shufflevector {ty} %ins, {ty} poison, <{lanes} x i32> zeroinitializer\n  \
+             %amount = and {ty} %by, splat (i{bits} {mask})\n  \
+             %r = lshr {ty} %lhs, %amount\n  store {ty} %r, ptr %out\n  ret void\n}}\n",
+            Kind::Scalar.name(lanes, bits),
+        );
+        let _ = write!(
+            text,
+            "define void @{}({ty} %lhs, {ty} %by, ptr %out) {{\n  %amount = and {ty} %by, splat (i{bits} {mask})\n  \
+             %r = lshr {ty} %lhs, %amount\n  store {ty} %r, ptr %out\n  ret void\n}}\n",
+            Kind::Vector.name(lanes, bits),
         );
     }
     text
 }
 
-fn name(lanes: u32, bits: u32) -> String {
-    format!("shift_{lanes}_{bits}")
-}
-
-/// The vectors that this assembly of [`module`] shifts wrongly: where a function has a number that was extended with its sign, and
-/// `i32.shr_u`, which would take the wrong bits in. It doesn't follow the number from the one to the other, as `-O0` has it go
-/// through locals. LLVM folds a mask of it into another number at either level, so a right function has no such number.
+/// The probe functions in this assembly of [`module`] that shift wrongly: abstract-interprets the straight-line
+/// wasm stack and locals by the bits that may be set in each `i32` (handling both `-O3` and `-O0` local traffic),
+/// and flags any `i32.shr_u` whose LHS can have bits set above its narrow lane width (negative `i32.const`,
+/// unmasked `i32` parameter, `extract_lane_s` without a mask, or `i32.extend*_s`).
 ///
-/// An error says that a function isn't there as a whole, and then nothing is known of it.
+/// An error says that a function is missing, truncated, lacks the expected vector store, or uses an unrecognized
+/// instruction sequence; the caller fails closed and refuses `simd128`.
 pub(super) fn wrong(assembly: &str) -> Result<Vec<String>> {
     let mut all = Vec::new();
     for (lanes, bits) in VECTORS {
-        let (name, ty) = (name(lanes, bits), format!("<{lanes} x i{bits}>"));
-        let words = |it| str::split_whitespace(it).collect::<Vec<_>>();
-        let start = format!("{name}:");
-        let body: Vec<Vec<&str>> = assembly
-            .lines()
-            .map(words)
-            .skip_while(|it| it.first() != Some(&&*start))
-            .take_while(|it| it.first() != Some(&"end_function"))
-            .collect();
-        let has = |op: &str| {
-            body.iter()
-                .any(|it| it.first().is_some_and(|it| it.starts_with(op)))
-        };
-        if !has("v128.store") {
-            return Err(format!("its assembly stores no {ty} in `{name}`"));
-        }
-        let is_extended = body
-            .iter()
-            .any(|it| matches!(it[..], ["i32.const", number, ..] if number.starts_with('-')));
-        if is_extended && has("i32.shr_u") {
-            all.push(format!("`{ty}`"));
+        for kind in Kind::ALL {
+            if !check_body(assembly, kind, lanes, bits)? {
+                all.push(kind.label(lanes, bits));
+            }
         }
     }
     Ok(all)
+}
+
+fn check_body(assembly: &str, kind: Kind, lanes: u32, bits: u32) -> Result<bool> {
+    #[derive(Clone, Copy)]
+    enum Value {
+        Word(u32),
+        Vector,
+    }
+    use Value::{Vector, Word};
+
+    let name = kind.name(lanes, bits);
+    let ty = format!("<{lanes} x i{bits}>");
+    let label = format!("{name}:");
+    let mut lines = assembly
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty());
+    lines
+        .find(|line| *line == label)
+        .ok_or_else(|| format!("its assembly stores no {ty} in `{name}`"))?;
+
+    let functype = lines
+        .next()
+        .ok_or_else(|| format!("its assembly truncated `{name}`"))?;
+    let mut sig = functype.split_whitespace();
+    let expected_sig = kind.signature();
+    if sig.next() != Some(".functype")
+        || sig.next() != Some(name.as_str())
+        || sig.collect::<Vec<_>>().join(" ") != expected_sig
+    {
+        return Err(format!(
+            "its assembly has an unexpected signature in `{name}`: `{functype}`"
+        ));
+    }
+
+    let mut locals = match kind {
+        Kind::Const => vec![Vector, Word(u32::MAX)],
+        Kind::Scalar => vec![Word(u32::MAX), Vector, Word(u32::MAX)],
+        Kind::Vector => vec![Vector, Vector, Word(u32::MAX)],
+    };
+    let mut stack = Vec::new();
+    let mask = (1u32 << bits) - 1;
+    let lane = match bits {
+        8 => "i8x16.",
+        16 => "i16x8.",
+        _ => unreachable!(),
+    };
+    let store = match (lanes, bits) {
+        (4, 8) => "v128.store32_lane",
+        (8, 8) | (4, 16) => "v128.store64_lane",
+        (16, 8) | (8, 16) => "v128.store",
+        _ => unreachable!(),
+    };
+
+    let mut shifts = 0u32;
+    let mut bad_shift = false;
+    let mut extracted = false;
+    let mut stored = false;
+    let mut returned = false;
+    let mut body_started = false;
+    let unexpected = |detail: &str| format!("its assembly has {detail} in `{name}`");
+
+    for line in lines {
+        let mut words = line.split_whitespace();
+        let Some(op) = words.next() else {
+            continue;
+        };
+        let index = words.clone().next().and_then(|it| it.parse::<usize>().ok());
+        match op {
+            "end_function" => {
+                if !stored {
+                    return Err(format!("its assembly stores no {ty} in `{name}`"));
+                }
+                if !extracted || shifts != lanes || !stack.is_empty() {
+                    return Err(unexpected("an unexpected shift lowering"));
+                }
+                return Ok(!bad_shift);
+            }
+            _ if returned => return Err(unexpected(&format!("`{op}` after `return`"))),
+            "return" if stored => returned = true,
+            _ if stored => return Err(unexpected(&format!("`{op}` after `{store}`"))),
+            ".local" if !body_started => {
+                for local_ty in words {
+                    locals.push(match local_ty.trim_end_matches(',') {
+                        "v128" => Vector,
+                        "i32" => Word(u32::MAX),
+                        other => return Err(unexpected(&format!("unsupported local `{other}`"))),
+                    });
+                }
+            }
+            _ => {
+                body_started = true;
+                match op {
+                    "local.get" => {
+                        let idx = index.ok_or_else(|| unexpected("missing `local.get` index"))?;
+                        let value = *locals.get(idx).ok_or_else(|| {
+                            unexpected(&format!("out-of-range `local.get {idx}`"))
+                        })?;
+                        stack.push(value);
+                    }
+                    "local.set" | "local.tee" => {
+                        let idx =
+                            index.ok_or_else(|| unexpected(&format!("missing `{op}` index")))?;
+                        let value = stack
+                            .pop()
+                            .ok_or_else(|| unexpected(&format!("stack underflow at `{op}`")))?;
+                        let slot = locals
+                            .get_mut(idx)
+                            .ok_or_else(|| unexpected(&format!("out-of-range `{op} {idx}`")))?;
+                        *slot = value;
+                        if op == "local.tee" {
+                            stack.push(value);
+                        }
+                    }
+                    "i32.const" => {
+                        let literal = words
+                            .next()
+                            .and_then(|it| it.parse::<i32>().ok())
+                            .ok_or_else(|| unexpected("invalid `i32.const`"))?;
+                        stack.push(Word(literal as u32));
+                    }
+                    "v128.const" => stack.push(Vector),
+                    "v128.and" => {
+                        let (Some(Vector), Some(Vector)) = (stack.pop(), stack.pop()) else {
+                            return Err(unexpected("type mismatch at `v128.and`"));
+                        };
+                        stack.push(Vector);
+                    }
+                    "i32.extend8_s" | "i32.extend16_s" => {
+                        let Some(Word(_)) = stack.pop() else {
+                            return Err(unexpected(&format!("type mismatch at `{op}`")));
+                        };
+                        stack.push(Word(u32::MAX));
+                    }
+                    "i32.and" | "i32.shr_u" => {
+                        let (Some(Word(rhs)), Some(Word(lhs))) = (stack.pop(), stack.pop()) else {
+                            return Err(unexpected(&format!("type mismatch at `{op}`")));
+                        };
+                        if op == "i32.and" {
+                            stack.push(Word(lhs & rhs));
+                        } else {
+                            if lhs > mask {
+                                bad_shift = true;
+                            }
+                            shifts += 1;
+                            stack.push(Word(mask));
+                        }
+                    }
+                    op if op == store => {
+                        let (Some(Vector), Some(Word(_))) = (stack.pop(), stack.pop()) else {
+                            return Err(unexpected(&format!("type mismatch at `{store}`")));
+                        };
+                        stored = true;
+                    }
+                    _ => match op.strip_prefix(lane) {
+                        Some("extract_lane_u") if index.is_some_and(|i| i < lanes as usize) => {
+                            let Some(Vector) = stack.pop() else {
+                                return Err(unexpected(&format!("type mismatch at `{op}`")));
+                            };
+                            extracted = true;
+                            stack.push(Word(mask));
+                        }
+                        Some("extract_lane_s") if index.is_some_and(|i| i < lanes as usize) => {
+                            let Some(Vector) = stack.pop() else {
+                                return Err(unexpected(&format!("type mismatch at `{op}`")));
+                            };
+                            extracted = true;
+                            stack.push(Word(u32::MAX));
+                        }
+                        Some("splat") => {
+                            let Some(Word(_)) = stack.pop() else {
+                                return Err(unexpected(&format!("type mismatch at `{op}`")));
+                            };
+                            stack.push(Vector);
+                        }
+                        Some("replace_lane") if index.is_some_and(|i| i < lanes as usize) => {
+                            let (Some(Word(_)), Some(Vector)) = (stack.pop(), stack.pop()) else {
+                                return Err(unexpected(&format!("type mismatch at `{op}`")));
+                            };
+                            stack.push(Vector);
+                        }
+                        _ => return Err(unexpected(&format!("unexpected instruction `{op}`"))),
+                    },
+                }
+            }
+        }
+    }
+    Err(format!("its assembly stores no {ty} in `{name}`"))
 }

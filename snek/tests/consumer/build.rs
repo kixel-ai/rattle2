@@ -427,7 +427,11 @@ pub fn check_wasm() {
     {
         return;
     }
-    let rustc = std::process::Command::new(env::var_os("RUSTC").unwrap_or_default());
+    let rustc = std::process::Command::new(
+        env::var_os("RUSTC")
+            .filter(|it| !it.is_empty())
+            .unwrap_or_else(|| "rustc".into()),
+    );
     let target = env::var("TARGET").unwrap_or_default();
     match wasm_simd128_lshr_ok(rustc, &target) {
         Ok(true) => println!("cargo::rustc-cfg=mir2rs_wasm_simd128_lshr_ok"),
@@ -447,13 +451,16 @@ pub fn wasm_simd128_lshr_ok(rustc: std::process::Command, target: &str) -> std::
     Ok(wasm_safe(&assembly))
 }
 
-// At -O3 these fixed sizes vectorize with no remainder loop. Use a wide parameter so the ABI
-// doesn't already clear its high bits. The function names also identify the expected stores.
-const WASM_SHIFTS: [(&str, u32, usize); 5] = [
+// At -O3 these fixed sizes vectorize with no remainder loop; 4-lane `[u8; 4]` and `[u16; 4]`
+// plain shift loops stay scalar under rustc -O3, so they are omitted to avoid refusing +simd128
+// permanently. Use a wide parameter so the ABI doesn't already clear its high bits. The function
+// names also identify the expected stores.
+const WASM_SHIFTS: [(&str, u32, usize); 6] = [
     ("probe_u8_16_const", 8, 16),
     ("probe_u8_8_const", 8, 8),
     ("probe_u16_8_const", 16, 8),
     ("probe_u8_16_var", 8, 16),
+    ("probe_u8_8_var", 8, 8),
     ("probe_u16_8_var", 16, 8),
 ];
 
@@ -462,7 +469,9 @@ const WASM_SHIFTS: [(&str, u32, usize); 5] = [
 fn wasm_folder() -> std::io::Result<std::path::PathBuf> {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let base = std::env::var_os("OUT_DIR").map_or_else(std::env::temp_dir, Into::into);
+    let base = std::env::var_os("OUT_DIR")
+        .filter(|it| !it.is_empty())
+        .map_or_else(std::env::temp_dir, Into::into);
     loop {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let folder = base.join(format!("mir2rs-wasm-{}-{next}", std::process::id()));
@@ -479,9 +488,32 @@ fn wasm_assembly(
     level: &str,
 ) -> std::io::Result<String> {
     let folder = wasm_folder()?;
+    struct Guard<'a>(&'a std::path::Path, bool);
+    impl Drop for Guard<'_> {
+        fn drop(&mut self) {
+            if self.1 {
+                let _ = std::fs::remove_dir_all(self.0);
+            }
+        }
+    }
+    let mut guard = Guard(&folder, true);
     let assembly = wasm_compile(rustc, target, level, &folder.join("probe.s"));
-    std::fs::remove_dir_all(&folder)?;
-    assembly
+    guard.1 = false;
+    finish_wasm_assembly(assembly, std::fs::remove_dir_all(&folder))
+}
+
+fn finish_wasm_assembly(
+    assembly: std::io::Result<String>,
+    removed: std::io::Result<()>,
+) -> std::io::Result<String> {
+    match (assembly, removed) {
+        (Ok(assembly), Ok(())) => Ok(assembly),
+        (Err(build), Ok(())) => Err(build),
+        (Ok(_), Err(cleanup)) => Err(cleanup),
+        (Err(build), Err(cleanup)) => Err(std::io::Error::other(format!(
+            "{build}; probe cleanup also failed: {cleanup}"
+        ))),
+    }
 }
 
 fn wasm_compile(

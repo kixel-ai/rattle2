@@ -9,7 +9,7 @@ Close the `mir2rs` safety-encapsulation, duplicate-emission, and diagnostic bugs
 3. **Eliminate orphaned and duplicate `check_non_zero_*` helpers ([`mir2rs/src/emit.rs:148-161, 950-1007`](/mir2rs/src/emit.rs#L148-L161)):** stop emitting `check_non_zero_*` helpers for discarded duplicate functions and key `self.non_zero_checks` by `self.sharing.ty(id)`.
 4. **Fix `#983` deep-enum diagnostics & `ExportSchema::lending` ([`mir2rs/src/boundary.rs:384-393`](/mir2rs/src/boundary.rs#L384-L393), [`mir2rs/src/view.rs:112-122`](/mir2rs/src/view.rs#L112-L122), [`rattle-lower/src/safe.rs:233`](/rattle-lower/src/safe.rs#L233)):** check `*is_mut` and `allow_view` before emitting `"a deep borrowed view of enum"` (fixing misleading errors on `&mut Enum` and `&self`), deduplicate the deep-enum check between `boundary.rs` and `view.rs`, and recurse `ExportSchema::lending` into `Surface::Reference { is_mut: false, .. }`.
 
-Non-goals: changing wasm32 `+simd128` probing (split into [`fix-mir2rs-wasm32-simd128-probe-parity.md`](/quest/m9/fix-mir2rs-wasm32-simd128-probe-parity.md)) or `rattle/mirtext` type queuing (split into [`fix-mirtext-unread-stdlib-type-queuing.md`](/quest/m9/fix-mirtext-unread-stdlib-type-queuing.md)).
+Non-goals: changing wasm32 `+simd128` probing (split into `fix-mir2rs-wasm32-simd128-probe-parity.md`) or `rattle/mirtext` type queuing (split into [`fix-mirtext-unread-stdlib-type-queuing.md`](/quest/m9/fix-mirtext-unread-stdlib-type-queuing.md)).
 
 ## Plan
 

@@ -1,6 +1,21 @@
 //! Values refer to their children by index. Parsing, lookup and destruction do not recurse.
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub bytes: usize,
+    pub depth: usize,
+}
+
+impl Limits {
+    pub fn default() -> Self {
+        Self {
+            bytes: 16 * 1024 * 1024,
+            depth: 128,
+        }
+    }
+}
+
 #[derive(Drop)]
 pub enum Error {
     Syntax,
@@ -11,6 +26,8 @@ pub enum Error {
     Utf8,
     Type,
     Span,
+    Size,
+    Depth,
     Duplicate(String),
     Unknown(String),
     Missing(String),
@@ -79,8 +96,7 @@ pub enum Value {
 #[derive(Drop)]
 pub(crate) struct Entry {
     pub(crate) value: Value,
-    pub(crate) start: usize,
-    pub(crate) end: usize,
+    pub(crate) span: Option<(usize, usize)>,
 }
 
 #[derive(Drop)]
@@ -90,7 +106,20 @@ pub struct Document {
 
 impl Document {
     pub fn parse(text: &str) -> Result<Self, Error> {
-        crate::parse::parse(text.as_bytes())
+        Self::parse_with_limits(text, Limits::default())
+    }
+
+    pub fn parse_with_limits(text: &str, limits: Limits) -> Result<Self, Error> {
+        crate::parse::parse(text.as_bytes(), limits)
+    }
+
+    /// Byte span `[start, end)` in the original source for a parsed value
+    /// (scalars, arrays, and inline tables). Returns `Err(Error::Span)` for
+    /// non-contiguous containers (root, header tables, dotted-key parents,
+    /// and arrays of tables).
+    pub fn span(&self, id: usize) -> Result<(usize, usize), Error> {
+        let entry = self.entries.get(id).ok_or(Error::Span)?;
+        entry.span.ok_or(Error::Span)
     }
 
     pub fn value(&self, id: usize) -> Result<&Value, Error> {
@@ -144,10 +173,19 @@ impl Document {
         }
     }
 
-    pub(crate) fn add(&mut self, value: Value, start: usize, end: usize) -> usize {
+    pub(crate) fn add(&mut self, value: Value, span: Option<(usize, usize)>) -> usize {
         let id = self.entries.len();
-        self.entries.push(Entry { value, start, end });
+        self.entries.push(Entry { value, span });
         id
+    }
+
+    pub(crate) fn set_end(&mut self, id: usize, end: usize) -> Result<(), Error> {
+        let entry = self.entries.get_mut(id).ok_or(Error::Span)?;
+        let Some((start, _)) = entry.span else {
+            return Err(Error::Span)
+        };
+        entry.span = Some((start, end));
+        Ok(())
     }
 
     pub(crate) fn change(&mut self, id: usize) -> Result<&mut Value, Error> {
@@ -172,7 +210,7 @@ impl Document {
         parent: usize,
         key: String,
         header: bool,
-    ) -> Result<usize, Error> {
+    ) -> Result<(usize, usize), Error> {
         if let Some(id) = self.table(parent)?.get(key.as_str()) {
             match self.change(id)? {
                 Value::Table(t) => {
@@ -184,11 +222,11 @@ impl Document {
                     if !header {
                         t.origin = Origin::Dotted;
                     }
-                    return Ok(id);
+                    return Ok((id, 1));
                 }
                 Value::Tables(items) => {
                     if header {
-                        return items.last().copied().ok_or(Error::Type);
+                        return Ok((items.last().copied().ok_or(Error::Type)?, 2));
                     }
                 }
                 _ => {}
@@ -200,9 +238,9 @@ impl Document {
         } else {
             Origin::Dotted
         };
-        let id = self.add(Value::Table(Table::new(origin)), 0, 0);
+        let id = self.add(Value::Table(Table::new(origin)), None);
         self.insert(parent, key, id)?;
-        Ok(id)
+        Ok((id, 1))
     }
 
     pub(crate) fn header(
@@ -216,12 +254,12 @@ impl Document {
             let list = match existing {
                 Some(id) => id,
                 None => {
-                    let id = self.add(Value::Tables(Vec::new()), 0, 0);
+                    let id = self.add(Value::Tables(Vec::new()), None);
                     self.insert(parent, key, id)?;
                     id
                 }
             };
-            let id = self.add(Value::Table(Table::new(Origin::Header)), 0, 0);
+            let id = self.add(Value::Table(Table::new(Origin::Header)), None);
             let Value::Tables(items) = self.change(list)? else {
                 return Err(Error::Type)
             };
@@ -237,7 +275,7 @@ impl Document {
             }
             return Err(Error::Duplicate(key));
         }
-        let id = self.add(Value::Table(Table::new(Origin::Header)), 0, 0);
+        let id = self.add(Value::Table(Table::new(Origin::Header)), None);
         self.insert(parent, key, id)?;
         Ok(id)
     }

@@ -1,0 +1,82 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.snek_json.crate.given use
+    codec-impl-Value-a-member-given, codec-impl-Value-a-parse-given,
+    read-impl-Reader-a-digits-given, read-impl-Reader-a-literal-given,
+    read-impl-Reader-a-quad-given, read-impl-Reader-a-space-given, read-impl-Reader-a-string-given,
+    replay-run-given, replay-scan-given
+from RattleGenerated.Prelude use Option, Some, length, ℕ, ⊤, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub read-impl-Reader-a-space {𝓁} : read-impl-Reader-a-space-given {𝓁, _}
+read-impl-Reader-a-space = record {
+  loop-self = λ now. now.args.self.old.at ≤ now.self.old.at;
+  loop-self-measure = λ now. length now.self.input.now - now.self.at;
+}
+
+abbrev pub read-impl-Reader-a-digits {𝓁} : read-impl-Reader-a-digits-given {𝓁, _}
+read-impl-Reader-a-digits = record {
+  loop-self = λ now.
+      (now.args.self.old.at ≤ now.self.old.at)
+      × ((now.args.self.old.at < now.self.old.at)
+          → now.self.old.at ≤ length now.self.old.input.now);
+  loop-self-measure = λ now. length now.self.input.now - now.self.at;
+}
+
+abbrev pub read-impl-Reader-a-literal {𝓁} : read-impl-Reader-a-literal-given {𝓁, _}
+read-impl-Reader-a-literal = record {
+  loop-c = λ now.
+      (now.self.old.input ≡ now.args.self.old.input)
+      × (now.args.self.old.at ≤ now.self.old.at)
+      × ((now.args.self.old.at < now.self.old.at)
+          → now.self.old.at ≤ length now.self.old.input.now);
+}
+
+abbrev pub read-impl-Reader-a-quad {𝓁} : read-impl-Reader-a-quad-given {𝓁, _}
+read-impl-Reader-a-quad = record {
+  loop-step = λ now.
+      (now.self.old.input ≡ now.args.self.old.input)
+      × (now.args.self.old.at + now.step ≤ now.self.old.at)
+      × ((0 < now.step) → now.self.old.at ≤ length now.self.old.input.now);
+  loop-step-measure = λ now. 4 - now.step;
+}
+
+abbrev pub read-impl-Reader-a-string {𝓁} : read-impl-Reader-a-string-given {𝓁, _}
+read-impl-Reader-a-string = record {
+  loop-raw = λ now.
+      (now.self.old.input ≡ now.args.self.old.input) × (now.args.self.old.at ≤ now.self.old.at);
+  loop-raw-measure = λ now. length now.self.input.now - now.self.at;
+  loop-self = λ now.
+      (now.start ≤ now.self.old.at)
+      × ((now.start < now.self.old.at) → now.self.old.at ≤ length now.self.old.input.now);
+  loop-self-measure = λ now. length now.self.input.now - now.self.at;
+}
+
+abbrev pub codec-impl-Value-a-parse {𝓁} : codec-impl-Value-a-parse-given {𝓁, _}
+codec-impl-Value-a-parse = record {
+  loop-reader = λ now.
+      (length now.after ≡ length now.events)
+      × ((k e : ℕ) → get_elem? now.after k ≡ Some e → k < e)
+      × ((k s : ℕ) → get_elem? now.open k ≡ Some s → s < length now.events);
+  loop-reader-measure = λ now. length now.reader.input.now - now.reader.at;
+}
+
+abbrev pub codec-impl-Value-a-member {𝓁} : codec-impl-Value-a-member-given {𝓁, _}
+codec-impl-Value-a-member = record {
+  loop-self = λ _. ⊤;
+  loop-self-measure = λ now. length now.self.events - now.i;
+}
+
+abbrev pub replay-scan {𝓁} : replay-scan-given {𝓁, _}
+replay-scan = record {
+  loop-reader = λ _. ⊤;
+  loop-reader-measure = λ now. length now.reader.input.now - now.reader.at;
+}
+
+abbrev pub replay-run {𝓁} : replay-run-given {𝓁, _}
+replay-run = record {
+  loop-reader = λ _. ⊤;
+  loop-reader-measure = λ now. length now.reader.input.now - now.reader.at;
+  loop-n = λ _. ⊤;
+  loop-event = λ _. ⊤;
+}

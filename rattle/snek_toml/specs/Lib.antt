@@ -1,1 +1,8 @@
 pub mod Allows
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use Bool, List, [], false, true, ℕ, ◌∷◌
+
+abbrev pub count_false : List Bool → ℕ
+count_false [] = 0
+count_false (false ∷ xs) = suc (count_false xs)
+count_false (true ∷ xs) = count_false xs

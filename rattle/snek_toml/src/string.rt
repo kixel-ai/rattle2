@@ -2,7 +2,15 @@ use crate::document::Error;
 use crate::parse::Parser;
 
 impl Parser<'_> {
-    pub(crate) fn string(&mut self, multiline: bool) -> Result<String, Error> {
+    pub(crate) fn string(&mut self, multiline: bool) -> Result<String, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let quote = self.byte()?;
         let basic = quote == b'"';
         let mut wide = false;
@@ -76,7 +84,15 @@ impl Parser<'_> {
         String::from_utf8(text).ok().ok_or(Error::Utf8)
     }
 
-    fn escape(&mut self) -> Result<char, Error> {
+    fn escape(&mut self) -> Result<char, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let c = self.byte()?;
         match c {
             b'b' => Ok('\x08'),
@@ -87,11 +103,13 @@ impl Parser<'_> {
             b'"' => Ok('"'),
             b'\\' => Ok('\\'),
             b'u' | b'U' => {
-                let count = if c == b'u' { 4 } else { 8 };
+                let count: usize = if c == b'u' { 4 } else { 8 };
                 let mut code: u32 = 0;
-                for _ in 0..count {
+                let mut step: usize = 0;
+                while step < count {
                     let digit = (self.byte()? as char).to_digit(16).ok_or(Error::Escape)?;
                     code = (code << 4) | digit;
+                    step += 1;
                 }
                 char::from_u32(code).ok_or(Error::Escape)
             }

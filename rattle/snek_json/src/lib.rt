@@ -1,7 +1,9 @@
 #![never_panics]
+#![total]
 
 mod codec;
 mod read;
+mod replay;
 mod write;
 
 pub use codec::{Error, Event, Fault, Limits, Text, Value};

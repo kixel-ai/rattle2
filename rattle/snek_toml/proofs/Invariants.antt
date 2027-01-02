@@ -1,0 +1,124 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.snek_toml.crate.given use
+    parse-impl-Parser-a-atom-given, parse-impl-Parser-a-comment-given,
+    parse-impl-Parser-a-horizontal-given, parse-impl-Parser-a-path-given,
+    parse-impl-Parser-a-trivia-given, parse-impl-Parser-a-value-given, parse-parse-given,
+    replay-snapshot-given, scalar-impl-Digits-sequence-given, string-impl-Parser-escape-given,
+    string-impl-Parser-string-given
+from Rattle.snek_toml.specs use count_false
+from RattleGenerated.Prelude use length, ⊤, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub replay-snapshot {𝓁} : replay-snapshot-given {𝓁, _}
+replay-snapshot = record {
+  loop-idx = λ _. ⊤;
+  loop-idx-measure = λ now. length now.doc.entries - now.idx;
+  loop-stack = λ _. ⊤;
+  loop-stack-measure = λ now. count_false now.seen;
+  loop-key = λ _. ⊤;
+  loop-child = λ _. ⊤;
+}
+
+abbrev pub parse-parse {𝓁} : parse-parse-given {𝓁, _}
+parse-parse = record {
+  loop-p = λ now. now.p.bytes ≡ now.args.bytes;
+  loop-p-measure = λ now. length now.p.bytes.now - now.p.at;
+}
+
+abbrev pub parse-impl-Parser-a-horizontal {𝓁} : parse-impl-Parser-a-horizontal-given {𝓁, _}
+parse-impl-Parser-a-horizontal = record {
+  loop-self = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at ≤ now.self.old.at)
+      × ((now.args.self.old.at < now.self.old.at)
+          → now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub parse-impl-Parser-a-comment {𝓁} : parse-impl-Parser-a-comment-given {𝓁, _}
+parse-impl-Parser-a-comment = record {
+  loop-self = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at < now.self.old.at)
+      × (now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub parse-impl-Parser-a-trivia {𝓁} : parse-impl-Parser-a-trivia-given {𝓁, _}
+parse-impl-Parser-a-trivia = record {
+  loop-self = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at ≤ now.self.old.at)
+      × ((now.args.self.old.at < now.self.old.at)
+          → now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub parse-impl-Parser-a-path {𝓁} : parse-impl-Parser-a-path-given {𝓁, _}
+parse-impl-Parser-a-path = record {
+  loop-self = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at ≤ now.self.old.at)
+      × ((now.args.self.old.at < now.self.old.at)
+          → now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+  loop-self-else-matches = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.start ≤ now.self.old.at)
+      × ((now.start < now.self.old.at) → now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-else-matches-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub parse-impl-Parser-a-atom {𝓁} : parse-impl-Parser-a-atom-given {𝓁, _}
+parse-impl-Parser-a-atom = record {
+  loop-self = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.start ≤ now.self.old.at)
+      × ((now.start < now.self.old.at) → now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub parse-impl-Parser-a-value {𝓁} : parse-impl-Parser-a-value-given {𝓁, _}
+parse-impl-Parser-a-value = record {
+  loop-doc = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at < now.self.old.at)
+      × (now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-doc-measure = λ now. length now.self.bytes.now - now.self.at;
+  loop-stack = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at < now.self.old.at)
+      × (now.self.old.at ≤ length now.self.old.bytes.now)
+      × (now.self-initial.old.at ≤ now.self.old.at);
+  loop-stack-measure = λ now. length now.stack;
+}
+
+abbrev pub scalar-impl-Digits-sequence {𝓁} : scalar-impl-Digits-sequence-given {𝓁, _}
+scalar-impl-Digits-sequence = record {
+  loop-self = λ now. now.self.old.bytes ≡ now.args.self.old.bytes;
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub string-impl-Parser-string {𝓁} : string-impl-Parser-string-given {𝓁, _}
+string-impl-Parser-string = record {
+  loop-self = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at < now.self.old.at)
+      × (now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-self-measure = λ now. length now.self.bytes.now - now.self.at;
+  loop-self-then-newline = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at < now.self.old.at)
+      × (now.self.old.at ≤ length now.self.old.bytes.now)
+      × (now.self-initial.old.at ≤ now.self.old.at);
+  loop-self-then-newline-measure = λ now. length now.self.bytes.now - now.self.at;
+}
+
+abbrev pub string-impl-Parser-escape {𝓁} : string-impl-Parser-escape-given {𝓁, _}
+string-impl-Parser-escape = record {
+  loop-step = λ now.
+      (now.self.old.bytes ≡ now.args.self.old.bytes)
+      × (now.args.self.old.at < now.self.old.at)
+      × (now.self.old.at ≤ length now.self.old.bytes.now);
+  loop-step-measure = λ now. now.count - now.step;
+}

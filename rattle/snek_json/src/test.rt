@@ -45,3 +45,23 @@ fn nested_limit() -> u8 {
     }
     0
 }
+
+#[test]
+fn compact_control_escapes() -> u8 {
+    let mut writer = Writer::new(Limits {
+        bytes: 64,
+        depth: 1,
+    });
+    let sample = "\x08\x0c\n\r\t\x00\x1f\"\\/";
+    if writer
+        .write(&Event::String(crate::Text::Borrowed(sample)))
+        .is_err()
+    {
+        return 1;
+    }
+    let Ok(bytes) = writer.finish() else { return 2 };
+    if bytes.as_slice() != b"\"\\b\\f\\n\\r\\t\\u0000\\u001f\\\"\\\\/\"" {
+        return 3;
+    }
+    0
+}

@@ -1,0 +1,165 @@
+use crate::document::{Document, Error, Limits, Value};
+use crate::edit::DocumentMut;
+
+fn string(text: &str, out: &mut Vec<u8>) {
+    out.extend_from_copies(&(text.len() as u64).to_le_bytes());
+    out.extend_from_copies(text.as_bytes());
+}
+
+fn snapshot(doc: &Document) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    let mut idx: usize = 0;
+    while idx < doc.entries.len() {
+        seen.push(false);
+        idx += 1;
+    }
+    let mut stack = Vec::new();
+    stack.push((None, 0usize));
+    while let Some((key, id)) = stack.pop() {
+        if let Some(k) = key {
+            string(k, &mut out);
+        }
+        let slot = seen.get_mut(id).ok_or(Error::Span)?;
+        if *slot {
+            return Err(Error::Span);
+        }
+        *slot = true;
+        match doc.value(id)? {
+            Value::String(s) => {
+                out.push(b's');
+                string(s.as_str(), &mut out);
+            }
+            Value::DateTime(s) => {
+                out.push(b'd');
+                string(s.as_str(), &mut out);
+            }
+            Value::Integer(i) => {
+                out.push(b'i');
+                out.extend_from_copies(&i.to_le_bytes());
+            }
+            Value::Float(n) => {
+                out.push(b'f');
+                out.extend_from_copies(&n.to_bits().to_le_bytes());
+            }
+            Value::Boolean(v) => out.push(if *v { b'y' } else { b'n' }),
+            Value::Table(t) => {
+                out.push(b't');
+                out.extend_from_copies(&(t.fields().len() as u64).to_le_bytes());
+                for (key, &child) in t.fields() {
+                    stack.push((Some(key.as_str()), child));
+                }
+            }
+            Value::Array(items) | Value::Tables(items) => {
+                out.push(b'a');
+                out.extend_from_copies(&(items.len() as u64).to_le_bytes());
+                for &child in items.iter().rev() {
+                    stack.push((None, child));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+// A sequence of path components and the replacement, separated by NUL,
+// then an empty component followed by the source document.
+fn edit_strings(text: &str) -> Result<Vec<u8>, Error> {
+    let (changes, source) = text.split_once("\0\0").ok_or(Error::Syntax)?;
+    let mut doc = DocumentMut::parse(source)?;
+    for change in changes.split('\n') {
+        let mut parts = Vec::new();
+        for part in change.split('\0') {
+            parts.push(part);
+        }
+        let replacement = parts.pop().ok_or(Error::Syntax)?;
+        doc.set_string(&parts, replacement)?;
+        let id = doc.document().locate(&parts)?;
+        if doc.document().string(id)? != replacement {
+            return Err(Error::Type);
+        }
+    }
+    Ok(doc.render()?.into_bytes())
+}
+
+fn span_of(text: &str) -> Result<Vec<u8>, Error> {
+    let (path, source) = text.split_once("\0\0").ok_or(Error::Syntax)?;
+    let doc = Document::parse(source)?;
+    let mut parts = Vec::new();
+    for part in path.split('\0') {
+        parts.push(part);
+    }
+    let id = doc.locate(&parts)?;
+    let (start, end) = doc.span(id)?;
+    let mut out = Vec::new();
+    out.extend_from_copies(&(start as u64).to_le_bytes());
+    out.extend_from_copies(&(end as u64).to_le_bytes());
+    Ok(out)
+}
+
+fn run(input: &[u8]) -> Result<Vec<u8>, Error> {
+    let (&op, bytes) = input.split_first().ok_or(Error::Syntax)?;
+    if op == b'l' {
+        let (head, rest) = bytes.split_at_checked(16).ok_or(Error::Syntax)?;
+        let raw_bytes: [u8; 8] = head
+            .get(0..8)
+            .ok_or(Error::Syntax)?
+            .try_into()
+            .ok()
+            .ok_or(Error::Syntax)?;
+        let raw_depth: [u8; 8] = head
+            .get(8..16)
+            .ok_or(Error::Syntax)?
+            .try_into()
+            .ok()
+            .ok_or(Error::Syntax)?;
+        let limits = Limits {
+            bytes: usize::try_from(u64::from_le_bytes(raw_bytes))
+                .ok()
+                .ok_or(Error::Size)?,
+            depth: usize::try_from(u64::from_le_bytes(raw_depth))
+                .ok()
+                .ok_or(Error::Depth)?,
+        };
+        let text = std::str::from_utf8(rest).ok().ok_or(Error::Utf8)?;
+        let doc = Document::parse_with_limits(text, limits)?;
+        return snapshot(&doc);
+    }
+    let text = std::str::from_utf8(bytes).ok().ok_or(Error::Utf8)?;
+    if op == b'e' {
+        return edit_strings(text);
+    }
+    if op == b'p' {
+        return span_of(text);
+    }
+    let doc = Document::parse(text)?;
+    if op == b's' {
+        let root = doc.root()?;
+        root.only(&["package"])?;
+        let table = doc.table(root.require("package")?)?;
+        table.only(&["name", "publish", "edition", "keywords"])?;
+        doc.boolean(table.require("publish")?)?;
+        doc.integer(table.require("edition")?)?;
+        for &id in doc.array(table.require("keywords")?)? {
+            doc.string(id)?;
+        }
+        return Ok(String::from(doc.string(table.require("name")?)?).into_bytes());
+    }
+    if op != b'v' {
+        return Err(Error::Syntax);
+    }
+    snapshot(&doc)
+}
+
+pub(crate) fn replay(input: &[u8]) -> Vec<u8> {
+    run(input).unwrap_or(Vec::new())
+}
+
+pub(crate) fn replayed(input: &[u8]) -> u64 {
+    let mut digest: u64 = 0xcbf29ce484222325;
+    let output = replay(input);
+    for &byte in &output {
+        digest = (digest ^ byte as u64).wrapping_mul(0x100000001b3);
+    }
+    digest
+}

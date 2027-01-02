@@ -3,6 +3,8 @@
 use crate::read::Reader;
 use crate::write::Writer;
 
+ghost { from native.List use get_elem? };
+
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub bytes: usize,
@@ -146,6 +148,7 @@ impl Grammar {
 pub struct Value<'a> {
     events: Vec<Event<'a>>,
     after: Vec<usize>,
+    ghost forward: { (k : ℕ) (end : ℕ) → get_elem? after k ≡ Some end → k < end },
 }
 
 impl<'a> Value<'a> {
@@ -156,7 +159,9 @@ impl<'a> Value<'a> {
         let mut open = Vec::new();
         while let Some(event) = reader.read()? {
             let i = events.len();
-            let end = i.saturating_add(1);
+            let Some(end) = i.checked_add(1) else {
+                return Err(reader.error(Fault::Size))
+            };
             if matches!(event, Event::Array | Event::Object) {
                 open.push(i);
             } else if matches!(event, Event::EndArray | Event::EndObject) {

@@ -24,7 +24,15 @@ impl<'a> Reader<'a> {
     }
 
     /// Check the entire document by reading until Ok(None).
-    pub fn read(&mut self) -> Result<Option<Event<'a>>, Error> {
+    pub fn read(&mut self) -> Result<Option<Event<'a>>, Error>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok (Some _) ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | _ ↦ ⊤
+            ]
+        }
+    {
         if self.failed {
             return Err(self.error(Fault::End));
         }
@@ -62,7 +70,15 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
-    fn byte(&mut self) -> Result<u8, Fault> {
+    fn byte(&mut self) -> Result<u8, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ self.new.at ≡ self.old.at
+            ]
+        }
+    {
         if self.at >= self.input.len() {
             return Err(Fault::End);
         }
@@ -71,7 +87,10 @@ impl<'a> Reader<'a> {
         Ok(out)
     }
 
-    fn space(&mut self) {
+    fn space(&mut self)
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress { self.old.at ≤ self.new.at }
+    {
         while self.at < self.input.len() {
             if !matches!(self.input[self.at], b' ' | b'\t' | b'\r' | b'\n') {
                 break;
@@ -80,7 +99,15 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn eat(&mut self, byte: u8) -> bool {
+    fn eat(&mut self, byte: u8) -> bool
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              true ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | false ↦ self.new.at ≡ self.old.at
+            ]
+        }
+    {
         if self.at < self.input.len() && self.input[self.at] == byte {
             self.at += 1;
             return true;
@@ -88,7 +115,15 @@ impl<'a> Reader<'a> {
         false
     }
 
-    fn next_event(&mut self) -> Result<Option<Event<'a>>, Fault> {
+    fn next_event(&mut self) -> Result<Option<Event<'a>>, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok (Some _) ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | _ ↦ ⊤
+            ]
+        }
+    {
         self.space();
         let phase = self.grammar.phase;
         if matches!(phase, Phase::Done) {
@@ -132,7 +167,15 @@ impl<'a> Reader<'a> {
         Ok(Some(event))
     }
 
-    fn literal(&mut self, word: &[u8]) -> Result<(), Fault> {
+    fn literal(&mut self, word: &[u8]) -> Result<(), Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at ≤ self.new.at) × ((self.old.at < self.new.at) → self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         for &c in word {
             if !self.eat(c) {
                 return Err(Fault::Value);
@@ -141,18 +184,29 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn value(&mut self) -> Result<Event<'a>, Fault> {
+    fn value(&mut self) -> Result<Event<'a>, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         match self.peek().ok_or(Fault::End)? {
             b'n' => {
-                self.literal(b"null")?;
+                self.byte()?;
+                self.literal(b"ull")?;
                 Ok(Event::Null)
             }
             b't' => {
-                self.literal(b"true")?;
+                self.byte()?;
+                self.literal(b"rue")?;
                 Ok(Event::Bool(true))
             }
             b'f' => {
-                self.literal(b"false")?;
+                self.byte()?;
+                self.literal(b"alse")?;
                 Ok(Event::Bool(false))
             }
             b'[' => {
@@ -172,7 +226,15 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn digits(&mut self) -> Result<(), Fault> {
+    fn digits(&mut self) -> Result<(), Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let start = self.at;
         while self.at < self.input.len() && self.input[self.at].is_ascii_digit() {
             self.at += 1;
@@ -183,7 +245,15 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn number(&mut self) -> Result<Event<'a>, Fault> {
+    fn number(&mut self) -> Result<Event<'a>, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let start = self.at;
         let signed = self.eat(b'-');
         let zero = self.eat(b'0');
@@ -221,7 +291,15 @@ impl<'a> Reader<'a> {
         Ok(Event::Float(value))
     }
 
-    fn string(&mut self) -> Result<Text<'a>, Fault> {
+    fn string(&mut self) -> Result<Text<'a>, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let mut decoded = String::new();
         let mut escaped = false;
         loop {
@@ -257,18 +335,36 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn quad(&mut self) -> Result<u32, Fault> {
+    fn quad(&mut self) -> Result<u32, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let mut value: u32 = 0;
-        for _ in 0..4 {
+        let mut step: usize = 0;
+        while step < 4 {
             let c = self.peek().ok_or(Fault::End)? as char;
             let digit = c.to_digit(16).ok_or(Fault::Escape)?;
             self.byte()?;
             value = (value << 4) | digit;
+            step += 1;
         }
         Ok(value)
     }
 
-    fn escape(&mut self) -> Result<char, Fault> {
+    fn escape(&mut self) -> Result<char, Fault>
+        ensures input { self.new.input ≡ self.old.input }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.input.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let code = self.at;
         match self.byte()? {
             b'"' => Ok('"'),

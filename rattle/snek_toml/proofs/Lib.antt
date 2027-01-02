@@ -1,4 +1,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Guarantee
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.snek_toml.specs use count_false
+from RattleGenerated.Prelude use Bool, List, Some, [], false, true, ℕ, ◌<◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?, set
+
+pub count_false_set_true : (xs : List Bool) (i : ℕ)
+    → get_elem? xs i ≡ Some false
+    → count_false (set xs i true) < count_false xs
+count_false_set_true [] _ h = absurd (grind h)
+count_false_set_true (false ∷ xs) zero _ = omega
+count_false_set_true (true ∷ xs) zero h = absurd (grind h)
+count_false_set_true (false ∷ xs) (suc i) h = omega (count_false_set_true xs i h)
+count_false_set_true (true ∷ xs) (suc i) h = count_false_set_true xs i h
+
+pub ruleset default_tactic = (auto, count_false_set_true)

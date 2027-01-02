@@ -1,4 +1,122 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Guarantee
+from Rattle.core.specs.Lemmas.Auto use auto
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, at_front, at_set, at_take
+from Rattle.snek_json.crate.needs use codec-impl-Value-a-parse-loop-reader-preserved-goal
+from RattleGenerated.Prelude use
+    List, Some, [], inl, inr, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, lengths, set
+
+forward-push : (xs : List ℕ) (v : ℕ)
+    → ((k e : ℕ) → get_elem? xs k ≡ Some e → k < e)
+    → length xs < v
+    → (k e : ℕ) → get_elem? (xs ++ [ v ]) k ≡ Some e
+    → k < e
+forward-push xs v prev bound k e found =
+    let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ prev k e (grind (at_front xs [ v ] k lt, found))
+      | inr ge ↦
+          let lt_len : k < length (xs ++ [ v ]) = at_bound (xs ++ [ v ]) k found in
+          let eq : k ≡ length xs = grind (lengths, lt_len, ge) in
+          grind (at_end xs v, eq, found, bound)
+    ]
+
+forward-set : (xs : List ℕ) (i v : ℕ)
+    → ((k e : ℕ) → get_elem? xs k ≡ Some e → k < e)
+    → i < v
+    → (k e : ℕ) → get_elem? (set xs i v) k ≡ Some e
+    → k < e
+forward-set xs i v prev bound k e found = elim (at_set xs i k v found) [
+  | inl same ↦ grind (same.0, same.1, bound)
+  | inr other ↦ prev k e other.1
+]
+
+below-push : (xs : List ℕ) (bound v : ℕ)
+    → ((k s : ℕ) → get_elem? xs k ≡ Some s → s < bound)
+    → v ≤ bound
+    → (k s : ℕ) → get_elem? (xs ++ [ v ]) k ≡ Some s
+    → s < bound + 1
+below-push xs bound v prev le k s found =
+    let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+    elim cases [
+      | inl lt ↦ omega (prev k s (grind (at_front xs [ v ] k lt, found)))
+      | inr ge ↦
+          let lt_len : k < length (xs ++ [ v ]) = at_bound (xs ++ [ v ]) k found in
+          let eq : k ≡ length xs = grind (lengths, lt_len, ge) in grind (at_end xs v, eq, found, le)
+    ]
+
+below-take : (xs : List ℕ) (n bound : ℕ)
+    → ((k s : ℕ) → get_elem? xs k ≡ Some s → s < bound)
+    → (k s : ℕ) → get_elem? (take n xs) k ≡ Some s
+    → s < bound + 1
+below-take xs n bound prev k s found =
+    let lt : k < n = grind (at_bound, lengths, found) in
+    omega (prev k s (grind (at_take, found, lt)))
+
+pub codec-impl-Value-a-parse-loop-reader-preserved {𝓁} :
+    codec-impl-Value-a-parse-loop-reader-preserved-goal {𝓁}
+codec-impl-Value-a-parse-loop-reader-preserved known =
+    let inv = known.loop-reader.invariant in
+    let len_after : length known.loop-reader.after ≡ length known.loop-reader.events = inv.0 in
+    let fwd_after = inv.1 in
+    let open_lt = inv.2 in
+    let end_gt : length known.loop-reader.events < known.in-Some-checked_add.field-0 =
+      grind (known.len-i.ensures.value, known.checked_add-end.ensures.value,
+        known.in-Some-checked_add.is) in
+    elim known.if-matches.branch [
+      | inl way ↦
+          (grind (lengths, len_after, way.after-is, known.push-in-Some.ensures.value,
+              known.push-in-Some-2.ensures.value),
+            λ k e h.
+              forward-push known.loop-reader.after known.in-Some-checked_add.field-0 fwd_after
+                (omega (len_after, end_gt)) k e
+                (grind (way.after-is, known.push-in-Some.ensures.value, h)),
+            λ k s h.
+              let lt_ev : s < length known.loop-reader.events + 1 =
+                below-push known.loop-reader.open (length known.loop-reader.events)
+                  known.len-i.result open_lt (omega known.len-i.ensures.value) k s
+                  (grind (way.open-is, way.push.ensures.value, h)) in
+              grind (lengths, known.push-in-Some-2.ensures.value, lt_ev))
+      | inr way ↦ elim way.if-matches-else-matches.branch [
+        | inl way2 ↦
+            let start_lt : way2.in-Some-pop.field-0 < length known.loop-reader.events =
+              open_lt (length known.loop-reader.open - 1) way2.in-Some-pop.field-0
+                (grind (way2.pop-start.ensures.last, way2.in-Some-pop.is)) in
+            let set_eq : way2.borrow-deref_mut.new ≡ set known.loop-reader.after
+                  way2.in-Some-pop.field-0 known.in-Some-checked_add.field-0 =
+              grind (way2.deref_mut.ensures.before, way2.deref_mut.ensures.after,
+                way2.get_mut-slot.ensures.value, way2.in-Some-get_mut.is, way2.end-slot) in
+            let fwd_mid =
+              forward-set known.loop-reader.after way2.in-Some-pop.field-0
+                known.in-Some-checked_add.field-0 fwd_after (omega (start_lt, end_gt)) in
+            (grind (lengths, len_after, way.after-is, way2.after-is, set_eq,
+                known.push-in-Some.ensures.value, known.push-in-Some-2.ensures.value),
+              λ k e h.
+                forward-push
+                  (set known.loop-reader.after way2.in-Some-pop.field-0
+                    known.in-Some-checked_add.field-0)
+                  known.in-Some-checked_add.field-0 fwd_mid (grind (lengths, len_after, end_gt)) k e
+                  (grind
+                    (way.after-is, way2.after-is, set_eq, known.push-in-Some.ensures.value, h)),
+              λ k s h.
+                let lt_ev : s < length known.loop-reader.events + 1 =
+                  below-take known.loop-reader.open (length known.loop-reader.open - 1)
+                    (length known.loop-reader.events) open_lt k s
+                    (grind (way.open-is, way2.open-is, way2.pop-start.ensures.rest, h)) in
+                grind (lengths, known.push-in-Some-2.ensures.value, lt_ev))
+        | inr way2 ↦
+            (grind (lengths, len_after, way.after-is, way2.after-is,
+                known.push-in-Some.ensures.value, known.push-in-Some-2.ensures.value),
+              λ k e h.
+                forward-push known.loop-reader.after known.in-Some-checked_add.field-0 fwd_after
+                  (omega (len_after, end_gt)) k e
+                  (grind (way.after-is, way2.after-is, known.push-in-Some.ensures.value, h)),
+              λ k s h.
+                let lt_ev : s < length known.loop-reader.events =
+                  open_lt k s (grind (way.open-is, way2.open-is, h)) in
+                grind (lengths, known.push-in-Some-2.ensures.value, lt_ev))
+      ]
+    ]

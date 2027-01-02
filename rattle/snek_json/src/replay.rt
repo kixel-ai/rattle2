@@ -1,0 +1,93 @@
+use crate::codec::{Event, Limits, Value};
+use crate::read::Reader;
+use crate::write::Writer;
+
+/// Count events without materializing the tree. Zero means invalid input.
+pub(crate) fn scan(input: &[u8]) -> u64 {
+    let limits = Limits {
+        bytes: input.len(),
+        depth: input.len(),
+    };
+    let Ok(mut reader) = Reader::new(input, limits) else {
+        return 0
+    };
+    let mut count: u64 = 0;
+    loop {
+        match reader.read() {
+            Ok(Some(_)) => count = count.saturating_add(1),
+            Ok(None) => return count,
+            Err(_) => return 0,
+        }
+    }
+}
+
+pub(crate) fn replay(bytes: &[u8]) -> Vec<u8> {
+    run(bytes).unwrap_or(Vec::new())
+}
+
+fn run(bytes: &[u8]) -> Option<Vec<u8>> {
+    let (&op, input) = bytes.split_first()?;
+    let mut limits = Limits {
+        bytes: input.len(),
+        depth: input.len(),
+    };
+    // Each input byte can expand to at most a six-byte control escape.
+    let mut output = Limits {
+        bytes: input.len().saturating_mul(6),
+        depth: input.len(),
+    };
+    match op {
+        b'f' => {
+            let mut writer = Writer::new(output);
+            let raw: [u8; 8] = input.try_into().ok()?;
+            writer
+                .write(&Event::Float(f64::from_bits(u64::from_le_bytes(raw))))
+                .ok()?;
+            return writer.finish().ok();
+        }
+        b's' => {
+            let mut reader = Reader::new(input, limits).ok()?;
+            let mut writer = Writer::new(output);
+            let mut out = Vec::new();
+            while let Some(event) = reader.read().ok()? {
+                writer.write(&event).ok()?;
+                out.extend_from_copies(&writer.take().ok()?);
+            }
+            out.extend_from_copies(&writer.finish().ok()?);
+            return Some(out);
+        }
+        b'e' => {
+            let Err(e) = Value::parse(input, limits) else {
+                return None
+            };
+            let mut out = Vec::new();
+            for n in [e.byte, e.line, e.column] {
+                out.extend_from_copies(&(n as u64).to_le_bytes());
+            }
+            return Some(out);
+        }
+        b'd' => limits.depth = 1,
+        b'b' => limits.bytes = limits.bytes.saturating_sub(1),
+        b'w' => output.bytes = input.len().saturating_sub(1),
+        b'k' | b'v' => {}
+        _ => return None,
+    }
+    let value = Value::parse(input, limits).ok()?;
+    if op == b'k' {
+        let mut writer = Writer::new(output);
+        for event in value.subtree(value.member(0, "key")?)? {
+            writer.write(event).ok()?;
+        }
+        return writer.finish().ok();
+    }
+    value.encode(output).ok()
+}
+
+pub(crate) fn replayed(input: &[u8]) -> u64 {
+    let mut digest: u64 = 0xcbf29ce484222325;
+    let output = replay(input);
+    for &byte in &output {
+        digest = (digest ^ byte as u64).wrapping_mul(0x100000001b3);
+    }
+    digest
+}

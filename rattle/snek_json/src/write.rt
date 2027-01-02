@@ -110,6 +110,11 @@ impl Writer {
                     self.push(b'\\')?;
                     self.push(c)?;
                 }
+                0x08 => self.append(b"\\b")?,
+                0x0c => self.append(b"\\f")?,
+                b'\n' => self.append(b"\\n")?,
+                b'\r' => self.append(b"\\r")?,
+                b'\t' => self.append(b"\\t")?,
                 0..=31 => {
                     let digits = b"0123456789abcdef";
                     self.append(b"\\u00")?;

@@ -242,3 +242,89 @@ fn release_bumps() {
     assert!(drive(b'e', "key\0value\0\0key=1").is_empty());
     assert!(drive(b'e', "key\0value\0\0other='missing'").is_empty());
 }
+
+fn drive_limits(bytes_limit: usize, depth_limit: usize, text: &str) -> Vec<u8> {
+    let mut input = vec![b'l'];
+    input.extend_from_slice(&(bytes_limit as u64).to_le_bytes());
+    input.extend_from_slice(&(depth_limit as u64).to_le_bytes());
+    input.extend_from_slice(text.as_bytes());
+    snek_toml::replay(&input)
+}
+
+fn span_slice<'a>(source: &'a str, path: &[&str]) -> &'a str {
+    let request = format!("{}\0\0{source}", path.join("\0"));
+    let out = drive(b'p', &request);
+    assert_eq!(
+        out.len(),
+        16,
+        "span lookup failed for {path:?} in {source:?}"
+    );
+    let start = u64::from_le_bytes(out[0..8].try_into().unwrap()) as usize;
+    let end = u64::from_le_bytes(out[8..16].try_into().unwrap()) as usize;
+    &source[start..end]
+}
+
+#[test]
+fn limits_accept_at_boundary_and_refuse_past() {
+    let scalar = "x = 42";
+    assert!(!drive_limits(scalar.len(), 0, scalar).is_empty());
+    assert!(drive_limits(scalar.len() - 1, 0, scalar).is_empty());
+
+    // Array nesting at exact boundary and one past.
+    assert!(drive_limits(64, 0, "x = []").is_empty());
+    assert!(!drive_limits(64, 1, "x = [1]").is_empty());
+    assert!(drive_limits(64, 1, "x = [[]]").is_empty());
+    assert!(!drive_limits(64, 2, "x = [[]]").is_empty());
+    assert!(drive_limits(64, 2, "x = [[[]]]").is_empty());
+
+    // Inline table nesting at exact boundary and one past.
+    assert!(drive_limits(64, 0, "x = {}").is_empty());
+    assert!(!drive_limits(64, 1, "x = { a = 1 }").is_empty());
+    assert!(drive_limits(64, 1, "x = { a = {} }").is_empty());
+    assert!(!drive_limits(64, 2, "x = { a = { b = 1 } }").is_empty());
+    assert!(drive_limits(64, 2, "x = { a = { b = {} } }").is_empty());
+
+    // Dotted keys and headers count toward depth too.
+    assert!(!drive_limits(64, 1, "a.b = 1").is_empty());
+    assert!(drive_limits(64, 1, "a.b.c = 1").is_empty());
+    assert!(!drive_limits(64, 2, "[a]\nx = [1]").is_empty());
+    assert!(drive_limits(64, 2, "[a]\nx = [[]]").is_empty());
+
+    // Default Document::parse refuses deeply nested adversarial inputs (> 128).
+    let deep_array = format!("x = {}1{}", "[".repeat(129), "]".repeat(129));
+    assert!(drive(b'v', &deep_array).is_empty());
+    let at_default_array = format!("x = {}1{}", "[".repeat(128), "]".repeat(128));
+    assert!(!drive(b'v', &at_default_array).is_empty());
+
+    let deep_table = format!("x = {}1{}", "{ a = ".repeat(129), " }".repeat(129));
+    assert!(drive(b'v', &deep_table).is_empty());
+    let at_default_table = format!("x = {}1{}", "{ a = ".repeat(128), " }".repeat(128));
+    assert!(!drive(b'v', &at_default_table).is_empty());
+}
+
+#[test]
+fn array_and_inline_table_spans() {
+    let source = concat!(
+        "empty_arr = []\n",
+        "arr = [1, 2, 3]\n",
+        "trailing = [\n  1, # comment\n  2,\n]\n",
+        "empty_tbl = {}\n",
+        "tbl = { a = 1, inner = [4, { b = 'ok' }] }\n",
+    );
+    assert_eq!(span_slice(source, &["empty_arr"]), "[]");
+    assert_eq!(span_slice(source, &["arr"]), "[1, 2, 3]");
+    assert_eq!(
+        span_slice(source, &["trailing"]),
+        "[\n  1, # comment\n  2,\n]"
+    );
+    assert_eq!(span_slice(source, &["empty_tbl"]), "{}");
+    assert_eq!(
+        span_slice(source, &["tbl"]),
+        "{ a = 1, inner = [4, { b = 'ok' }] }"
+    );
+    assert_eq!(span_slice(source, &["tbl", "inner"]), "[4, { b = 'ok' }]");
+    // Header tables, dotted-key parents, and arrays of tables have no contiguous source span.
+    assert!(drive(b'p', "package\0\0[package]\nname = 'demo'\n").is_empty());
+    assert!(drive(b'p', "a\0\0a.b = 1\n").is_empty());
+    assert!(drive(b'p', "items\0\0[[items]]\nx = 1\n").is_empty());
+}

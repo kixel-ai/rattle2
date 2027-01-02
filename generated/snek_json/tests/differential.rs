@@ -159,3 +159,24 @@ fn bounds_positions_and_subtrees() {
         );
     }
 }
+
+#[test]
+fn compact_control_escapes_match_serde_json() {
+    for byte in 0u8..=0x7f {
+        let s = (byte as char).to_string();
+        let expected = serde_json::to_string(&s).unwrap();
+        let actual = drive(b'v', expected.as_bytes());
+        assert_eq!(
+            actual,
+            expected.as_bytes(),
+            "byte 0x{byte:02x}: got {:?}, expected {:?}",
+            String::from_utf8_lossy(&actual),
+            expected
+        );
+    }
+    let mixed = "\x08\x0c\n\r\t\x00\x0b\x1f\"\\/hello 世界";
+    let expected = serde_json::to_string(mixed).unwrap();
+    assert_eq!(expected, r#""\b\f\n\r\t\u0000\u000b\u001f\"\\/hello 世界""#);
+    assert_eq!(drive(b'v', expected.as_bytes()), expected.as_bytes());
+    assert_eq!(drive(b's', expected.as_bytes()), expected.as_bytes());
+}

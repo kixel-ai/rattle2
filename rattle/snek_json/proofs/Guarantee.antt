@@ -1,6 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Guarantee ⦃this_target : ThisTarget⦄ where
-from Rattle.snek_json.contracts use codec-impl-Value-a-parse-allows
+from Rattle.snek_json.contracts use
+    codec-impl-Value-a-encode-total_if, codec-impl-Value-a-member-total_if,
+    codec-impl-Value-a-parse-allows, codec-impl-Value-a-parse-total_if,
+    read-impl-Reader-a-read-total_if, write-impl-Writer-write-total_if
 from Rattle.snek_json.specs.Allows use allowances
 from RattleDescriptions.Calls use ThisCall, panic
 from RattleDescriptions.Mode use allocations
@@ -14,3 +17,22 @@ confined = refl
 never_panics {𝓁} : (call : ThisCall) (input limits : _)
     → ¬ (codec-impl-Value-a-parse-allows {𝓁} call input limits panic)
 never_panics _ _ _ cause = cause.lower
+
+parse_total {𝓁} :
+    (call : ThisCall) (input limits : _) → codec-impl-Value-a-parse-total_if {𝓁} call input limits
+parse_total _ _ _ = tt
+
+read_total {𝓁} : (call : ThisCall) (reader : _) → read-impl-Reader-a-read-total_if {𝓁} call reader
+read_total _ _ = tt
+
+member_total {𝓁} : (call : ThisCall) (value object key : _)
+    → codec-impl-Value-a-member-total_if {𝓁} call value object key
+member_total _ _ _ _ = tt
+
+encode_total {𝓁} :
+    (call : ThisCall) (value limits : _) → codec-impl-Value-a-encode-total_if {𝓁} call value limits
+encode_total _ _ _ = tt
+
+write_total {𝓁} :
+    (call : ThisCall) (writer event : _) → write-impl-Writer-write-total_if {𝓁} call writer event
+write_total _ _ _ = tt

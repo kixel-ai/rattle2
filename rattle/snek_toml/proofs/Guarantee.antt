@@ -1,6 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Guarantee ⦃this_target : ThisTarget⦄ where
-from Rattle.snek_toml.contracts use document-impl-Document-parse-allows
+from Rattle.snek_toml.contracts use
+    document-impl-Document-parse-allows, document-impl-Document-parse-total_if,
+    document-impl-Document-parse_with_limits-allows,
+    document-impl-Document-parse_with_limits-total_if, edit-impl-DocumentMut-a-parse-total_if,
+    edit-impl-DocumentMut-a-parse_with_limits-total_if, edit-impl-DocumentMut-a-render-total_if
 from Rattle.snek_toml.specs.Allows use allowances
 from RattleDescriptions.Calls use ThisCall, panic
 from RattleDescriptions.Mode use allocations
@@ -14,3 +18,26 @@ confined = refl
 never_panics {𝓁} :
     (call : ThisCall) (text : _) → ¬ (document-impl-Document-parse-allows {𝓁} call text panic)
 never_panics _ _ cause = cause.lower
+
+parse_with_limits_never_panics {𝓁} : (call : ThisCall) (text limits : _)
+    → ¬ (document-impl-Document-parse_with_limits-allows {𝓁} call text limits panic)
+parse_with_limits_never_panics _ _ _ cause = cause.lower
+
+parse_total {𝓁} : (call : ThisCall) (text : _) → document-impl-Document-parse-total_if {𝓁} call text
+parse_total _ _ = tt
+
+parse_with_limits_total {𝓁} : (call : ThisCall) (text limits : _)
+    → document-impl-Document-parse_with_limits-total_if {𝓁} call text limits
+parse_with_limits_total _ _ _ = tt
+
+document_mut_parse_total {𝓁} :
+    (call : ThisCall) (source : _) → edit-impl-DocumentMut-a-parse-total_if {𝓁} call source
+document_mut_parse_total _ _ = tt
+
+document_mut_parse_with_limits_total {𝓁} : (call : ThisCall) (source limits : _)
+    → edit-impl-DocumentMut-a-parse_with_limits-total_if {𝓁} call source limits
+document_mut_parse_with_limits_total _ _ _ = tt
+
+document_mut_render_total {𝓁} :
+    (call : ThisCall) (doc : _) → edit-impl-DocumentMut-a-render-total_if {𝓁} call doc
+document_mut_render_total _ _ = tt

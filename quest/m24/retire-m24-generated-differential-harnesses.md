@@ -28,7 +28,7 @@ Implementation steps:
 
 ## Related
 
-- [Prove termination (#![total]), add TOML limits/spans, and tighten JSON escapes in snek_json and snek_toml](/quest/m24/harden-snek-json-and-toml.md) - hardens `snek_json` and `snek_toml` ahead of Wave 2
+- [PR #1015](https://github.com/kixel-ai/snek/pull/1015) - hardened `snek_json` and `snek_toml` ahead of Wave 2
 
 ## Hosts
 

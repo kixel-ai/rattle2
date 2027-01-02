@@ -28,6 +28,8 @@ impl From<Toml> for Error {
             Toml::Utf8 => bad("utf8", ""),
             Toml::Date => bad("date", ""),
             Toml::Span => bad("span", ""),
+            Toml::Size => bad("size", ""),
+            Toml::Depth => bad("depth", ""),
             Toml::Syntax => bad("syntax", ""),
         }
     }

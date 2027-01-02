@@ -1,4 +1,4 @@
-use crate::{Document, DocumentMut, Error};
+use crate::{Document, DocumentMut, Error, Limits};
 
 #[test]
 fn quoted_key_and_crlf() -> u8 {
@@ -26,6 +26,224 @@ fn strict_schema() -> u8 {
     };
     if key.as_str() != "y" {
         return 4;
+    }
+    0
+}
+
+#[test]
+fn byte_and_depth_limits() -> u8 {
+    let src = "x = 1";
+    if Document::parse_with_limits(
+        src,
+        Limits {
+            bytes: src.len(),
+            depth: 0,
+        },
+    )
+    .is_err()
+    {
+        return 1;
+    }
+    if !matches!(
+        Document::parse_with_limits(
+            src,
+            Limits {
+                bytes: src.len() - 1,
+                depth: 0,
+            },
+        ),
+        Err(Error::Size)
+    ) {
+        return 2;
+    }
+    if !matches!(
+        Document::parse_with_limits(
+            "x = []",
+            Limits {
+                bytes: 64,
+                depth: 0,
+            },
+        ),
+        Err(Error::Depth)
+    ) {
+        return 3;
+    }
+    if Document::parse_with_limits(
+        "x = [1]",
+        Limits {
+            bytes: 64,
+            depth: 1,
+        },
+    )
+    .is_err()
+    {
+        return 4;
+    }
+    if !matches!(
+        Document::parse_with_limits(
+            "x = [[]]",
+            Limits {
+                bytes: 64,
+                depth: 1,
+            },
+        ),
+        Err(Error::Depth)
+    ) {
+        return 5;
+    }
+    if Document::parse_with_limits(
+        "x = { a = 1 }",
+        Limits {
+            bytes: 64,
+            depth: 1,
+        },
+    )
+    .is_err()
+    {
+        return 6;
+    }
+    if !matches!(
+        Document::parse_with_limits(
+            "x = { a = {} }",
+            Limits {
+                bytes: 64,
+                depth: 1,
+            },
+        ),
+        Err(Error::Depth)
+    ) {
+        return 7;
+    }
+    if !matches!(
+        DocumentMut::parse_with_limits(
+            "x = [[]]",
+            Limits {
+                bytes: 64,
+                depth: 1,
+            },
+        ),
+        Err(Error::Depth)
+    ) {
+        return 8;
+    }
+    if Document::parse_with_limits(
+        "[a]\nx = [1]",
+        Limits {
+            bytes: 64,
+            depth: 2,
+        },
+    )
+    .is_err()
+    {
+        return 9;
+    }
+    if !matches!(
+        Document::parse_with_limits(
+            "[a]\nx = [[]]",
+            Limits {
+                bytes: 64,
+                depth: 2,
+            },
+        ),
+        Err(Error::Depth)
+    ) {
+        return 10;
+    }
+    0
+}
+
+#[test]
+fn array_and_table_spans() -> u8 {
+    let source = "a = [1, 2, 3]\nb = [1, 2, ]\nc = []\nd = { k = 1, nested = [4, 5] }\ne = {}\n";
+    let Ok(doc) = Document::parse(source) else {
+        return 1
+    };
+    let Ok(a_id) = doc.locate(&["a"]) else {
+        return 2
+    };
+    let Ok((a_start, a_end)) = doc.span(a_id) else {
+        return 3
+    };
+    if source.get(a_start..a_end) != Some("[1, 2, 3]") {
+        return 4;
+    }
+    let Ok(b_id) = doc.locate(&["b"]) else {
+        return 5
+    };
+    let Ok((b_start, b_end)) = doc.span(b_id) else {
+        return 6
+    };
+    if source.get(b_start..b_end) != Some("[1, 2, ]") {
+        return 7;
+    }
+    let Ok(c_id) = doc.locate(&["c"]) else {
+        return 8
+    };
+    let Ok((c_start, c_end)) = doc.span(c_id) else {
+        return 9
+    };
+    if source.get(c_start..c_end) != Some("[]") {
+        return 10;
+    }
+    let Ok(d_id) = doc.locate(&["d"]) else {
+        return 11
+    };
+    let Ok((d_start, d_end)) = doc.span(d_id) else {
+        return 12
+    };
+    if source.get(d_start..d_end) != Some("{ k = 1, nested = [4, 5] }") {
+        return 13;
+    }
+    let Ok(nested_id) = doc.locate(&["d", "nested"]) else {
+        return 14
+    };
+    let Ok((n_start, n_end)) = doc.span(nested_id) else {
+        return 15
+    };
+    if source.get(n_start..n_end) != Some("[4, 5]") {
+        return 16;
+    }
+    let Ok(e_id) = doc.locate(&["e"]) else {
+        return 17
+    };
+    let Ok((e_start, e_end)) = doc.span(e_id) else {
+        return 18
+    };
+    if source.get(e_start..e_end) != Some("{}") {
+        return 19;
+    }
+    if !matches!(doc.span(0), Err(Error::Span)) {
+        return 20;
+    }
+    let Ok(hdr) = Document::parse("[package]\nname = 'demo'\na.b = 1\n[[items]]\nx = 1\n") else {
+        return 21
+    };
+    let Ok(pkg_id) = hdr.locate(&["package"]) else {
+        return 22
+    };
+    if !matches!(hdr.span(pkg_id), Err(Error::Span)) {
+        return 23;
+    }
+    let Ok(dot_id) = hdr.locate(&["package", "a"]) else {
+        return 24
+    };
+    if !matches!(hdr.span(dot_id), Err(Error::Span)) {
+        return 25;
+    }
+    let Ok(items_id) = hdr.locate(&["items"]) else {
+        return 26
+    };
+    if !matches!(hdr.span(items_id), Err(Error::Span)) {
+        return 27;
+    }
+    let Ok(items) = hdr.array(items_id) else {
+        return 28
+    };
+    let Some(&first_item) = items.first() else {
+        return 29
+    };
+    if !matches!(hdr.span(first_item), Err(Error::Span)) {
+        return 30;
     }
     0
 }

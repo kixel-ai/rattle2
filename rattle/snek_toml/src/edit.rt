@@ -1,6 +1,6 @@
 //! Only the selected string tokens change. Spans always refer to the original text,
 //! so the order of edits and the lengths of earlier replacements do not matter.
-use crate::document::{Document, Error, Value};
+use crate::document::{Document, Error, Limits, Value};
 use std::collections::BTreeMap;
 
 #[derive(Drop)]
@@ -12,9 +12,13 @@ pub struct DocumentMut<'a> {
 
 impl<'a> DocumentMut<'a> {
     pub fn parse(source: &'a str) -> Result<Self, Error> {
+        Self::parse_with_limits(source, Limits::default())
+    }
+
+    pub fn parse_with_limits(source: &'a str, limits: Limits) -> Result<Self, Error> {
         Ok(Self {
             source,
-            document: Document::parse(source)?,
+            document: Document::parse_with_limits(source, limits)?,
             edits: BTreeMap::new(),
         })
     }
@@ -33,9 +37,9 @@ impl<'a> DocumentMut<'a> {
         if !matches!(entry.value, Value::String(_)) {
             return Err(Error::Type);
         }
+        let (start, end) = entry.span.ok_or(Error::Span)?;
         entry.value = Value::String(String::from(replacement));
-        self.edits
-            .insert(entry.start, (entry.end, quote(replacement)));
+        self.edits.insert(start, (end, quote(replacement)));
         Ok(())
     }
 

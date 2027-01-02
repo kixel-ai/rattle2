@@ -1,21 +1,30 @@
-use crate::document::{Document, Error, Origin, Table, Value};
+use crate::document::{Document, Error, Limits, Origin, Table, Value};
 use crate::scalar::scalar;
 
 #[derive(Drop)]
 pub(crate) struct Parser<'a> {
     pub(crate) bytes: &'a [u8],
     pub(crate) at: usize,
+    pub(crate) limits: Limits,
 }
 
-pub(crate) fn parse(bytes: &[u8]) -> Result<Document, Error> {
-    let mut p = Parser { bytes, at: 0 };
+pub(crate) fn parse(bytes: &[u8], limits: Limits) -> Result<Document, Error> {
+    if bytes.len() > limits.bytes {
+        return Err(Error::Size);
+    }
+    let mut p = Parser {
+        bytes,
+        at: 0,
+        limits,
+    };
     if bytes.starts_with(b"\xef\xbb\xbf") {
         p.at = 3;
     }
     let mut doc = Document {
         entries: Vec::new(),
     };
-    let mut current = doc.add(Value::Table(Table::new(Origin::Header)), 0, 0);
+    let mut current = doc.add(Value::Table(Table::new(Origin::Header)), None);
+    let mut current_depth: usize = 0;
     loop {
         p.trivia()?;
         if p.peek().is_none() {
@@ -23,16 +32,22 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Document, Error> {
         }
         if p.eat(b'[') {
             let array = p.eat(b'[');
-            let (parent, key) = p.path(&mut doc, 0, true)?;
+            let (parent, key, depth) = p.path(&mut doc, 0, 0, true)?;
             p.expect(b']')?;
             if array {
                 p.expect(b']')?;
             }
+            let step: usize = if array { 2 } else { 1 };
+            let next_depth = depth.checked_add(step).ok_or(Error::Depth)?;
+            if next_depth > p.limits.depth {
+                return Err(Error::Depth);
+            }
             current = doc.header(parent, key, array)?;
+            current_depth = next_depth;
         } else {
-            let (owner, key) = p.path(&mut doc, current, false)?;
+            let (owner, key, owner_depth) = p.path(&mut doc, current, current_depth, false)?;
             p.expect(b'=')?;
-            let id = p.value(&mut doc)?;
+            let id = p.value(&mut doc, owner_depth)?;
             doc.insert(owner, key, id)?;
         }
         p.horizontal();
@@ -48,7 +63,15 @@ impl<'a> Parser<'a> {
         self.bytes.get(self.at).copied()
     }
 
-    pub(crate) fn byte(&mut self) -> Result<u8, Error> {
+    pub(crate) fn byte(&mut self) -> Result<u8, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ self.new.at ≡ self.old.at
+            ]
+        }
+    {
         if self.at >= self.bytes.len() {
             return Err(Error::Syntax);
         }
@@ -57,7 +80,15 @@ impl<'a> Parser<'a> {
         Ok(b)
     }
 
-    pub(crate) fn eat(&mut self, b: u8) -> bool {
+    pub(crate) fn eat(&mut self, b: u8) -> bool
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              true ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | false ↦ self.new.at ≡ self.old.at
+            ]
+        }
+    {
         if self.at < self.bytes.len() && self.bytes[self.at] == b {
             self.at += 1;
             return true;
@@ -65,7 +96,15 @@ impl<'a> Parser<'a> {
         false
     }
 
-    fn expect(&mut self, b: u8) -> Result<(), Error> {
+    fn expect(&mut self, b: u8) -> Result<(), Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ self.new.at ≡ self.old.at
+            ]
+        }
+    {
         if self.eat(b) {
             Ok(())
         } else {
@@ -73,11 +112,26 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn horizontal(&mut self) {
+    pub(crate) fn horizontal(&mut self)
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            (self.old.at ≤ self.new.at)
+            × ((self.old.at < self.new.at) → self.new.at ≤ length self.new.bytes.now)
+        }
+    {
         while self.eat(b' ') || self.eat(b'\t') {}
     }
 
-    pub(crate) fn newline(&mut self) -> Result<bool, Error> {
+    pub(crate) fn newline(&mut self) -> Result<bool, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok true ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Ok false ↦ self.new.at ≡ self.old.at
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         if self.eat(b'\r') {
             self.expect(b'\n')?;
             return Ok(true);
@@ -85,7 +139,15 @@ impl<'a> Parser<'a> {
         Ok(self.eat(b'\n'))
     }
 
-    fn comment(&mut self) -> Result<(), Error> {
+    fn comment(&mut self) -> Result<(), Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at ≤ self.new.at) × ((self.old.at < self.new.at) → self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         if self.eat(b'#') {
             while let Some(c) = self.peek() {
                 if c == b'\n' || c == b'\r' {
@@ -100,7 +162,15 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn trivia(&mut self) -> Result<(), Error> {
+    fn trivia(&mut self) -> Result<(), Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at ≤ self.new.at) × ((self.old.at < self.new.at) → self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         loop {
             self.horizontal();
             self.comment()?;
@@ -114,9 +184,19 @@ impl<'a> Parser<'a> {
         &mut self,
         doc: &mut Document,
         root: usize,
+        base_depth: usize,
         header: bool,
-    ) -> Result<(usize, String), Error> {
+    ) -> Result<(usize, String, usize), Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let mut parent = root;
+        let mut depth = base_depth;
         loop {
             self.horizontal();
             let key = if matches!(self.peek(), Some(b'\'') | Some(b'"')) {
@@ -136,9 +216,14 @@ impl<'a> Parser<'a> {
             };
             self.horizontal();
             if !self.eat(b'.') {
-                return Ok((parent, key));
+                return Ok((parent, key, depth));
             }
-            parent = doc.descend(parent, key, header)?;
+            let (next, step) = doc.descend(parent, key, header)?;
+            depth = depth.checked_add(step).ok_or(Error::Depth)?;
+            if depth > self.limits.depth {
+                return Err(Error::Depth);
+            }
+            parent = next;
         }
     }
 
@@ -147,7 +232,15 @@ impl<'a> Parser<'a> {
         std::str::from_utf8(bytes).ok().ok_or(Error::Utf8)
     }
 
-    fn atom(&mut self) -> Result<Value, Error> {
+    fn atom(&mut self) -> Result<Value, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let start = self.at;
         while let Some(c) = self.peek() {
             // RFC 3339 allows a space between a date and a time.
@@ -166,10 +259,21 @@ impl<'a> Parser<'a> {
             }
             self.byte()?;
         }
+        if start == self.at {
+            return Err(Error::Number);
+        }
         scalar(self.text(start)?)
     }
 
-    fn start(&mut self, doc: &mut Document) -> Result<usize, Error> {
+    fn start(&mut self, doc: &mut Document) -> Result<usize, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         self.horizontal();
         let start = self.at;
         let value = match self.peek().ok_or(Error::Syntax)? {
@@ -184,23 +288,44 @@ impl<'a> Parser<'a> {
             }
             _ => self.atom()?,
         };
-        Ok(doc.add(value, start, self.at))
+        Ok(doc.add(value, Some((start, self.at))))
     }
 
     // Only a syntactic '[' or '{' can grow this stack. Arrays allow a trailing
     // comma and comments. Inline tables in TOML 1.0 allow neither.
-    fn value(&mut self, doc: &mut Document) -> Result<usize, Error> {
+    fn value(&mut self, doc: &mut Document, base_depth: usize) -> Result<usize, Error>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Ok _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | Err _ ↦ ⊤
+            ]
+        }
+    {
         let root = self.start(doc)?;
         let mut stack = Vec::new();
         let mut id = root;
+        let mut parent_depth = base_depth;
         loop {
             match doc.value(id)? {
-                Value::Array(_) => stack.push((id, false, false)),
-                Value::Table(_) => stack.push((id, true, false)),
+                Value::Array(_) => {
+                    let next_depth = parent_depth.checked_add(1).ok_or(Error::Depth)?;
+                    if next_depth > self.limits.depth {
+                        return Err(Error::Depth);
+                    }
+                    stack.push((id, false, false, next_depth));
+                }
+                Value::Table(_) => {
+                    let next_depth = parent_depth.checked_add(1).ok_or(Error::Depth)?;
+                    if next_depth > self.limits.depth {
+                        return Err(Error::Depth);
+                    }
+                    stack.push((id, true, false, next_depth));
+                }
                 _ => {}
             }
             loop {
-                let Some((owner, inline, more)) = stack.pop() else {
+                let Some((owner, inline, more, depth)) = stack.pop() else {
                     return Ok(root)
                 };
                 if inline {
@@ -209,6 +334,7 @@ impl<'a> Parser<'a> {
                     self.trivia()?;
                 }
                 if self.eat(if inline { b'}' } else { b']' }) {
+                    doc.set_end(owner, self.at)?;
                     continue;
                 }
                 if more {
@@ -216,18 +342,21 @@ impl<'a> Parser<'a> {
                     if !inline {
                         self.trivia()?;
                         if self.eat(b']') {
+                            doc.set_end(owner, self.at)?;
                             continue;
                         }
                     }
                 }
-                stack.push((owner, inline, true));
+                stack.push((owner, inline, true, depth));
                 if inline {
-                    let (parent, key) = self.path(doc, owner, false)?;
+                    let (parent, key, key_depth) = self.path(doc, owner, depth, false)?;
                     self.expect(b'=')?;
                     id = self.start(doc)?;
+                    parent_depth = key_depth;
                     doc.insert(parent, key, id)?;
                 } else {
                     id = self.start(doc)?;
+                    parent_depth = depth;
                     let Value::Array(items) = doc.change(owner)? else {
                         return Err(Error::Type)
                     };

@@ -32,7 +32,15 @@ impl Digits<'_> {
         false
     }
 
-    fn digit(&mut self) -> Option<u8> {
+    fn digit(&mut self) -> Option<u8>
+        ensures bytes { self.new.bytes ≡ self.old.bytes }
+        ensures progress {
+            elim result [
+              Some _ ↦ (self.old.at < self.new.at) × (self.new.at ≤ length self.new.bytes.now)
+            | None ↦ self.new.at ≡ self.old.at
+            ]
+        }
+    {
         if self.at >= self.bytes.len() {
             return None;
         }

@@ -26,4 +26,4 @@ nix develop --command quest gate just packages .tmp/compiler-packages
 SNEK_COMPILER_JSON="$PWD/.tmp/compiler-packages/rattle.hosted.json" nix develop .#bench --command quest gate swole bench -- -p rattle_fixtures --bench compiler
 ```
 
-On a shared ARM Neoverse-V3 Linux host, Swole measured **1.101 s** for the optimized Rust translation of the Rattle reader and **1.356 s** for Rust `rattle-ir`. The pinned `rattle.hosted.json` was 167,163,357 bytes with SHA-256 `c1e73d2642b2192421aeb97717d4860b11ed186e67105ebe9580306598277a0f`. The [historical 1.21 s result](../../quest/m19/README.md#plan) measured a bare program. Use the paired hosted measurements for a direct comparison.
+On a shared ARM Neoverse-V3 Linux host, Swole measured **1.123 s** for the optimized Rust translation of the Rattle reader and **1.407 s** for Rust `rattle-ir`. The pinned `rattle.hosted.json` was 167,163,357 bytes with SHA-256 `c1e73d2642b2192421aeb97717d4860b11ed186e67105ebe9580306598277a0f`. The [historical 1.21 s result](../../quest/m19/README.md#plan) measured a bare program. Use the paired hosted measurements for a direct comparison.

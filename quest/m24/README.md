@@ -18,7 +18,7 @@ Baseline audited on `main` (`81612a4f3`):
 
 | Bucket / Crate | `.rs` files | Prod LOC | Test LOC | Disposition & owning milestone/quest |
 |---|---:|---:|---:|---|
-| **`snek-manifest`** | 5 | 1,296 | 330 | Rewrite in Rattle (`m24/rattle-snek-manifest-and-cli-core.md`), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
+| **`snek-manifest`** | 5 | 1,296 | 330 | [Native manifests](/rattle/snek_manifest/), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
 | **`rattle-ir` + `rattle-ir/fixtures`** | 33 | 8,001 | 1,706 | Rewrite in Rattle (`m24/rattle-ir-and-fixtures.md`), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
 | **`rattle-lower`** | 18 | 6,860 | 1,525 | Rewrite in Rattle (`m24/rattle-lower.md`), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
 | **`snek-ts`** | 2 | 736 | 349 | Rewrite in Rattle (`m24/rattle-snek-semver-and-ts.md`), cut over via committed zero-`build-dep` `snek rs emit --out` Rust (freshness-checked in `just ci`) over a `mir2rs`-expressible JSON boundary & delete handwritten Rust in the same PR |
@@ -69,8 +69,8 @@ Decided 2027-01-02 (orchestrator, `/quest-plan` PR audit + `--role advice`):
 - **Wave 1 — Pure proven Rattle foundation crates (ready):**
   4. [JSON](/rattle/snek_json/) and [TOML](/rattle/snek_toml/) (hardening in [`harden-snek-json-and-toml.md`](/quest/m24/harden-snek-json-and-toml.md), `[S]`)
   5. [zstd](/rattle/snek_zstd/) (hardening & optimization in [`harden-and-optimize-snek-zstd.md`](/quest/m24/harden-and-optimize-snek-zstd.md), `[M]`) and [archives](/rattle/snek_archive/)
-  6. [`rattle-snek-manifest-and-cli-core.md`](/quest/m24/rattle-snek-manifest-and-cli-core.md) (`[S]`)
-  7. [`retire-m24-generated-differential-harnesses.md`](/quest/m24/retire-m24-generated-differential-harnesses.md) (`[S]`, after Wave 0 + `#990`)
+  6. [Manifest parsing](/rattle/snek_manifest/) and [CLI arguments](/rattle/snek_cli/)
+  7. [`retire-m24-generated-differential-harnesses.md`](/quest/m24/retire-m24-generated-differential-harnesses.md) (`[S]`, after Wave 0)
 - **Wave 2 — Pure proven Rattle IR, lowering, semver, and TS:**
   8. [`rattle-ir-and-fixtures.md`](/quest/m24/rattle-ir-and-fixtures.md) (`[M]`)
   9. [`rattle-lower.md`](/quest/m24/rattle-lower.md) (`[M]`)

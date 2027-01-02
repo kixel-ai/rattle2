@@ -27,7 +27,6 @@ Implementation steps:
 ## Required
 
 - [Port rattle-ir and fixtures to proven native Rattle](/quest/m24/rattle-ir-and-fixtures.md) - provides `rattle/rattle_ir`
-- [Port snek-manifest and build proven snek_cli parser in native Rattle](/quest/m24/rattle-snek-manifest-and-cli-core.md) - provides `rattle/snek_manifest`
 
 ## Related
 

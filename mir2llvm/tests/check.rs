@@ -156,6 +156,12 @@ fn check() -> Result<()> {
                 run: Box::new(move |folder| hosted::stops(folder, level)),
             });
         }
+        for level in [0, 3] {
+            jobs.push(Job {
+                name: format!("global-allocator-hosted-O{level}"),
+                run: Box::new(move |folder| hosted::global_allocator(folder, level)),
+            });
+        }
     }
     if has(&parts, "shims") || has(&parts, "gate") {
         jobs.extend(rust_jobs(&rust, &runtimes));

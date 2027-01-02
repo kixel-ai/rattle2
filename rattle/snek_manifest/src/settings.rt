@@ -1,0 +1,144 @@
+//! The ordered, length-prefixed inputs used by snek to invalidate MIR.
+use crate::{Digest, Entry, Error, Manifest, normalize_name};
+use crate::decode::bad;
+use crate::discovery::word;
+
+fn module(folder: &str) -> Result<String, Error> {
+    if folder.starts_with("external/") {
+        return Ok(String::from(folder));
+    }
+    normalize_name(folder)
+}
+
+fn join(names: &[String], modules: bool) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    let mut first = true;
+    for name in names {
+        if !first {
+            out.push(b' ');
+        }
+        first = false;
+        if modules {
+            out.extend_from_copies(module(name)?.as_bytes());
+        } else {
+            out.extend_from_copies(name.as_bytes());
+        }
+    }
+    Ok(out)
+}
+
+fn hex(n: u8) -> u8 {
+    if n < 10 {
+        b'0' + n
+    } else {
+        b'a'.wrapping_add(n - 10)
+    }
+}
+
+impl Digest {
+    pub fn hex(&self) -> String {
+        let mut text = String::new();
+        for &byte in &self.0 {
+            text.push(hex(byte >> 4) as char);
+            text.push(hex(byte & 15) as char);
+        }
+        text
+    }
+}
+
+impl Manifest {
+    pub fn settings(&self, folder: &str, stdlib: Digest) -> Result<Digest, Error> {
+        let chain = self.declared(folder)?;
+        let root = chain.last().ok_or(bad("empty", folder))?;
+        let pin = self.root().rattle.as_ref().ok_or(bad("missing", "rattle"))?;
+        let mut parts = vec![pin.commit.clone().into_bytes(), stdlib.hex().into_bytes()];
+        for item in &chain {
+            parts.push(module(item)?.into_bytes());
+            if item == root {
+                parts.push(join(&chain, true)?);
+            } else {
+                parts.push(join(&self.library_declared(item)?, true)?);
+            }
+            if let Some(external) = self.external(item) {
+                parts.push(word(&[&external.rev, ":", &external.path]).into_bytes());
+            } else if self
+                .entries()
+                .get(item.as_str())
+                .ok_or(bad("no dep", item))?
+                .model_only
+            {
+                parts.push(b"model-only".to_vec());
+            }
+        }
+        if let Some(entry) = self.entries().get(root.as_str()) {
+            entry.translated(&mut parts)?;
+        }
+        Ok(Digest::of_parts(&parts))
+    }
+}
+
+impl Entry {
+    fn translated(&self, parts: &mut Vec<Vec<u8>>) -> Result<(), Error> {
+        let calls = if let Some(rs) = &self.rs {
+            for (of, name) in &rs.stand_ins {
+                parts.push(word(&["stand-in ", of, "=", name]).into_bytes());
+            }
+            parts.push(join(&rs.exports, false)?);
+            parts.push(join(&rs.interpreted, false)?);
+            parts.push(join(&rs.shown, false)?);
+            &rs.calls
+        } else if let Some(c) = &self.c {
+            let mut exports = Vec::new();
+            for path in c.exports.keys() {
+                exports.push(path.clone());
+            }
+            if let Some(ffi) = &self.ffi {
+                if !ffi.exports.is_empty() {
+                    exports = ffi.exports.clone();
+                }
+            }
+            parts.push(join(&exports, false)?);
+            parts.push(join(&c.interpreted, false)?);
+            parts.push(join(&c.shown, false)?);
+            &c.calls
+        } else if let Some(js) = &self.js {
+            let mut exports = Vec::new();
+            for path in js.exports.keys() {
+                exports.push(path.clone());
+            }
+            parts.push(join(&exports, false)?);
+            parts.push(Vec::new());
+            parts.push(Vec::new());
+            &js.calls
+        } else {
+            return Ok(());
+        };
+        if let Some(path) = calls {
+            parts.push(path.clone().into_bytes());
+        }
+        Ok(())
+    }
+
+    pub fn web_exports(&self, include_tests: bool) -> Option<Vec<String>> {
+        let mut exports = Vec::new();
+        if let Some(rs) = &self.rs {
+            for path in &rs.exports {
+                if include_tests
+                    || !(rs.interpreted.contains(path)
+                        || (self.js.is_none() && path.contains("::cases::")))
+                {
+                    exports.push(path.clone());
+                }
+            }
+        } else {
+            let js = self.js.as_ref()?;
+            if js.exports.is_empty() {
+                return None;
+            }
+            for path in js.exports.keys() {
+                exports.push(path.clone());
+            }
+        }
+        Some(exports)
+    }
+}

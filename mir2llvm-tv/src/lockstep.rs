@@ -652,6 +652,11 @@ impl<'m, 'p> Walk<'m, 'p> {
             rest.iter()
                 .all(|way| way.mir_exposed_origins.get(address) == Some(origin))
         });
+        for way in rest {
+            for (&slot, &active) in &way.never_slots {
+                state.never_slots.entry(slot).or_insert(active);
+            }
+        }
         if self.is_learning {
             // A header value can reach a read after exiting its loop.
             // Intersect overwritten ranges only over paths that visited that header.

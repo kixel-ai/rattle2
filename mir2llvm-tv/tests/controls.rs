@@ -1417,6 +1417,102 @@ fn mixed_int_and_pointer_enum_loop_validates() {
             }
         }";
     validates(mu_enum_scratch);
+
+    // Conditionally valid pointer (`select(cond, valid_ptr, null)`) stored into E::Ptr
+    // on a loop back edge downgrades the enum-guarded slot to `Nonzero` + `payload`.
+    let select_nullable_enum_back = "type t::E { variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E
+            let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool let _8: usize let _9: bool
+            _3 = construct t0.1(_0)
+            loop {
+                _6 = variant_of _3
+                _7 = eq u32 _6, 1:u32
+                cond _7 {
+                    _4 = extract _3.1.0
+                    _8 = intrinsic addr(_4)
+                    _9 = ne usize _8, 0:usize
+                    cond _9 { _5 = load *(_4: u8) cond _2 { return _5 } }
+                }
+                cond _1 { _4 = _0 } else { _4 = 0:raw_pointer }
+                _3 = construct t0.1(_4)
+            }
+        }";
+    validates(select_nullable_enum_back);
+    // Negative controls: forged nonzero pointer in the else arm, or dereferencing without the nonzero check.
+    fails_provenance(&select_nullable_enum_back.replace(
+        "else { _4 = 0:raw_pointer }",
+        "else { _4 = intrinsic with_exposed_provenance(1:usize) }",
+    ));
+    fails_provenance(&select_nullable_enum_back.replace(
+        "cond _9 { _5 = load *(_4: u8) cond _2 { return _5 } }",
+        "_5 = load *(_4: u8) cond _2 { return _5 }",
+    ));
+
+    // Joined non-pointer enum (`cond c { A(1) } else { B(2) }`) entering a loop uses `Always` + `payload`
+    // and discharges entry from `state.facts`, both at top level and after overwriting an outer-loop scratch slot.
+    let joined_non_ptr_enum = "type t::E { variant(u64) variant(u32) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool) -> u8 {
+            term t0 = t::E
+            let _2: t0 let _3: raw_pointer let _4: u8 let _5: u32 let _6: bool
+            cond _1 { _2 = construct t0.0(1:u64) } else { _2 = construct t0.1(2:u32) }
+            loop {
+                _5 = variant_of _2
+                _6 = eq u32 _5, 2:u32
+                cond _6 { _3 = extract _2.2.0 _4 = load *(_3: u8) return _4 }
+                _2 = construct t0.2(_0)
+            }
+        }";
+    validates(joined_non_ptr_enum);
+    let joined_non_ptr_in_outer_loop = "type t::E { variant(u64) variant(u64) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E
+            let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _3 = construct t0.0(0:u64)
+            loop {
+                cond _1 { _3 = construct t0.0(1:u64) } else { _3 = construct t0.1(2:u64) }
+                block {
+                    loop {
+                        _6 = variant_of _3
+                        _7 = eq u32 _6, 2:u32
+                        cond _7 { _4 = extract _3.2.0 _5 = load *(_4: u8) cond _2 { return _5 } exit 1 }
+                        _3 = construct t0.2(_0)
+                    }
+                }
+                _4 = intrinsic with_exposed_provenance(1:usize)
+                _3 = construct t0.2(_4)
+            }
+        }";
+    validates(joined_non_ptr_in_outer_loop);
+    // Smaller inactive variant (`u32`) inside an outer loop leaves stale LLVM payload bytes,
+    // which must not downgrade the inner loop's `Always` + `payload` to `Nonzero`.
+    let joined_smaller_variant_in_outer_loop = "type t::E { variant(u64) variant(u32) variant(raw_pointer) tag u8 }
+        fn t::f(_0: non_null, _1: bool, _2: bool) -> u8 {
+            term t0 = t::E
+            let _3: t0 let _4: raw_pointer let _5: u8 let _6: u32 let _7: bool
+            _3 = construct t0.0(0:u64)
+            loop {
+                cond _1 { _3 = construct t0.0(1:u64) } else { _3 = construct t0.1(2:u32) }
+                block {
+                    loop {
+                        _6 = variant_of _3
+                        _7 = eq u32 _6, 2:u32
+                        cond _7 { _4 = extract _3.2.0 _5 = load *(_4: u8) cond _2 { return _5 } exit 1 }
+                        _3 = construct t0.2(_0)
+                    }
+                }
+            }
+        }";
+    validates(joined_smaller_variant_in_outer_loop);
+    // Negative controls: one arm constructs Ptr with an unexposed pointer, or an outer-loop
+    // `Validity::Never` scratch slot reaches the inner loop without being overwritten on every path.
+    fails_provenance(&joined_non_ptr_enum.replace(
+        "else { _2 = construct t0.1(2:u32) }",
+        "else { _3 = intrinsic with_exposed_provenance(1:usize) _2 = construct t0.2(_3) }",
+    ));
+    fails_provenance(
+        &joined_non_ptr_in_outer_loop.replace("else { _3 = construct t0.1(2:u64) }", "else {}"),
+    );
 }
 
 #[test]

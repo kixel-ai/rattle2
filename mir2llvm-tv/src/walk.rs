@@ -143,6 +143,9 @@ pub struct State {
     pub objects: Vec<Object>,
     /// During learning, byte ranges `[start, end)` overwritten on every path since each loop header.
     pub overwritten: HashMap<String, HashMap<usize, Vec<(u64, u64)>>>,
+    /// Enum-guarded pointer slots that an enclosing loop header gave `Validity::Never`,
+    /// mapped to that header's `Payload::active` predicate term.
+    pub never_slots: HashMap<Slot, T>,
     pub live: Vec<Live>,
     /// Writes of bytes that MIR says nothing of. LLVM may leave them out.
     pub idle: Vec<(T, u64)>,
@@ -444,6 +447,7 @@ impl<'p> Walk<'_, 'p> {
             locals: Vec::new(),
             objects: Vec::new(),
             overwritten: HashMap::new(),
+            never_slots: HashMap::new(),
             live: Vec::new(),
             idle: Vec::new(),
             is_writing: false,

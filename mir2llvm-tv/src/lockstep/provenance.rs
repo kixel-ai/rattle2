@@ -263,6 +263,35 @@ impl Walk<'_, '_> {
             }
         }
         opaque_objects.retain(|slot| !tracked_objects.contains(slot));
+        // Keep outer-loop `Validity::Never` tracking across joins iff at least one arm
+        // still carries the unmodified outer-header tag; clear it once every arm overwrote it.
+        let renewed_never: Vec<Slot> = state
+            .never_slots
+            .keys()
+            .copied()
+            .filter(|slot| objects.contains(&slot.0))
+            .collect();
+        for slot in renewed_never {
+            let Some(payload) = self.payload(pairs, slot)? else {
+                state.never_slots.remove(&slot);
+                continue;
+            };
+            let terms = &mut self.m.terms;
+            let mut still_never = false;
+            for way in ways {
+                if let Some(&outer_active) = way.never_slots.get(&slot)
+                    && payload.active(terms, way)? == Some(outer_active)
+                {
+                    still_never = true;
+                    break;
+                }
+            }
+            if still_never && let Some(active) = payload.active(terms, state)? {
+                state.never_slots.insert(slot, active);
+            } else {
+                state.never_slots.remove(&slot);
+            }
+        }
         // Learning must propagate metadata too. The body can copy a joined
         // pointer into another slot before the back edge.
         if tracked_objects.is_empty() && opaque_objects.is_empty() && tracked_locals.is_empty() {
@@ -673,21 +702,39 @@ impl Walk<'_, '_> {
             let payload = self.payload(pairs, slot)?;
             let terms = &mut self.m.terms;
             let bytes = entry.objects[index].bytes.part(terms, at, len)?;
-            let (old, incoming) = incoming(terms, &bytes)?;
+            let (old, llvm_incoming) = incoming(terms, &bytes)?;
+            // For a paired slot, stale LLVM bytes left behind by a smaller inactive
+            // enum variant cannot supply provenance when MIR's slot is a hole/non-pointer.
+            let incoming = match paired {
+                Some((local, mir_at)) => {
+                    match (
+                        mir_incoming(terms, entry, local, mir_at, len)?,
+                        llvm_incoming,
+                    ) {
+                        (Some(mp), Some(lp)) => Some(Provenance {
+                            origin: lp.origin,
+                            valid: terms.and(mp.valid, lp.valid),
+                        }),
+                        _ => None,
+                    }
+                }
+                None => llvm_incoming,
+            };
             // Give scratch slots no header permission. If learning missed
             // a use, verification will reject the read through that pointer.
-            // When entry carries no provenance, only promote to Always/Nonzero
-            // if entry is provably in an inactive enum variant (not a symbolic
-            // outer-loop scratch value or uninitialized hole).
-            let entry_inactive = match &payload {
-                Some(payload) => payload
-                    .active(terms, entry)?
-                    .is_some_and(|cond| terms.is_false(cond)),
-                None => false,
+            // When entry carries no provenance, promote an enum-guarded slot to
+            // Always/Nonzero unless its tag is a hole, syntactically active, or
+            // still carries an enclosing loop header's `Validity::Never` tag;
+            // `check_pointers("on entry")` discharges inactive joined tags from `state.facts`.
+            let entry_tag = match &payload {
+                Some(payload) => payload.active(terms, entry)?,
+                None => None,
             };
+            let entry_never =
+                entry_tag.is_some_and(|cond| entry.never_slots.get(&slot) == Some(&cond));
             let validity = match incoming {
                 _ if !self.is_learning && !written.is_carried(slot) => Validity::Never,
-                None if entry_inactive => {
+                None if entry_tag.is_some_and(|cond| !terms.is_true(cond)) && !entry_never => {
                     if written.nullable.contains(&slot) {
                         Validity::Nonzero
                     } else {
@@ -716,6 +763,14 @@ impl Walk<'_, '_> {
             restore(terms, state, slot, new, provenance)?;
             if let Some((local, mir_at)) = paired {
                 restore_mir(terms, state, local, mir_at, len, new, provenance)?;
+            }
+            if matches!(validity, Validity::Never)
+                && let Some(payload) = &invariant.payload
+                && let Some(active) = payload.active(terms, state)?
+            {
+                state.never_slots.insert(slot, active);
+            } else {
+                state.never_slots.remove(&slot);
             }
             header.pointers.insert(slot, invariant);
         }
@@ -746,10 +801,12 @@ impl Walk<'_, '_> {
         }
         // Inspect every tracked header pointer slot even when the back edge
         // wrote non-pointer bytes (e.g. a null pointer stored as `i64 0`).
-        // For enum-guarded slots, only downgrade to `Nonzero` when the back edge
-        // explicitly writes a null pointer while the variant can be active; joined
-        // inactive variants (whose tags exclude the pointer variant via `state.facts`)
-        // must stay `Always` + `payload` rather than forcing `ptr != 0` on `raw_pointer`.
+        // For enum-guarded slots, downgrade to `Nonzero` when the pointer variant
+        // is syntactically active and the stored pointer is not unconditionally
+        // valid (including `select(cond, valid_ptr, null)`), or when an explicit
+        // null without provenance is written while the variant can be active;
+        // joined inactive variants (whose tags exclude the pointer variant via
+        // `state.facts`) stay `Always` + `payload`.
         for (&slot @ (index, at, len), invariant) in &header.pointers {
             let Some(object) = state.objects.get(index) else {
                 continue;
@@ -758,12 +815,11 @@ impl Walk<'_, '_> {
             let bytes = object.bytes.part(terms, at, len)?;
             let (address, p) = incoming(terms, &bytes)?;
             let mark = match &invariant.payload {
-                Some(payload) => {
-                    let active = payload
-                        .active(terms, state)?
-                        .is_none_or(|cond| !terms.is_false(cond));
-                    active && terms.known(address) == Some(0) && p.is_none()
-                }
+                Some(payload) => match payload.active(terms, state)? {
+                    Some(cond) if terms.is_false(cond) => false,
+                    Some(cond) if terms.is_true(cond) => p.is_none_or(|p| !terms.is_true(p.valid)),
+                    _ => terms.known(address) == Some(0) && p.is_none(),
+                },
                 None => p.is_none_or(|p| !terms.is_true(p.valid)),
             };
             if mark {

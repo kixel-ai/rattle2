@@ -22,6 +22,7 @@ use crate::private::Private;
 use crate::names::Names;
 use crate::tree::{arguments_of, id_of, other, path_of, tree};
 use crate::variance;
+use base::ItemId;
 use codegen::Unit;
 use std::fs;
 use syntax::{
@@ -63,6 +64,7 @@ pub fn read(
         functions: Vec::new(),
         imports: Vec::new(),
         types: Vec::new(),
+        type_ids: Vec::new(),
         roots: Vec::new(),
         wide: Vec::new(),
         declared: Vec::new(),
@@ -98,7 +100,7 @@ pub fn read(
     let impls = conversions(&reader.crates, &reader.types, functions, &mut roots)?;
     roots.extend(functions.to_vec());
     let mut reached = Vec::new();
-    let program = crate::print::package(units, hints, &roots, &mut reader.wide, &mut reached)?;
+    let program = crate::print::package(units, hints, &roots, &reader.type_ids, &mut reader.wide, &mut reached)?;
     let mut declared = Vec::new();
     for (path, json) in reader.declared {
         if reached.contains(&path) {
@@ -289,6 +291,8 @@ struct Reader<'u> {
     functions: Vec<(String, String)>,
     imports: Vec<(String, String)>,
     types: Vec<(String, String)>,
+    /// The id of each of those.
+    type_ids: Vec<ItemId>,
     roots: Vec<String>,
     wide: Vec<String>,
     /// What each function of another crate promises, by its path. A Rust function can stand in for any that is called.
@@ -656,7 +660,7 @@ impl Reader<'_> {
         if has_where {
             generics.others.push(String::from("where"));
         }
-        let (json, drop) = {
+        let (id, json, drop) = {
             let checked = self.checked();
             // An export that names it then fails.
             let Some(ty) = checked.find(path) else { return Ok(()) };
@@ -693,10 +697,11 @@ impl Reader<'_> {
                 field("variances", strings(&variances)),
                 field("variants", optional(variants)),
             ])?;
-            (json, drop)
+            (ty.id(), json, drop)
         };
         self.roots.extend(drop);
         self.types.push((String::from(path), json));
+        self.type_ids.push(id);
         if self.only.is_none() {
             self.want_fields(path);
         }

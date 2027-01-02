@@ -1,6 +1,7 @@
 //! Concurrency settings shared by the proof, test, and binding drivers.
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::sync::OnceLock;
 
@@ -18,31 +19,31 @@ pub fn explicit() -> Result<Option<NonZeroUsize>> {
     if let Some(value) = CLI.get().copied().flatten() {
         return Ok(Some(value));
     }
-    std::env::var("SNEK_JOBS")
-        .map(|it| parse(&it).map(Some))
-        .unwrap_or(Ok(None))
+    setting("SNEK_JOBS", std::env::var_os("SNEK_JOBS"))
 }
 
 fn parse(value: &str) -> Result<NonZeroUsize> {
     let value = value.trim();
-    ensure!(
-        !value.is_empty(),
-        "SNEK_JOBS/QUEST_WORKERS must not be empty"
-    );
+    ensure!(!value.is_empty(), "concurrency must not be empty");
     let value = value
         .parse::<usize>()
         .map_err(|_| anyhow::anyhow!("invalid concurrency value `{value}`"))?;
     NonZeroUsize::new(value).ok_or_else(|| anyhow::anyhow!("concurrency must be greater than zero"))
 }
 
-fn ambient(name: &str) -> Result<Option<usize>> {
-    let Some(value) = std::env::var_os(name) else {
+/// The value of a variable, which is an error unless it is a positive integer.
+fn setting(name: &str, value: Option<OsString>) -> Result<Option<NonZeroUsize>> {
+    let Some(value) = value else {
         return Ok(None);
     };
     let value = value
         .into_string()
         .map_err(|_| anyhow::anyhow!("{name} is not valid UTF-8"))?;
-    Ok(Some(parse(&value)?.get()))
+    parse(&value).with_context(|| name.to_owned()).map(Some)
+}
+
+fn ambient(name: &str) -> Result<Option<usize>> {
+    Ok(setting(name, std::env::var_os(name))?.map(NonZeroUsize::get))
 }
 
 fn available() -> usize {
@@ -113,6 +114,65 @@ fn interpreter_cores_for(
     }
 }
 
+/// What the Miri interpreters of one run may use together.
+#[cfg(all(unix, feature = "rs"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Miri {
+    /// How many run at once, over all targets.
+    pub interpreters: usize,
+    /// The memory to reserve for them and for what starts them.
+    pub mib: u64,
+}
+
+/// The `VmHWM` of each of Miri's 2,282 processes in a whole `just miri`, on x86-64 Linux, 2027-01-01, where the N largest have
+/// at most this much each and [`MIRI_REST_MIB`] together, for every N. That is for the interpreters, and less for the compilers. Most
+/// are far smaller: the median test has 227 MiB, and 99% have at most 481, but `real_crates_agree` of `recorded` has 1,824, and nextest
+/// lists the tests of `moq_quic_checks` with two of 2,896. They share the files that they map, so this leaves room for Cargo and
+/// nextest: with 204 of them at once, for which this says 213 GiB, that whole run never had more than 22.
+#[cfg(all(unix, feature = "rs"))]
+const MIRI_MIB: u64 = 1024;
+#[cfg(all(unix, feature = "rs"))]
+const MIRI_REST_MIB: u64 = 9 * 1024;
+
+/// That run's tests take 16 hours of CPU time, but one alone takes 33 minutes. In the order that nextest starts them, 32 at once keep
+/// 55% of their cores busy and are done in 54 minutes. With 48 it is 43% and 46 minutes, and others could use those cores.
+#[cfg(all(unix, feature = "rs"))]
+const MIRI_MOST: usize = 32;
+
+/// SNEK_MIRI_JOBS, or else explicit jobs, or else as many as have both a core and their memory.
+#[cfg(all(unix, feature = "rs"))]
+pub fn miri() -> Result<Miri> {
+    let own = setting("SNEK_MIRI_JOBS", std::env::var_os("SNEK_MIRI_JOBS"))?;
+    let asked = match own {
+        Some(own) => Some(own),
+        None => explicit()?,
+    };
+    miri_for(asked, workers(usize::MAX)?, crate::heavy::memory_limit)
+}
+
+#[cfg(all(unix, feature = "rs"))]
+fn miri_for(
+    asked: Option<NonZeroUsize>,
+    cores: usize,
+    memory: impl FnOnce() -> Result<u64>,
+) -> Result<Miri> {
+    let interpreters = match asked {
+        Some(asked) => asked.get(),
+        None => {
+            let room = (memory()? >> 20).saturating_sub(MIRI_REST_MIB) / MIRI_MIB;
+            usize::try_from(room)
+                .unwrap_or(usize::MAX)
+                .min(cores)
+                .clamp(1, MIRI_MOST)
+        }
+    };
+    let mib = u64::try_from(interpreters)?
+        .checked_mul(MIRI_MIB)
+        .and_then(|it| it.checked_add(MIRI_REST_MIB))
+        .context("SNEK_MIRI_JOBS is too large")?;
+    Ok(Miri { interpreters, mib })
+}
+
 /// A bounded default for tools whose callers already choose a worker count.
 pub fn bounded(default: usize) -> Result<usize> {
     workers(default)
@@ -143,10 +203,70 @@ mod test {
         assert_eq!(interpreter_cores_for(None, None, 128), 128);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_setting_that_is_no_positive_integer_is_named() {
+        use std::os::unix::ffi::OsStringExt;
+        let read = |value: OsString| setting("SNEK_MIRI_JOBS", Some(value));
+        assert_eq!(setting("SNEK_MIRI_JOBS", None).unwrap(), None);
+        assert_eq!(read("7".into()).unwrap(), NonZeroUsize::new(7));
+        let bytes = OsString::from_vec(vec![0xff]);
+        for wrong in [
+            "".into(),
+            " ".into(),
+            "0".into(),
+            "-1".into(),
+            "4.5".into(),
+            bytes,
+        ] {
+            let error = format!("{:#}", read(wrong).unwrap_err());
+            assert!(error.contains("SNEK_MIRI_JOBS"), "{error}");
+        }
+    }
+
     #[test]
     fn invalid_values_fail_loudly() {
         assert!(parse("").is_err());
         assert!(parse("0").is_err());
         assert!(parse("nope").is_err());
+    }
+}
+
+#[cfg(all(test, unix, feature = "rs"))]
+mod miri_test {
+    use super::*;
+
+    const GIB: u64 = 1 << 30;
+
+    fn derived(cores: usize, gib: u64) -> Miri {
+        miri_for(None, cores, || Ok(gib * GIB)).unwrap()
+    }
+
+    #[test]
+    fn miri_has_a_core_and_memory_for_each_interpreter() {
+        for cores in [1, 4, 24, 32, 128] {
+            for gib in [0, 1, 4, 8, 16, 31, 64, 502] {
+                let it = derived(cores, gib);
+                assert!((1..=cores.min(MIRI_MOST)).contains(&it.interpreters));
+                // Only the one that there always is may need more than there is.
+                assert!(it.interpreters == 1 || it.mib <= gib * 1024, "{it:?}");
+                assert!(it.interpreters <= derived(cores, gib + 1).interpreters);
+            }
+        }
+        // Neither bound hides the other.
+        assert_eq!(derived(4, 502).interpreters, 4);
+        assert!(derived(32, 8).interpreters < derived(32, 64).interpreters);
+    }
+
+    #[test]
+    fn explicit_miri_jobs_need_no_host() {
+        let asked = miri_for(NonZeroUsize::new(300), 4, || {
+            anyhow::bail!("the memory is unknown")
+        });
+        let asked = asked.unwrap();
+        assert_eq!(asked.interpreters, 300);
+        assert_eq!(asked.mib, 300 * MIRI_MIB + MIRI_REST_MIB);
+        assert!(miri_for(None, 4, || anyhow::bail!("the memory is unknown")).is_err());
+        assert!(miri_for(NonZeroUsize::new(usize::MAX), 4, || Ok(GIB)).is_err());
     }
 }

@@ -216,6 +216,39 @@ fn all_that_a_test_depends_on_is_in_its_key() {
     changed(&keys, "new version at the same path");
 }
 
+/// Otherwise each host, and each run with fewer of them, would interpret all crates again.
+#[test]
+fn how_many_interpreters_run_is_in_no_key() {
+    let (folder, root) = checkout();
+    let home = folder.path().join("home");
+    let of = |jobs: &str| {
+        let count = Path::new(jobs);
+        let keys = Keys {
+            processes: processes(&[
+                ("CARGO_HOME", &home),
+                ("SNEK_JOBS", count),
+                ("SNEK_MIRI_JOBS", count),
+                ("CARGO_BUILD_JOBS", count),
+                ("QUEST_WORKERS", count),
+                ("NEXTEST_TEST_THREADS", count),
+            ]),
+            root: root.clone(),
+            home: home.clone(),
+            rustc: "rustc 1",
+            rust: "fn f() {}",
+            target: target("miri"),
+        };
+        keys.of("app")
+    };
+    assert_eq!(of("1"), of("128"));
+    // Its text is in the key of each pass too.
+    let config = Repo::find().unwrap().root.join(".config/nextest.toml");
+    let config: toml::Table = toml::from_str(&fs::read_to_string(config).unwrap()).unwrap();
+    for (name, profile) in config["profile"].as_table().unwrap() {
+        assert!(profile.get("test-threads").is_none(), "{name}");
+    }
+}
+
 /// Makes the [`checkout`] one of another repository, whose crates have their Cargo packages beside their `snek.toml`, and
 /// whose root has only the `members` that Cargo needs.
 fn external() -> (TempDir, PathBuf) {
@@ -629,6 +662,9 @@ fn only_what_can_change_an_answer_is_a_setting() {
         ("CARGO_TARGET_X_LINKER", "ld"),
         ("ASAN_OPTIONS", "detect_leaks=1"),
         ("SNEK_JOBS", "1"),
+        ("SNEK_MIRI_JOBS", "1"),
+        ("NEXTEST_TEST_THREADS", "1"),
+        ("NEXTEST_PROFILE", "ci"),
         ("QUEST_WORKERS", "128"),
         ("HOME", "/here"),
         ("TMPDIR", "/t"),
@@ -638,6 +674,7 @@ fn only_what_can_change_an_answer_is_a_setting() {
     let expected = [
         "ASAN_OPTIONS=detect_leaks=1",
         "CARGO_TARGET_X_LINKER=ld",
+        "NEXTEST_PROFILE=ci",
         "RUSTFLAGS=-L./lib",
     ];
     assert_eq!(
@@ -727,6 +764,118 @@ fn target_lanes_bound_targets_and_name_panics() {
         .map(|it| format!("{it:#}"))
         .collect();
     assert_eq!(errors, ["panic: it panicked", "failed: failed"]);
+}
+
+#[test]
+fn nextest_starts_interpreters_within_the_budget() {
+    let own = fs::read_to_string(Repo::find().unwrap().root.join(miri::CONFIG)).unwrap();
+    let of = |own: &str| miri::configuration(own, Path::new("/s"), 7, Some(Path::new("/r \"1\"")));
+    let all: toml::Table = toml::from_str(&of(&own).unwrap()).unwrap();
+    // What the repository says is as it was.
+    let before: toml::Table = toml::from_str(&own).unwrap();
+    assert_eq!(
+        all["profile"]["default-miri"],
+        before["profile"]["default-miri"]
+    );
+    assert_eq!(all["store"]["dir"].as_str(), Some("/r \"1\""));
+    assert_eq!(all["experimental"].as_array().unwrap().len(), 1);
+    let [rule] = &all["profile"]["default"]["scripts"].as_array().unwrap()[..] else {
+        panic!("{all}");
+    };
+    assert_eq!(rule["filter"].as_str(), Some("all()"));
+    assert_eq!(rule["list-wrapper"], rule["run-wrapper"]);
+    let script = &all["scripts"]["wrapper"][rule["list-wrapper"].as_str().unwrap()];
+    assert_eq!(script["target-runner"].as_str(), Some("within-wrapper"));
+    let command: Vec<_> = script["command"].as_array().unwrap().iter().collect();
+    let command: Vec<_> = command.iter().map(|it| it.as_str().unwrap()).collect();
+    assert_eq!(command[1..], [crate::heavy::ENTER, "/s", "7"]);
+    // Others keep their own scripts, and a second wrapper would hide ours.
+    let more = "experimental = [\"setup-scripts\"]\n[scripts.setup.x]\ncommand = \"x\"\n";
+    let all: toml::Table = toml::from_str(&of(more).unwrap()).unwrap();
+    assert_eq!(all["experimental"].as_array().unwrap().len(), 2);
+    assert_eq!(all["scripts"]["setup"]["x"]["command"].as_str(), Some("x"));
+    let other = "[[profile.default.scripts]]\nfilter = \"all()\"\nlist-wrapper = \"x\"\n";
+    for (name, other) in [
+        ("list", other.to_owned()),
+        (
+            "run",
+            other.replace("default", "x").replace("list-", "run-"),
+        ),
+    ] {
+        let error = of(&other).unwrap_err().to_string();
+        assert!(error.contains("wrapper script"), "{name}: {error}");
+    }
+    of("# No list-wrapper here").unwrap();
+    assert!(of("experimental = 1").is_err());
+    of("").unwrap();
+}
+
+#[test]
+fn only_what_lists_tests_gets_our_configuration() {
+    let after = |words: &str| {
+        let words: Vec<_> = words.split(' ').map(OsString::from).collect();
+        cli::after_nextest(&words)
+    };
+    assert_eq!(after("nextest run -p slab"), Some(2));
+    assert_eq!(after("-v nextest list"), Some(3));
+    for other in [
+        "test -p slab",
+        "nextest",
+        "nextest show-config version",
+        "run nextest",
+    ] {
+        assert_eq!(after(other), None, "{other}");
+    }
+}
+
+#[test]
+fn an_option_leaves_with_its_value() {
+    let take = |words: &str| {
+        let mut words: Vec<_> = words.split(' ').map(OsString::from).collect();
+        let value = cli::take_option(&mut words, "--config-file");
+        let words: Vec<_> = words.iter().map(|it| it.to_str().unwrap()).collect();
+        (value.ok(), words.join(" "))
+    };
+    let some = |it: &str| Some(Some(OsString::from(it)));
+    assert_eq!(take("run --config-file a b"), (some("a"), "run b".into()));
+    assert_eq!(take("run --config-file=a b"), (some("a"), "run b".into()));
+    for other in ["run b", "run --config-files=a", "run --tool-config-file x"] {
+        assert_eq!(take(other), (Some(None), other.into()));
+    }
+    assert_eq!(take("run --config-file").0, None, "it has no value");
+}
+
+/// Each target of Miri starts as many interpreters as the run may have, so two at once would be twice as many.
+#[test]
+fn targets_of_miri_run_one_at_a_time() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let host = Host {
+        arch: "x86_64",
+        os: "linux",
+        triple: "x86_64-unknown-linux-gnu".to_owned(),
+        has_aarch32: false,
+        has_simd128: false,
+    };
+    let words = ["miri", "debug", "release"].map(str::to_owned);
+    let chosen = snek::testing::targets::choose(&host, &words)
+        .unwrap()
+        .targets;
+    let is_miri = |it: &&Target| it.tool == Tool::Miri;
+    let (count, miri) = (chosen.len(), chosen.iter().filter(is_miri).count());
+    assert!(miri > 1);
+    let queues = queues(chosen.iter().collect(), is_miri);
+    assert_eq!(queues.len(), count - miri + 1);
+    let (running, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let ran = process::each(&queues, queues.len(), |queue| {
+        for _ in queue.iter().filter(|it| is_miri(it)) {
+            most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+            std::thread::yield_now();
+            running.fetch_sub(1, Ordering::SeqCst);
+        }
+        Ok(queue.len())
+    });
+    assert_eq!(ran.unwrap().iter().sum::<usize>(), count, "none is dropped");
+    assert_eq!(most.into_inner(), 1);
 }
 
 #[test]
@@ -982,6 +1131,7 @@ fn strict_targets_require_the_probe_the_runner_and_all_named_group_members() {
             crates: vec![],
             cargo: vec![],
             no_cache: false,
+            miri_budget: false,
             allow_stale_mir: false,
         };
         let env = Environment::new();
@@ -1045,6 +1195,7 @@ fn simd128_checks_the_refusal_only_where_the_fixture_lives() {
     assert!(refused.emulator.is_none() && refused.runtime.is_none());
     for target in [None, Some("host"), Some("simd128")] {
         let words = Words {
+            miri_budget: false,
             targets: target.into_iter().map(str::to_owned).collect(),
             strict_targets: target != Some("host"),
             crates: vec![],

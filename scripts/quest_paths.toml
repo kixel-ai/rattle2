@@ -138,6 +138,8 @@ files = [
   "parity/tests/*",
   "parity/tests/*/main.rs",
   "quest.toml",
+  # A test of `rattle-ir` reads the package of each crate.
+  "rattle/**/mir/rpkg.sha256",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",

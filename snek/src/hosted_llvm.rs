@@ -8,14 +8,15 @@ use crate::tools_bundle::ToolsBundle;
 use anyhow::{Context, Result, bail, ensure};
 use mir2llvm::hosted::Allocator;
 use mir2llvm::{
-    Binding, CheckedBinding, Facts, Input, JoinedProof, Lto, NativeOptions, NativeTarget, hosted,
-    tools,
+    Binding, CheckedBinding, Facts, Input, JoinedProof, Lto, Machine, NativeOptions, NativeTarget,
+    hosted, tools,
 };
 use rattle_ir::interface::{Interface, Parameter, Signature, Type, declared};
 use rattle_ir::pkg;
 use rattle_ir::syntax::{Callee, Operand, Program, Statement};
 use rattle_ir::types::Types;
 use snek::Digest;
+use snek::plan::HostedCodegen;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -344,6 +345,11 @@ impl Builder {
         Ok(Digest::of_parts(parts.iter().map(Vec::as_slice)))
     }
 
+    /// This host's least processor with these features, such as `+sha,+avx2`, for which the program tests at its start.
+    pub(crate) fn machine(&self, features: &str) -> Result<Machine> {
+        Machine::parse(self.target, "", features).map_err(anyhow::Error::msg)
+    }
+
     /// Compiles a hosted package with explicit codegen and allocator choices.
     /// Custom allocators are deliberately accepted only here, for standalone
     /// executables. `mir2llvm::library` has no corresponding option and keeps
@@ -362,7 +368,14 @@ impl Builder {
         lto: Lto,
         allocator: Allocator,
         count: NonZeroUsize,
+        machine: Machine,
     ) -> Result<PathBuf> {
+        ensure!(
+            machine.target() == self.target,
+            "a hosted build for {} can't be for {}",
+            self.target.name(),
+            machine.target().name()
+        );
         let allocator_bytes = allocator
             .object_path()
             .map(fs::read)
@@ -382,10 +395,12 @@ impl Builder {
             Lto::Thin => b"lto-thin",
         };
         let key = Digest::of_parts([
-            b"snek hosted mir2llvm v4",
+            b"snek hosted mir2llvm v5",
             package,
             entry.as_bytes(),
             self.target.triple().as_bytes(),
+            machine.processor().name().as_bytes(),
+            machine.processor().features().as_bytes(),
             self.versions(lto)?.as_bytes(),
             BACKEND_DIGEST.as_bytes(),
             level.to_string().as_bytes(),
@@ -443,7 +458,7 @@ impl Builder {
                 Some(_) => Facts::ALL,
                 None => Facts::NONE,
             },
-            ..NativeOptions::new(self.target)
+            ..NativeOptions::new(machine)
         };
         let input: Input = match proof {
             Some(it) => it.of(&program).into(),
@@ -486,11 +501,8 @@ impl Builder {
         link.arg("-o").arg(work.join("program"));
         tools::run_within(&mut link, LIMIT).map_err(|it| with_hint(self.target, it))?;
         fs::create_dir_all(&folder)?;
-        // Use a distinct name even across threads. Close the writable
-        // descriptor before publishing an executable (ETXTBSY on Linux).
-        let temporary = tempfile::NamedTempFile::new_in(&folder)?.into_temp_path();
-        fs::rename(work.join("program"), &temporary)?;
-        temporary.persist(&executable)?;
+        // The linker has closed its output in this build's private scratch directory.
+        fs::rename(work.join("program"), &executable)?;
         Ok(executable)
     }
 }
@@ -515,9 +527,9 @@ pub(crate) fn parse_allocator_spec(value: &str) -> Result<Allocator> {
 
 /// The explicit standalone-hosted choices that must be copied into the plan
 /// before step keys are resolved. Internal helper steps never use these.
-pub(crate) fn hosted_plan_config() -> Result<(String, String, usize)> {
+pub(crate) fn hosted_plan_config() -> Result<HostedCodegen> {
     let allocator = env::var("MIR2LLVM_HOSTED_ALLOCATOR").unwrap_or_else(|_| "system".to_owned());
-    let digest = if allocator == "system" {
+    let allocator_digest = if allocator == "system" {
         String::new()
     } else {
         let parsed = parse_allocator_spec(&allocator)?;
@@ -533,11 +545,27 @@ pub(crate) fn hosted_plan_config() -> Result<(String, String, usize)> {
             value
                 .parse::<NonZeroUsize>()
                 .with_context(|| "MIR2LLVM_HOSTED_CGUS must be a positive integer")
-                .map(NonZeroUsize::get)
         })
         .transpose()?
-        .unwrap_or(1);
-    Ok((allocator, digest, cgus))
+        .unwrap_or(NonZeroUsize::MIN);
+    let features = match env::var("MIR2LLVM_HOSTED_FEATURES") {
+        Ok(it) if !it.is_empty() => canonical_features(host_target()?, &it)?,
+        Ok(_) | Err(env::VarError::NotPresent) => String::new(),
+        Err(error) => return Err(error).context("MIR2LLVM_HOSTED_FEATURES"),
+    };
+    Ok(HostedCodegen {
+        allocator,
+        allocator_digest,
+        cgus,
+        features,
+    })
+}
+
+/// One text for each set of features, whatever the list that named it, so that two lists of the same set have one cache key.
+fn canonical_features(target: NativeTarget, list: &str) -> Result<String> {
+    let machine = Machine::parse(target, "", list)
+        .map_err(|it| anyhow::anyhow!("MIR2LLVM_HOSTED_FEATURES: {it}"))?;
+    Ok(machine.processor().features())
 }
 
 #[cfg(test)]

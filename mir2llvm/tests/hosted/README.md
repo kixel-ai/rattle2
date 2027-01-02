@@ -14,6 +14,18 @@ It requests uncached I/O for `O_DIRECT` on a best-effort basis and uses `fsync` 
 Growing a mapping allocates and copies it on Darwin. Failure leaves the old mapping intact.
 Worker drops run before Mach-O thread-local storage goes away.
 
+## Processor features
+
+A hosted program is for its target's baseline. `--features +sha,+avx2` on x86-64 or `--features +sha2,+aes` on ARM64 lets its code use those too, by the names of [`X64Feature` and `Arm64Feature`](../../src/processor.rs). Other names are refused.
+The translator writes the set into the program as `mir2llvm_features`. `main` in [`hosted.c`](../../src/hosted.c), itself compiled for the baseline, compares it with `CPUID` and `XGETBV`, Linux's `AT_HWCAP` or macOS's `hw.optional.arm`, before anything of the program runs. On a host that lacks one, the program names it on standard error and exits with 1:
+
+```text
+this program is compiled for processor features that this host lacks: sha
+```
+
+There is no second copy of the code to fall back to. `hosted.h` lists the features from the same table, so one without a probe doesn't compile.
+A processor's own name, such as `x86-64-v4`, lets LLVM use extensions that are on no list of ours and that nothing would probe. `hosted::translate` refuses it, and `--cpu` of the example only stands for the features of that processor that we do list.
+
 ## Verification
 
 Rattle's proofs end at MIR. The fixture is unproved and the translation and C runtime are tested only.
@@ -25,6 +37,7 @@ nix develop --command quest gate mir2llvm/tests/hosted/generate.sh
 
 Copy `.tmp/hosted.json` to the same relative path on each test host. Run the fixture as one module and as four parallel units at `-O2`, both plain and with AddressSanitizer (also UndefinedBehaviorSanitizer on C).
 The native binary prints the worker drop. The hosted process also checks the main thread's drop at exit.
+The fixture hashes a block with the library's SHA-256 steps. `run.sh` builds it also with the processor's instructions for them, whose answer has to be that of Rattle's interpreter.
 
 ```sh
 nix develop --command nix develop .#llvm --command quest gate mir2llvm/tests/hosted/run.sh
@@ -32,6 +45,7 @@ nix develop --command quest gate just llvm hosted
 ```
 
 The second command runs the C ABI and pthread checks in both modes, also part of `just ci`.
+The gate also compares a program with and without those instructions, looks for them in its code, and checks that it stops with the message above where they are missing: with `qemu-x86_64 -cpu qemu64` on x86-64 Linux, and everywhere by a feature that no processor has and by made-up answers of each probe.
 These exercise all 32 calls, including Linux socketpair and SCM_RIGHTS descriptor passing with FD_CLOEXEC and zero-fd-leak checks, plus 128 filenames read through a 25-byte buffer, as well as input bounds, mapping changes and thread-local destruction.
 
 The hosted example accepts `--allocator system`, `--allocator mimalloc:OBJECT`
@@ -50,5 +64,8 @@ standalone programs with `hosted = true` in its `snek.toml`. Rattle still proves
 the MIR of those executable builds. The lowering, LLVM output and this hosted
 runtime are tested only. `snek bench --hosted` instead generates an unproved
 benchmark driver and checks its output against recorded interpreter answers.
+Set `MIR2LLVM_HOSTED_FEATURES=+sha` (or `+sha2` on ARM64) to let such programs use those
+processor features, as `--features` does above. The set is part of each step's key and of
+the executable's. Helpers that `snek` builds for itself stay on the baseline.
 `[foreign]` crates remain on the native path for their image and axiom verdicts
 and cannot set `hosted = true`.

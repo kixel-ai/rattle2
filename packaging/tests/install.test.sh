@@ -46,10 +46,13 @@ echo "$*" >>"$LOG"
 [ "$1 $2 $3 $4 $6" = "--secure-protocol=TLSv1_2 --max-redirect=0 --server-response -q -O" ] || exit 2
 case $5 in
 */redirect-http/*) next=http://example.invalid/file ;;
-*/redirect-https/*) next=https://github.com/kixel-ai/snek/releases/latest/download/${5##*/} ;;
+*/redirect-https/* | */redirect-crlf/*) next=https://github.com/kixel-ai/snek/releases/latest/download/${5##*/} ;;
 */loop/*) next=$5 ;;
 */missing/*) echo '  HTTP/1.1 404 Not Found' >&2; exit 8 ;;
 *) exec cp "$RELEASES/${5#https://github.com/kixel-ai/snek/releases/}" "$7" ;;
+esac
+case $5 in
+*/redirect-crlf/*) printf '  HTTP/1.1 302 Found\r\n  Location: %s\r\n' "$next" >&2; exit 8 ;;
 esac
 printf '  HTTP/1.1 302 Found\n  location: %s\n' "$next" >&2
 exit 8
@@ -294,6 +297,10 @@ suite() {
 	ok "SNEK_DOWNLOAD_URL=$github/redirect-https///"
 	fetched "$github/redirect-https/SHA256SUMS"
 	fetched "$github/latest/download/snek-x86_64-linux.tar.gz"
+	installed 1.2.0 x86_64-linux
+	start "wget follows HTTPS redirects with CRLF headers"
+	path=$tmp/fake:$tmp/wget:$tmp/tools
+	ok "SNEK_DOWNLOAD_URL=$github/redirect-crlf"
 	installed 1.2.0 x86_64-linux
 	start "wget refuses HTTP redirects"
 	path=$tmp/fake:$tmp/wget:$tmp/tools

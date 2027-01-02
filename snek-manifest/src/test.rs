@@ -371,3 +371,36 @@ fn aliases_leave_hyphenated_mir_identifiers_whole() {
         "impl-T::extern-foo<U, bar>"
     );
 }
+
+#[test]
+fn glob_ends_cannot_overlap() {
+    for parent in ["", "rattle/"] {
+        let pattern = CratePattern::parse(&format!("{parent}foo*foo")).unwrap();
+        for child in ["foo", "fooo", "foofoo", "fooXfoo"] {
+            assert_eq!(
+                pattern.matches(&format!("{parent}{child}")),
+                child.len() >= 6
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_roots_translate_skips_once_and_reject_mixed_keys() {
+    for (key, pattern, skip) in [
+        ("", "rattle/*", "rattle/old"),
+        ("crates-dir = '.'", "*", "old"),
+        ("crates_dir = 'other'", "other/*", "other/old"),
+    ] {
+        let mut table = format!("{key}\nskipped = ['old']").parse().unwrap();
+        adapt_crates(&mut table).unwrap();
+        adapt_crates(&mut table).unwrap();
+        let root: Root = table.try_into().unwrap();
+        assert_eq!(root.crates, [pattern]);
+        assert_eq!(root.skipped, [skip.to_owned()].into());
+    }
+    for other in ["crates = ['x/*']", "crates_dir = 'x'"] {
+        let mut table = format!("crates-dir = 'x'\n{other}").parse().unwrap();
+        assert!(adapt_crates(&mut table).unwrap_err().contains("both"));
+    }
+}

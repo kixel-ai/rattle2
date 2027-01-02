@@ -72,9 +72,7 @@ fn execute(words: &[String]) -> Result<String, String> {
 
     match (words[0].as_str(), words.len()) {
         ("list", 2) => print::names(units),
-        ("program", 3..) => write(
-            vec![(String::from("program"), print::package(units, &hints, &words[2..], &mut Vec::new(), &mut Vec::new())?)],
-        ),
+        ("program", 3..) => write(vec![(String::from("program"), print::package(units, &hints, &words[2..], &[], &mut Vec::new(), &mut Vec::new())?)]),
         ("package", _) => {
             let end = words.iter().position(|it| it == "--").unwrap_or(0);
             if end < 6 || end % 3 != 0 || end + 1 == words.len() {

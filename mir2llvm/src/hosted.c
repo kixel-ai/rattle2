@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -17,6 +18,17 @@
 #include "hosted.h"
 #pragma GCC diagnostic error "-Wmissing-prototypes"
 
+#if defined(__x86_64__)
+#include <cpuid.h>
+#define FEATURES MIR2LLVM_X64_FEATURES
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#define FEATURES MIR2LLVM_ARM64_FEATURES
+#else
+#include <sys/auxv.h>
+#define FEATURES MIR2LLVM_ARM64_FEATURES
+#endif
+
 // The hosted ABI passes Linux's AT_FDCWD in an unsigned 32-bit slot.
 // Reject every other negative descriptor before a host can reinterpret it.
 static bool invalid_directory(unsigned fd) {
@@ -25,8 +37,6 @@ static bool invalid_directory(unsigned fd) {
 
 #ifdef __APPLE__
 #include <dirent.h>
-#include <stdio.h>
-#include <sys/sysctl.h>
 #include <sys/uio.h>
 #include <time.h>
 
@@ -783,7 +793,90 @@ static void inputs(size_t argc, char **argv, char **envp) {
   mir2llvm_inputs = bounds;
 }
 
+// What this processor and its system say of themselves. Compile this file for the target's baseline, or it may need what it tests for.
+#if defined(__x86_64__)
+struct processor {
+  unsigned leaf1_ecx, leaf7_ebx, extended_ecx, xcr0;
+};
+
+static struct processor processor(void) {
+  struct processor it = {0};
+  unsigned a, b, c, d;
+  if (__get_cpuid(1, &a, &b, &c, &d)) it.leaf1_ecx = c;
+  if (__get_cpuid_count(7, 0, &a, &b, &c, &d)) it.leaf7_ebx = b;
+  if (__get_cpuid(0x80000001, &a, &b, &c, &d)) it.extended_ecx = c;
+  // XGETBV is only there once the system has turned on XSAVE.
+  if (it.leaf1_ecx >> 27 & 1) __asm__("xgetbv" : "=a"(it.xcr0), "=d"(d) : "c"(0));
+  return it;
+}
+
+static unsigned features(struct processor it) {
+  bool sse3 = it.leaf1_ecx >> 0 & 1, pclmul = it.leaf1_ecx >> 1 & 1, ssse3 = it.leaf1_ecx >> 9 & 1;
+  bool sse4_1 = it.leaf1_ecx >> 19 & 1, sse4_2 = it.leaf1_ecx >> 20 & 1, movbe = it.leaf1_ecx >> 22 & 1;
+  bool popcnt = it.leaf1_ecx >> 23 & 1, aes = it.leaf1_ecx >> 25 & 1;
+  bool bmi = it.leaf7_ebx >> 3 & 1, bmi2 = it.leaf7_ebx >> 8 & 1, sha = it.leaf7_ebx >> 29 & 1;
+  bool lzcnt = it.extended_ecx >> 5 & 1;
+  // These use the YMM registers, which the system has to save as well as the XMM ones.
+  bool saved = (it.xcr0 & 6) == 6, avx = saved && it.leaf1_ecx >> 28 & 1;
+  bool f16c = avx && it.leaf1_ecx >> 29 & 1, fma = avx && it.leaf1_ecx >> 12 & 1, avx2 = avx && it.leaf7_ebx >> 5 & 1;
+#else
+struct processor {
+  bool has_aes, has_pmull, has_sha1, has_sha256;
+};
+
+#ifdef __APPLE__
+static bool says(const char *name) {
+  int value = 0;
+  size_t size = sizeof value;
+  return sysctlbyname(name, &value, &size, NULL, 0) == 0 && size == sizeof value && value == 1;
+}
+
+static struct processor processor(void) {
+  return (struct processor){
+      .has_aes = says("hw.optional.arm.FEAT_AES"), .has_pmull = says("hw.optional.arm.FEAT_PMULL"),
+      .has_sha1 = says("hw.optional.arm.FEAT_SHA1"), .has_sha256 = says("hw.optional.arm.FEAT_SHA256"),
+  };
+}
+#else
+static struct processor processor(void) {
+  unsigned long all = getauxval(AT_HWCAP);
+  return (struct processor){
+      .has_aes = all & HWCAP_AES, .has_pmull = all & HWCAP_PMULL,
+      .has_sha1 = all & HWCAP_SHA1, .has_sha256 = all & HWCAP_SHA2,
+  };
+}
+#endif
+
+static unsigned features(struct processor it) {
+  // LLVM's `aes` has the polynomial product too, and its `sha2` has SHA-1.
+  bool aes = it.has_aes && it.has_pmull, sha2 = it.has_sha1 && it.has_sha256;
+#endif
+  // One on the list without a test above doesn't compile.
+#define FOUND(bit, name, text) | (unsigned)name << bit
+  return 0 FEATURES(FOUND);
+#undef FOUND
+}
+
+// Ends a program that this processor can't run with what it lacks, and not at some instruction with SIGILL.
+static void require(unsigned needed, unsigned found) {
+  unsigned missing = needed & ~found;
+  if (!missing) return;
+#define LISTED(bit, name, text) ", " text
+  char list[sizeof FEATURES(LISTED) ", unknown"] = "", *end = list;
+#undef LISTED
+#define MISSING(bit, name, text) \
+  if (missing >> bit & 1) end = stpcpy(end, ", " text); \
+  missing &= ~(1u << bit);
+  FEATURES(MISSING)
+#undef MISSING
+  if (missing) stpcpy(end, ", unknown");
+  dprintf(STDERR_FILENO, "this program is compiled for processor features that this host lacks: %s\n", list + 2);
+  _exit(EXIT_FAILURE);
+}
+
 int main(int argc, char **argv, char **envp) {
+  // First, as even `mir2llvm_destroy_locals` can have any instruction that the program was compiled for.
+  require(mir2llvm_features, features(processor()));
   inputs(argc, argv, envp);
   if (pthread_key_create(&exit_key, destroy) != 0 || atexit(mir2llvm_destroy_locals) != 0) abort();
   return mir2llvm_main();

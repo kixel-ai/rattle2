@@ -145,6 +145,7 @@ fn a_folder_names_its_crate() {
         ("/x/My.Codec-2", "my_codec_2"),
         ("2fast", "fast"),
         ("std", "hello"),
+        ("bump", "bump"),
         ("match", "hello"),
         ("123", "hello"),
         ("été", "t"),

@@ -22,6 +22,14 @@ mod test;
 
 /// The headers of a library that C++ needs beside [`crate::files`].
 pub fn files(library: &Library) -> Result<Files, String> {
+    let abi = checked_abi(library)?;
+    Ok(vec![
+        (format!("include/{}.hpp", abi.prefix), header(&abi)),
+        ("include/snek/std.hpp".into(), runtime()),
+    ])
+}
+
+fn checked_abi(library: &Library) -> Result<Abi<'_>, String> {
     let abi = Abi::new(&library.api, &library.name)?;
     for (_, function) in abi.api.all() {
         for param in &function.params {
@@ -40,38 +48,42 @@ pub fn files(library: &Library) -> Result<Files, String> {
             }
         }
     }
-    Ok(vec![
-        (format!("include/{}.hpp", abi.prefix), header(&abi)),
-        ("include/snek/std.hpp".into(), runtime()),
-    ])
+    Ok(abi)
 }
 
 /// Whether constructing the value used after a callback throws would materialize a value that
 /// only the defining crate can construct. `first` follows the same fallback shape below, with
 /// `None` for an option and `Err` for a result, so neither of those inspects its skipped payload.
 fn contains_unconstructible_fallback(api: &crate::ir::Api, ty: &Type) -> bool {
+    // Only a top-level handle gets a constructor in the trampoline.
+    if let Type::Object(i) = ty {
+        let form = &api.objects[*i].form;
+        return !form.is_bytes() && *form != Form::String;
+    }
+    invalid_plain_fallback(api, ty)
+}
+
+fn invalid_plain_fallback(api: &crate::ir::Api, ty: &Type) -> bool {
     match ty {
         Type::Option(_) => false,
-        Type::Result(_, err) => contains_unconstructible_fallback(api, err),
-        Type::Tuple(all) => all
-            .iter()
-            .any(|it| contains_unconstructible_fallback(api, it)),
-        Type::Array(_, it) => contains_unconstructible_fallback(api, it),
+        Type::Result(_, err) => invalid_plain_fallback(api, err),
+        Type::Tuple(all) => all.iter().any(|it| invalid_plain_fallback(api, it)),
+        Type::Array(_, it) => invalid_plain_fallback(api, it),
         Type::Record(i) => {
             let record = &api.records[*i];
             record.opaque.is_some()
                 || record
                     .fields
                     .iter()
-                    .any(|it| contains_unconstructible_fallback(api, &it.ty))
+                    .any(|it| invalid_plain_fallback(api, &it.ty))
         }
-        Type::Enum(i) => api.enums[*i].variants.first().is_some_and(|variant| {
+        Type::Enum(i) => api.enums[*i].variants.first().is_none_or(|variant| {
             variant
                 .fields
                 .iter()
-                .any(|it| contains_unconstructible_fallback(api, &it.ty))
+                .any(|it| invalid_plain_fallback(api, &it.ty))
         }),
-        Type::Object(i) => !api.objects[*i].form.is_bytes() && api.objects[*i].form != Form::String,
+        Type::Object(_) => true,
         _ => false,
     }
 }
@@ -127,7 +139,7 @@ inline const bool {library}_abi_checked = [] {{
 
 /// What the C++ header declares, without its docs or any definition, for a review to read.
 pub fn outline(library: &Library) -> Result<String, String> {
-    let abi = Abi::new(&library.api, &library.name)?;
+    let abi = checked_abi(library)?;
     let declared = Writer::write(&abi).declared;
     let mut out = String::new();
     let mut rest = declared.as_str();

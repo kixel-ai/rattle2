@@ -74,6 +74,14 @@ typedef struct boundary_Slip_ref {
 
 static inline bool boundary_Slip_ref_is_some(boundary_Slip_ref it);
 
+typedef struct boundary_Drawer boundary_Drawer;
+
+typedef struct boundary_Drawer_ref {
+	uint64_t _snek_opaque[4];
+} boundary_Drawer_ref;
+
+static inline bool boundary_Drawer_ref_is_some(boundary_Drawer_ref it);
+
 typedef struct boundary_Shelf boundary_Shelf;
 
 typedef struct boundary_Shelf_ref {
@@ -150,16 +158,6 @@ static inline size_t boundary_String_ref_len(boundary_String_ref it);
 
 BOUNDARY_MUST_USE snek_status boundary_String_ref_hold(boundary_String_ref self, boundary_hold *held);
 
-typedef struct boundary_Vec_Sample boundary_Vec_Sample;
-
-typedef struct boundary_Vec_Sample_ref {
-	uint64_t _snek_opaque[4];
-} boundary_Vec_Sample_ref;
-
-static inline bool boundary_Vec_Sample_ref_is_some(boundary_Vec_Sample_ref it);
-
-static inline size_t boundary_Vec_Sample_ref_len(boundary_Vec_Sample_ref it);
-
 typedef struct boundary_Vec_u32 boundary_Vec_u32;
 
 typedef struct boundary_Vec_u32_ref {
@@ -171,6 +169,16 @@ static inline bool boundary_Vec_u32_ref_is_some(boundary_Vec_u32_ref it);
 static inline size_t boundary_Vec_u32_ref_len(boundary_Vec_u32_ref it);
 
 BOUNDARY_MUST_USE snek_status boundary_Vec_u32_ref_hold(boundary_Vec_u32_ref self, boundary_hold *held);
+
+typedef struct boundary_Vec_Sample boundary_Vec_Sample;
+
+typedef struct boundary_Vec_Sample_ref {
+	uint64_t _snek_opaque[4];
+} boundary_Vec_Sample_ref;
+
+static inline bool boundary_Vec_Sample_ref_is_some(boundary_Vec_Sample_ref it);
+
+static inline size_t boundary_Vec_Sample_ref_len(boundary_Vec_Sample_ref it);
 
 typedef struct boundary_Vec_Acked boundary_Vec_Acked;
 
@@ -249,6 +257,11 @@ enum {
 	BOUNDARY_FAULT_HEAVY = 5,
 };
 
+typedef int32_t boundary_Sole;
+enum {
+	BOUNDARY_SOLE_HERE = 0,
+};
+
 typedef int32_t boundary_NoCode_tag;
 enum {
 	BOUNDARY_NOCODE_LENGTH = 0,
@@ -305,6 +318,16 @@ typedef struct boundary_option_Column {
 	boundary_Column value;
 } boundary_option_Column;
 
+typedef struct boundary_Pane {
+	uint16_t width;
+	uint32_t height;
+} boundary_Pane;
+
+typedef struct boundary_option_Pane {
+	bool some;
+	boundary_Pane value;
+} boundary_option_Pane;
+
 typedef struct boundary_Sample {
 	bool is_last;
 	uint64_t at;
@@ -315,6 +338,16 @@ typedef struct boundary_option_Sample {
 	bool some;
 	boundary_Sample value;
 } boundary_option_Sample;
+
+typedef struct boundary_Sash {
+	boundary_option_Pane left;
+	boundary_Pane right;
+} boundary_Sash;
+
+typedef struct boundary_option_Sash {
+	bool some;
+	boundary_Sash value;
+} boundary_option_Sash;
 
 typedef struct boundary_Signal_Level {
 	uint32_t _0;
@@ -588,6 +621,20 @@ BOUNDARY_MUST_USE snek_status boundary_Slip_get_written_stamp(boundary_Slip_ref 
 
 BOUNDARY_MUST_USE snek_status boundary_Slip_clone(boundary_Slip_ref self, boundary_Slip **out);
 
+void boundary_Drawer_free(boundary_Drawer *self);
+
+BOUNDARY_MUST_USE snek_status boundary_Drawer_as_ref(const boundary_Drawer *self, boundary_Drawer_ref *out);
+
+BOUNDARY_MUST_USE snek_status boundary_Drawer_from_fields(boundary_String *label, boundary_Vec_u32 *pages, boundary_option_Sash sash, boundary_Drawer **out);
+
+BOUNDARY_MUST_USE snek_status boundary_Drawer_get_label(boundary_Drawer_ref self, boundary_String_ref *out);
+
+BOUNDARY_MUST_USE snek_status boundary_Drawer_get_pages(boundary_Drawer_ref self, boundary_Vec_u32_ref *out);
+
+BOUNDARY_MUST_USE snek_status boundary_Drawer_get_sash(boundary_Drawer_ref self, boundary_option_Sash *out);
+
+BOUNDARY_MUST_USE snek_status boundary_Drawer_into_fields(boundary_Drawer *self, boundary_String **out0, boundary_Vec_u32 **out1, boundary_option_Sash *out2);
+
 void boundary_Shelf_free(boundary_Shelf *self);
 
 BOUNDARY_MUST_USE snek_status boundary_Shelf_as_ref(const boundary_Shelf *self, boundary_Shelf_ref *out);
@@ -712,20 +759,6 @@ BOUNDARY_MUST_USE snek_status boundary_String_eq(boundary_String_ref self, bound
 
 BOUNDARY_MUST_USE snek_status boundary_String_hash(boundary_String_ref self, uint64_t *out);
 
-void boundary_Vec_Sample_free(boundary_Vec_Sample *self);
-
-BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_as_ref(const boundary_Vec_Sample *self, boundary_Vec_Sample_ref *out);
-
-BOUNDARY_MUST_USE boundary_Vec_Sample *boundary_Vec_Sample_new(size_t room);
-
-BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_push(boundary_Vec_Sample *self, boundary_Sample item);
-
-BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_pop(boundary_Vec_Sample *self, boundary_option_Sample *out);
-
-BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_get(boundary_Vec_Sample_ref self, size_t index, boundary_Sample *out);
-
-BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_clone(boundary_Vec_Sample_ref self, boundary_Vec_Sample **out);
-
 void boundary_Vec_u32_free(boundary_Vec_u32 *self);
 
 BOUNDARY_MUST_USE snek_status boundary_Vec_u32_as_ref(const boundary_Vec_u32 *self, boundary_Vec_u32_ref *out);
@@ -739,6 +772,20 @@ BOUNDARY_MUST_USE snek_status boundary_Vec_u32_clone(boundary_Vec_u32_ref self, 
 BOUNDARY_MUST_USE snek_status boundary_Vec_u32_eq(boundary_Vec_u32_ref self, boundary_Vec_u32_ref other, bool *out);
 
 BOUNDARY_MUST_USE snek_status boundary_Vec_u32_hash(boundary_Vec_u32_ref self, uint64_t *out);
+
+void boundary_Vec_Sample_free(boundary_Vec_Sample *self);
+
+BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_as_ref(const boundary_Vec_Sample *self, boundary_Vec_Sample_ref *out);
+
+BOUNDARY_MUST_USE boundary_Vec_Sample *boundary_Vec_Sample_new(size_t room);
+
+BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_push(boundary_Vec_Sample *self, boundary_Sample item);
+
+BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_pop(boundary_Vec_Sample *self, boundary_option_Sample *out);
+
+BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_get(boundary_Vec_Sample_ref self, size_t index, boundary_Sample *out);
+
+BOUNDARY_MUST_USE snek_status boundary_Vec_Sample_clone(boundary_Vec_Sample_ref self, boundary_Vec_Sample **out);
 
 void boundary_Vec_Acked_free(boundary_Vec_Acked *self);
 
@@ -969,6 +1016,12 @@ BOUNDARY_MUST_USE snek_status boundary_slip(const boundary_Bytes *bytes, boundar
 BOUNDARY_MUST_USE snek_status boundary_slip_number(boundary_Slip *slip, uint64_t *out);
 
 BOUNDARY_MUST_USE bool boundary_weighed(uint16_t grams, boundary_Weight *out, boundary_Fault *err);
+
+BOUNDARY_MUST_USE snek_status boundary_drawer_number(boundary_Drawer_ref it, uint64_t *out);
+
+uint64_t boundary_sash_number(boundary_Sash it);
+
+uint64_t boundary_sole_number(boundary_Sole it);
 
 BOUNDARY_MUST_USE snek_status boundary_add_sample(boundary_Vec_Sample *samples, boundary_Sample sample);
 

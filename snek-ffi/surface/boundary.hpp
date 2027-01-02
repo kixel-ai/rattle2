@@ -18,6 +18,8 @@ class Bag;
 struct Bag_ref;
 class Slip;
 struct Slip_ref;
+class Drawer;
+struct Drawer_ref;
 class Shelf;
 struct Shelf_ref;
 class Message;
@@ -33,10 +35,10 @@ struct Bytes_ref;
 struct Bytes_mut;
 class String;
 struct String_ref;
-class Vec_Sample;
-struct Vec_Sample_ref;
 class Vec_u32;
 struct Vec_u32_ref;
+class Vec_Sample;
+struct Vec_Sample_ref;
 class Vec_Acked;
 struct Vec_Acked_ref;
 class Vec_Stamp;
@@ -203,6 +205,26 @@ public:
 	Slip_ref as_ref() const && = delete;
 	[[nodiscard]] static ::boundary::Slip new_blank();
 	[[nodiscard]] static ::boundary::Slip new_written(const ::boundary::Bytes &to, ::boundary_Stamp stamp);
+};
+struct Drawer_ref : ::boundary_Drawer_ref {
+	explicit Drawer_ref(const ::boundary_Drawer_ref &raw) noexcept : ::boundary_Drawer_ref(raw) {}
+	::std::optional<::boundary::String_ref> get_label() const;
+	::boundary::Vec_u32_ref get_pages() const;
+	::boundary_option_Sash get_sash() const;
+};
+class Drawer : public ::snek::handle<Drawer, ::boundary_Drawer, ::boundary_Drawer_free> {
+	friend struct ::snek::detail::factory;
+	explicit Drawer(::boundary_Drawer *c_raw) noexcept : ::snek::handle<Drawer, ::boundary_Drawer, ::boundary_Drawer_free>(c_raw) {}
+public:
+	Drawer_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Drawer_ref c_ok{};
+		auto c_status = ::boundary_Drawer_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Drawer::as_ref", ::boundary_status_message);
+		return Drawer_ref(c_ok);
+	}
+	Drawer_ref as_ref() const && = delete;
+	[[nodiscard]] static ::boundary::Drawer from_fields(::std::optional<::boundary::String> &&label, ::boundary::Vec_u32 &&pages, ::boundary_option_Sash sash);
+	[[nodiscard]] ::std::tuple<::std::optional<::boundary::String>, ::boundary::Vec_u32, ::boundary_option_Sash> into_fields() &&;
 };
 struct Shelf_ref : ::boundary_Shelf_ref {
 	explicit Shelf_ref(const ::boundary_Shelf_ref &raw) noexcept : ::boundary_Shelf_ref(raw) {}
@@ -395,27 +417,6 @@ public:
 	}
 	template<class R> requires (::std::ranges::range<R> && !::std::ranges::borrowed_range<R>) static ::std::optional<String_ref> view(R &&) = delete;
 };
-struct Vec_Sample_ref : ::boundary_Vec_Sample_ref {
-	explicit Vec_Sample_ref(const ::boundary_Vec_Sample_ref &raw) noexcept : ::boundary_Vec_Sample_ref(raw) {}
-	::std::size_t size() const noexcept { return ::boundary_Vec_Sample_ref_len(*this); }
-	::boundary_Sample get(size_t index) const;
-	[[nodiscard]] ::boundary::Vec_Sample clone() const;
-};
-class Vec_Sample : public ::snek::handle<Vec_Sample, ::boundary_Vec_Sample, ::boundary_Vec_Sample_free> {
-	friend struct ::snek::detail::factory;
-	explicit Vec_Sample(::boundary_Vec_Sample *c_raw) noexcept : ::snek::handle<Vec_Sample, ::boundary_Vec_Sample, ::boundary_Vec_Sample_free>(c_raw) {}
-public:
-	Vec_Sample_ref as_ref() const & SNEK_LIFETIMEBOUND {
-		::boundary_Vec_Sample_ref c_ok{};
-		auto c_status = ::boundary_Vec_Sample_as_ref(this->c_raw(), &c_ok);
-		::snek::detail::check(c_status, "Vec_Sample::as_ref", ::boundary_status_message);
-		return Vec_Sample_ref(c_ok);
-	}
-	Vec_Sample_ref as_ref() const && = delete;
-	[[nodiscard]] static ::boundary::Vec_Sample new_(size_t room);
-	void push(::boundary_Sample item);
-	::boundary_option_Sample pop();
-};
 struct Vec_u32_ref : ::boundary_Vec_u32_ref {
 	explicit Vec_u32_ref(const ::boundary_Vec_u32_ref &raw) noexcept : ::boundary_Vec_u32_ref(raw) {}
 	::std::size_t size() const noexcept { return ::boundary_Vec_u32_ref_len(*this); }
@@ -437,6 +438,27 @@ public:
 	static Vec_u32_ref view(::std::span<const uint32_t> own) noexcept { return Vec_u32_ref(::boundary_Vec_u32_view(own.data(), own.size())); }
 	template<class R> requires (::std::ranges::range<R> && !::std::ranges::borrowed_range<R>) static Vec_u32_ref view(R &&) = delete;
 	[[nodiscard]] static ::boundary::Vec_u32 zeroed(size_t len);
+};
+struct Vec_Sample_ref : ::boundary_Vec_Sample_ref {
+	explicit Vec_Sample_ref(const ::boundary_Vec_Sample_ref &raw) noexcept : ::boundary_Vec_Sample_ref(raw) {}
+	::std::size_t size() const noexcept { return ::boundary_Vec_Sample_ref_len(*this); }
+	::boundary_Sample get(size_t index) const;
+	[[nodiscard]] ::boundary::Vec_Sample clone() const;
+};
+class Vec_Sample : public ::snek::handle<Vec_Sample, ::boundary_Vec_Sample, ::boundary_Vec_Sample_free> {
+	friend struct ::snek::detail::factory;
+	explicit Vec_Sample(::boundary_Vec_Sample *c_raw) noexcept : ::snek::handle<Vec_Sample, ::boundary_Vec_Sample, ::boundary_Vec_Sample_free>(c_raw) {}
+public:
+	Vec_Sample_ref as_ref() const & SNEK_LIFETIMEBOUND {
+		::boundary_Vec_Sample_ref c_ok{};
+		auto c_status = ::boundary_Vec_Sample_as_ref(this->c_raw(), &c_ok);
+		::snek::detail::check(c_status, "Vec_Sample::as_ref", ::boundary_status_message);
+		return Vec_Sample_ref(c_ok);
+	}
+	Vec_Sample_ref as_ref() const && = delete;
+	[[nodiscard]] static ::boundary::Vec_Sample new_(size_t room);
+	void push(::boundary_Sample item);
+	::boundary_option_Sample pop();
 };
 struct Vec_Acked_ref : ::boundary_Vec_Acked_ref {
 	explicit Vec_Acked_ref(const ::boundary_Vec_Acked_ref &raw) noexcept : ::boundary_Vec_Acked_ref(raw) {}
@@ -611,6 +633,9 @@ size_t put(::boundary::Bag &bag, ::boundary::Bytes_ref thing);
 [[nodiscard]] ::boundary::Slip slip(const ::boundary::Bytes &bytes);
 uint64_t slip_number(::boundary::Slip &&slip);
 [[nodiscard]] ::std::expected<::boundary_Weight, ::boundary_Fault> weighed(uint16_t grams);
+uint64_t drawer_number(::boundary::Drawer_ref it);
+uint64_t sash_number(::boundary_Sash it);
+uint64_t sole_number(::boundary_Sole it);
 void add_sample(::boundary::Vec_Sample &samples, ::boundary_Sample sample);
 [[nodiscard]] ::boundary::Vec_Sample chosen(::boundary::Vec_Sample &&samples, const ::snek::callback<::boundary_option_Sample(::boundary_Sample, ::boundary_tuple_u8_array_u8_2)> &choose);
 [[nodiscard]] ::std::tuple<uint32_t, ::boundary::Bytes, ::boundary_result_usize_usize> coded(::boundary::Bytes_ref bytes, ::boundary_array_u8_4 key, size_t room);

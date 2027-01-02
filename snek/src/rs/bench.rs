@@ -35,10 +35,10 @@ pub struct Bench {
     /// Fail if any port's instruction count grows by more than PCT percent
     #[arg(long, requires = "base", conflicts_with = "wall", value_name = "PCT", value_parser = percent)]
     max_regression: Option<f64>,
-    /// Admit a new benchmark by exact port name (repeatable)
+    /// Admit a new benchmark by CRATE::BENCH or unique BENCH (repeatable)
     #[arg(long, requires = "max_regression", value_name = "BENCH")]
     allow_new: Vec<String>,
-    /// Give one benchmark a reviewed higher limit (repeatable)
+    /// Give CRATE::BENCH or unique BENCH a reviewed higher limit (repeatable)
     #[arg(long, requires = "max_regression", value_name = "BENCH=PCT", value_parser = waiver)]
     allow_regression: Vec<(String, f64)>,
     /// Also compare the ports with those of this commit
@@ -141,6 +141,10 @@ pub(super) fn targets<'a>(
 }
 
 pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
+    ensure!(
+        cfg!(target_os = "linux"),
+        "snek rs bench requires Linux for size -A"
+    );
     let permanent = PERMANENT.map(str::to_owned);
     let selected = if words.permanent {
         &permanent[..]
@@ -654,30 +658,38 @@ impl Report {
                 .iter()
                 .map(|(n, pct)| (n, Some(*pct))),
         ) {
+            let mut matches = self.benchmarks.iter().filter(|row| {
+                row.benchmark == *name
+                    || name
+                        .strip_prefix(&row.name)
+                        .and_then(|rest| rest.strip_prefix("::"))
+                        == Some(&row.benchmark)
+            });
+            let Some(row) = matches.next() else {
+                anyhow::bail!("no benchmark matches allowance for {name}");
+            };
             ensure!(
-                exceptions.insert(name, pct).is_none(),
-                "duplicate allowance for {name}"
+                matches.next().is_none(),
+                "ambiguous allowance for {name}, specify CRATE::BENCH"
             );
             ensure!(
-                self.benchmarks
-                    .iter()
-                    .filter(|row| row.benchmark == *name)
-                    .count()
-                    == 1,
-                "allowance for {name} must match exactly one benchmark"
+                exceptions
+                    .insert((&row.name, &row.benchmark), pct)
+                    .is_none(),
+                "duplicate allowance for {name}"
             );
         }
         let mut failed = String::new();
         for row in &self.benchmarks {
             let name = &row.benchmark;
-            let allowance = exceptions.get(name);
+            let allowance = exceptions.get(&(&row.name, name));
             let Some(base) = &row.other else {
                 if allowance == Some(&None) {
                     eprintln!("allowed new benchmark {name}");
                 } else {
                     writeln!(
                         failed,
-                        "{} {name} missing from {commit} (use --allow-new '{name}')",
+                        "{0} {name} missing from {commit} (use --allow-new '{0}::{name}')",
                         row.name
                     )?;
                 }

@@ -41,7 +41,7 @@ Implementation steps:
 ## Related
 
 - [Extract snek-ffi-publish from snek/src](/quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md) - remaining `m20`-gated extraction of `snek/src/ffi_publish.rs`
-- [Fix audit soundness bugs and consolidate single-source-of-truth helpers](/quest/m9/fix-audit-soundness-and-single-source-of-truth.md) - sibling `snek-manifest` / `snek-semver` consolidation
+- [Fix audit soundness bugs and consolidate single-source-of-truth helpers](https://github.com/kixel-ai/snek/pull/922) - sibling `snek-manifest` / `snek-semver` consolidation
 - [Unify proven snek_runner across x86-64/ARM64/macOS and retire duplicate Rust decider](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - separate consolidation of proof planning/replay
 
 ## Hosts

@@ -91,14 +91,12 @@ fn record_on(repo: &Repo, names: &[String], arch: &str, os: &str) -> Result<()> 
             })
             .collect::<Result<_>>()?
     };
-    ensure!(
-        !selected.is_empty(),
-        "snek record matched no crates with interpreter cases or oracle answers"
-    );
+    let (example, _) = selected
+        .first()
+        .context("snek record matched no crates with interpreter cases or oracle answers")?;
     let chooser = repo.root.join("record/choose.py");
     let manual = format!(
-        "add `FUNCTION HEX miri` lines to {}/CRATE/{} and run `snek prove --write CRATE`",
-        repo.crates_dir,
+        "add `FUNCTION HEX miri` lines to {example}/{} and run `snek prove --write {example}`",
         cases::PATH
     );
     ensure!(

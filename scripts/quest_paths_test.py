@@ -62,6 +62,15 @@ def edit(path, old, new):
 
 
 class Patterns(unittest.TestCase):
+    def test_crate_glob_ends_do_not_overlap(self):
+        for leaf, wanted in [("foo", False), ("foofoo", True), ("foo-bar-foo", True)]:
+            self.assertEqual(Checkout.crate_pattern_matches(f"rattle/{leaf}", "rattle/foo*foo"), wanted)
+
+    def test_crate_globs_skip_hidden_and_build_folders(self):
+        for leaf in [".fixtures", "target", ""]:
+            self.assertFalse(Checkout.crate_pattern_matches(f"rattle/{leaf}", "rattle/*"))
+        self.assertTrue(Checkout.crate_pattern_matches("rattle/targets", "rattle/*"))
+
     def test_what_one_covers(self):
         for wide, narrow, wanted in [
             ("a/**", "a/b/c", True),

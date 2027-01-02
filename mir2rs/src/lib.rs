@@ -60,15 +60,14 @@ const DOC_LINTS: &str = "#![allow(rustdoc::all)]\n";
 fn module(items: &str) -> String {
     let guard = include_str!("../../mir2rs-rt/src/guard.rs");
     format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\n\nuse crate::{{rt, simd}};\nuse simd::BUILD as SET;\n\n\
+        "// Written by mir2rs. Don't edit it.\n{LINTS}#![allow(clippy::undocumented_unsafe_blocks)]\nuse crate::{{rt, simd}};\nuse simd::BUILD as SET;\n\
          #[cfg(not(any(target_pointer_width = \"32\", target_pointer_width = \"64\")))]\n\
          compile_error!(\"mir2rs requires 32-bit or 64-bit pointers\");\n\
          #[cfg(all(target_arch = \"x86\", not(target_feature = \"sse2\")))]\n\
-         compile_error!(\"mir2rs requires SSE2 on 32-bit x86 to avoid x87 double rounding\");\n\n\
-         {guard}\n\
-         const _: () = {{\n    let align = align_of::<u64>();\n    \
-         assert!(matches!((size_of::<usize>(), align), (4, 4 | 8) | (8, 8)), \"unsupported mir2rs target layout\");\n    \
-         rt::check_layout::<u64>(8, align);\n    rt::check_layout::<f64>(8, align);\n}};\n\n{items}"
+         compile_error!(\"mir2rs requires SSE2 on 32-bit x86 to avoid x87 double rounding\");\n\
+         {guard}const _: () = {{\nlet align = align_of::<u64>();\n\
+         assert!(matches!((size_of::<usize>(), align), (4, 4 | 8) | (8, 8)), \"unsupported mir2rs target layout\");\n\
+         rt::check_layout::<u64>(8, align);\nrt::check_layout::<f64>(8, align);\n}};\n{items}"
     )
 }
 

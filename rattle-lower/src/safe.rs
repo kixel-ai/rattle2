@@ -7,7 +7,7 @@ use crate::mono::{CallTarget, ConstantTarget, DispatchArm, DispatchId, Validated
 use rattle_ir::arms::Instance;
 use rattle_ir::interface::{self, Form, Impl, Interface, NON_ZERO, RANGE, Shape, Variant};
 use rattle_ir::layout::{Abi, Layout};
-use rattle_ir::surface::{STRING, Surface, VEC};
+use rattle_ir::surface::{LINEAR, STRING, Surface, VEC, ValueShape};
 use rattle_ir::types::{Id, Result, Type, Types};
 use rattle_ir::unwind::RefUnwindSafety;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -16,8 +16,6 @@ use std::rc::Rc;
 /// The allocator of a `Vec` that crosses. Rust frees its block, so this has to be the one that `rt` has.
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
-
-const LINEAR: &str = "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`";
 
 /// What a public type of the crate is in Rust.
 #[derive(Debug, Clone)]
@@ -676,17 +674,10 @@ impl<'p> Builder<'_, 'p> {
             .types
             .get(&path)
             .ok_or_else(|| format!("{path} isn't a public type of the crate"))?;
-        if self.for_rust
-            && let Some(it) = shape.generics.first()
-        {
-            return Err(format!(
-                "no translation for its generic parameter or bound `{it}`"
-            ));
-        }
-        if self.for_rust
-            && let Some(field) = shape.exposed.first()
-        {
-            return Err(format!("its invariant mentions its public field `{field}`"));
+        match shape.value_shape(self.for_rust) {
+            ValueShape::Refused(error) => return Err(error),
+            ValueShape::Opaque(reason) => return Ok(Kind::Opaque(reason)),
+            ValueShape::Value => {}
         }
         if let Some(variants) = &shape.variants {
             return Ok(match self.value(id, &path, shape, variants) {
@@ -695,9 +686,6 @@ impl<'p> Builder<'_, 'p> {
                 Err(error) if !self.for_rust => Kind::Opaque(Some(error)),
                 Err(error) => return Err(error),
             });
-        }
-        if shape.fields.is_empty() || shape.fields.iter().any(|it| !it.is_public) {
-            return Ok(Kind::Opaque(None));
         }
         let is_tuple = shape.fields[0].name == "0";
         let only = Variant {
@@ -723,27 +711,6 @@ impl<'p> Builder<'_, 'p> {
             "" => "it".to_string(),
             _ => format!("its variant `{variant}`"),
         };
-        if shape.has_owns {
-            return Err("its own `Owns` can be an invariant, which safe Rust could break".into());
-        }
-        for variant in variants {
-            if let Some(ghost) = variant.ghosts.first() {
-                return Err(format!(
-                    "{} has the invariant `{ghost}`, which safe Rust could break",
-                    whole(&variant.name)
-                ));
-            }
-        }
-        let is_copy = self.is_copy(id)?;
-        match &shape.drop {
-            _ if is_copy => {}
-            None => return Err(LINEAR.into()),
-            // Rust then drops what each field has, as this does.
-            Some(_) if shape.is_derived_drop => {}
-            Some(_) => {
-                return Err("it has a destructor of its own, which Rust wouldn't run".into());
-            }
-        }
         let own = self.types.variants(path, &[])?;
         if own.len() != variants.len() || own.is_empty() {
             return Err(format!("its MIR has {} variants", own.len()));
@@ -768,15 +735,7 @@ impl<'p> Builder<'_, 'p> {
                 let (ty, docs) = (&field.ty, field.docs.clone());
                 let field = &field.name;
                 let refused = |error: String| format!("{}: {error}", part(&variant.name, field));
-                let surface = Surface::read_for_rust(ty, None).map_err(refused)?;
-                if surface.has_reference() || matches!(surface, Surface::Callback(_)) {
-                    let place = if shape.variants.is_some() {
-                        "an enum"
-                    } else {
-                        "a struct"
-                    };
-                    return Err(refused(format!("no translation for `{ty}` in {place}")));
-                }
+                let surface = shape.field_surface(ty).map_err(refused)?;
                 self.check(&surface, own).map_err(refused)?;
                 markers[0] &= self.is_marked(&surface, own, true)?;
                 markers[1] &= self.is_marked(&surface, own, false)?;

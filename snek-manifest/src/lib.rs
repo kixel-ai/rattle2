@@ -1,4 +1,6 @@
-//! Repository and crate manifests. No translation or filesystem dependencies.
+//! Repository and crate manifests and crate discovery.
+mod discovery;
+pub use discovery::{PARTS, adapt_crates, discover, discover_tree, index_crates, is_skipped};
 extern crate alloc;
 mod aliases;
 mod digest;
@@ -155,7 +157,7 @@ pub struct External {
 
 /// The folder with the crates of a repository that says no other.
 pub fn crates() -> Vec<String> {
-    ["rattle/*".to_owned()].into()
+    vec![format!("{}/*", crates_dir())]
 }
 
 /// The historical default directory, retained for command helpers that need a staging base.
@@ -231,10 +233,14 @@ impl CratePattern {
                 prefix,
                 suffix,
             } => {
-                let Some((got_parent, child)) = path.rsplit_once('/') else {
-                    return parent.is_empty() && path.starts_with(prefix) && path.ends_with(suffix);
-                };
-                got_parent == parent && child.starts_with(prefix) && child.ends_with(suffix)
+                let (got_parent, child) = path.rsplit_once('/').unwrap_or(("", path));
+                got_parent == parent
+                    && !child.is_empty()
+                    && !child.starts_with('.')
+                    && child != "target"
+                    && child
+                        .strip_prefix(prefix)
+                        .is_some_and(|rest| rest.ends_with(suffix))
             }
         }
     }
@@ -252,10 +258,7 @@ pub fn normalize_name(raw: &str) -> Result<String, String> {
         .next()
         .is_some_and(|it| it == '_' || it.is_ascii_lowercase())
         && chars.all(|it| it == '_' || it.is_ascii_lowercase() || it.is_ascii_digit());
-    const LIBRARY: [&str; 8] = [
-        "access", "alloc", "arena", "core", "global", "heap", "os", "std",
-    ];
-    if !valid || name == "_" || LIBRARY.iter().any(|it| *it == name) {
+    if !valid || name == "_" || rattle_ir::stdlib::names().contains(&name.as_str()) {
         return Err(format!("invalid crate name {raw:?}"));
     }
     Ok(name)

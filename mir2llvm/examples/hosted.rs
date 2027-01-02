@@ -3,6 +3,9 @@
 //!
 //! `--facts all` is only for a program that Rattle proved, or for a measurement whose answers something checks.
 //!
+//! `--features +sha,+avx2` lets the code use those, and the program then tests for them at its start. `--cpu NAME` stands for the
+//! features of that processor that we have by name, and for nothing else that LLVM knows of it, as the program couldn't test for that.
+//!
 //! `--musl ROOT` links a static executable that needs no library or loader of the host. ROOT is a folder with musl's `include` and
 //! `lib`, with `lib/libclang_rt.builtins.a`, and with `lib/malloc.o`, an allocator, as `MIR2LLVM_MUSL` in that shell.
 
@@ -20,6 +23,7 @@ fn main() -> Result<(), String> {
     let mut args = args.as_slice();
     let (mut plain, mut level, mut musl, mut lto_name, mut allocator_name) =
         (false, 2, None, None, None);
+    let (mut cpu, mut features) = ("", "");
     let mut options = NativeOptions::new(NativeTarget::host().ok_or("unsupported host")?);
     while let [flag, rest @ ..] = args {
         let Some(name) = flag.to_str().filter(|it| it.starts_with("--")) else {
@@ -47,7 +51,8 @@ fn main() -> Result<(), String> {
         let word = value.to_str().unwrap_or_default();
         match name {
             "--musl" => musl = Some(Path::new(value)),
-            "--cpu" => options.machine = Machine::parse(options.target(), word, "")?,
+            "--cpu" => cpu = value.to_str().ok_or("invalid --cpu")?,
+            "--features" => features = value.to_str().ok_or("invalid --features")?,
             "--level" => level = word.parse().map_err(|_| "a level is from 0 to 3")?,
             "--lto" => {
                 lto_name = Some(match word {
@@ -67,9 +72,10 @@ fn main() -> Result<(), String> {
             _ => return Err(format!("there is no {name}")),
         }
     }
+    options.machine = Machine::parse(options.target(), cpu, features)?.over_baseline();
     let sanitized = options.is_sanitized;
     let [source, entry, count, output, libraries @ ..] = args else {
-        return Err("usage: hosted [--asan] [--program] [--musl ROOT] [--allocator system|mimalloc[:OBJECT]|heap[:OBJECT]] [--lto none|thin] [--cpu NAME] [--level 0-3] [--facts all|none] PROGRAM.json CRATE::main UNITS OUTPUT [LIBRARY...]".into());
+        return Err("usage: hosted [--asan] [--program] [--musl ROOT] [--allocator system|mimalloc[:OBJECT]|heap[:OBJECT]] [--lto none|thin] [--cpu NAME] [--features LIST] [--level 0-3] [--facts all|none] PROGRAM.json CRATE::main UNITS OUTPUT [LIBRARY...]".into());
     };
     let entry = entry.to_str().ok_or("invalid function name")?;
     let count: NonZeroUsize = count

@@ -12,7 +12,85 @@ use std::path::Path;
 use std::process::Command;
 
 /// What nextest does in Miri. Its report says how many tests of each crate passed.
-const CONFIG: &str = ".config/nextest.toml";
+pub const CONFIG: &str = ".config/nextest.toml";
+
+/// The name of our wrapper there.
+const SLOT: &str = "snek-interpreter";
+
+/// What a rule of nextest's `scripts` starts an interpreter with, to list tests and to run one.
+const WRAPPERS: [&str; 2] = ["list-wrapper", "run-wrapper"];
+
+/// The text of a configuration of nextest, with which each interpreter first takes one of the `interpreters` slots in `slots`.
+/// `--test-threads` can't bound them all. To list tests, nextest starts two for each test program, and as many programs at once as there
+/// are cores, and these have the most memory. Someone's own `--test-threads` may also be more than what the gate reserved.
+pub fn configuration(
+    own: &str,
+    slots: &Path,
+    interpreters: usize,
+    store: Option<&Path>,
+) -> Result<String> {
+    let mut all: toml::Table = toml::from_str(own).context("nextest's configuration")?;
+    let profiles = all.get("profile").and_then(toml::Value::as_table);
+    let rules = profiles.into_iter().flat_map(toml::Table::values);
+    let mut rules = rules
+        .filter_map(|it| it.get("scripts")?.as_array())
+        .flatten();
+    ensure!(
+        !rules.any(|it| WRAPPERS.iter().any(|name| it.get(name).is_some())),
+        "nextest's configuration has a wrapper script, which would replace the one that bounds Miri's interpreters"
+    );
+    let text = |it: &Path| {
+        let it = it.to_str().map(str::to_owned);
+        it.context("nextest needs paths in UTF-8")
+    };
+    let snek = std::env::current_exe().context("can't tell where `snek` is")?;
+    let command = [
+        text(&snek)?,
+        crate::heavy::ENTER.to_owned(),
+        text(slots)?,
+        interpreters.to_string(),
+    ];
+    let experimental = all
+        .entry("experimental")
+        .or_insert_with(|| toml::Value::Array(Vec::new()));
+    let experimental = experimental.as_array_mut();
+    let experimental = experimental.context("nextest's `experimental` isn't a list")?;
+    if !experimental
+        .iter()
+        .any(|it| it.as_str() == Some("wrapper-scripts"))
+    {
+        experimental.push("wrapper-scripts".into());
+    }
+    let wrapper = table(table(&mut all, "scripts")?, "wrapper")?;
+    let script = table(wrapper, SLOT)?;
+    script.insert("command".to_owned(), command.to_vec().into());
+    // That is `cargo miri` itself.
+    script.insert("target-runner".to_owned(), "within-wrapper".into());
+    // Every profile has what the default one has.
+    let profile = table(table(&mut all, "profile")?, "default")?;
+    let rules = profile
+        .entry("scripts")
+        .or_insert_with(|| toml::Value::Array(Vec::new()));
+    let wrappers = WRAPPERS.map(|it| (it.to_owned(), SLOT.into()));
+    let mut rule: toml::Table = wrappers.into_iter().collect();
+    rule.insert("filter".to_owned(), "all()".into());
+    let rules = rules.as_array_mut();
+    rules
+        .context("nextest's `scripts` isn't a list")?
+        .push(rule.into());
+    if let Some(store) = store {
+        table(&mut all, "store")?.insert("dir".to_owned(), text(store)?.into());
+    }
+    Ok(toml::to_string(&all)?)
+}
+
+fn table<'a>(all: &'a mut toml::Table, name: &str) -> Result<&'a mut toml::Table> {
+    let found = all
+        .entry(name)
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let found = found.as_table_mut();
+    found.with_context(|| format!("nextest's `{name}` isn't a table"))
+}
 
 /// `cargo miri` for a target, which still needs its arguments.
 pub fn cargo(environment: &Environment, root: &Path, target: &Target) -> Result<Command> {
@@ -60,7 +138,7 @@ pub fn version(processes: &Processes, root: &Path, targets: &[Target]) -> Result
 }
 
 /// Runs the tests of these crates, and gives how they ended, and the output if one failed. Miri has one core for a program, so nextest
-/// starts one for each test.
+/// starts one for each test, as many at once as the run may have.
 pub fn interpret(
     tester: &Tester,
     target: &Target,
@@ -70,8 +148,9 @@ pub fn interpret(
     // The report goes to the target folder of the checkout, which other runs share, unless a file of its own says otherwise.
     let (config, reports) = (folder.join("nextest.toml"), folder.join("nextest"));
     let own = fs::read_to_string(tester.checkout.root.join(CONFIG))?;
-    let store = serde_json::to_string(&reports)?;
-    fs::write(&config, format!("{own}\n[store]\ndir = {store}\n"))?;
+    let slots = tester.scratch.folder.join("interpreters");
+    let text = configuration(&own, &slots, tester.interpreters, Some(&reports))?;
+    fs::write(&config, text)?;
     let mut command = tester.cargo(target)?;
     command
         .args(["nextest", "run", "--config-file"])
@@ -81,6 +160,8 @@ pub fn interpret(
             "--status-level=fail",
             "--final-status-level=fail",
         ])
+        // Not in `CONFIG`, which is in the key of each pass.
+        .arg(format!("--test-threads={}", tester.interpreters))
         .args(&target.select)
         .arg("--target-dir")
         .arg(folder);

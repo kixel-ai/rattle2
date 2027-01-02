@@ -59,7 +59,10 @@ fn leaf_dispatch_keeps_the_caller_and_the_check_out_of_the_copy() {
         .position(|line| line.contains("pick!(f1_g("))
         .unwrap();
     assert_eq!(map.at(picked + 1), [("c::f", Some(0))]);
-    assert!(!copy.contains("c::f") && !copy.contains("pick!"), "{copy}");
+    assert!(
+        !copy.contains("fn f0_f(") && !copy.contains("pick!"),
+        "{copy}"
+    );
     assert!(
         copy.contains("#[target_feature(enable = \"avx2,fma\")]\npub unsafe fn f1_g("),
         "{copy}"
@@ -77,7 +80,7 @@ fn shared_callees_pick_only_in_the_ordinary_set() {
     let files = crate_of_goal(FLOATS, mir, r#""leaves""#, mir2rs::Goal::Speed).unwrap();
     let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
     assert_eq!(own.matches("pick!(").count(), 2, "{own}");
-    assert!(copy.contains("c::shared") && copy.contains("c::inner"));
+    assert!(copy.contains("fn f1_shared(") && copy.contains("_inner("));
     assert!(!copy.contains("pick!"), "{copy}");
 }
 
@@ -102,10 +105,13 @@ avx2-roots = ["{root}"]"#
     assert_eq!(own.matches("pick!(").count(), 1, "{own}");
     assert!(own.contains("pick!(f1_looped("), "{own}");
     assert!(
-        copy.contains("c::looped") && copy.contains("c::g"),
+        copy.contains("fn f1_looped(") && copy.contains("fn f2_g("),
         "{copy}"
     );
-    assert!(!copy.contains("c::f") && !copy.contains("pick!"), "{copy}");
+    assert!(
+        !copy.contains("fn f0_f(") && !copy.contains("pick!"),
+        "{copy}"
+    );
     let files = with("c::f").unwrap();
     assert!(file(&files, "api.rs").contains("pick!(f0_f("));
     assert!(with("c::typo").unwrap_err().contains("c::typo"));
@@ -145,10 +151,10 @@ d = "real""#,
     )
     .unwrap();
     let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
-    for path in ["c::f", "c::identity", "d::other"] {
-        assert!(own.contains(path) && !copy.contains(path), "{path}: {copy}");
+    for name in ["_f(", "_identity(", "_other("] {
+        assert!(own.contains(name) && !copy.contains(name), "{name}: {copy}");
     }
-    assert!(copy.contains("c::g"));
+    assert!(copy.contains("_g("));
 }
 
 #[test]
@@ -174,12 +180,28 @@ fn only_the_start_code_scanner_and_its_dependencies_are_copied() {
             mir2rs::generate(mir2rs::load(&path).unwrap(), mir2rs::Goal::Speed, None).unwrap();
         let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
         assert!(!copy.contains("pick!"));
+        let map = mir2rs::Map::parse(file(&files, mir2rs::MAP)).unwrap();
+        let boundary = own.lines().count();
+        let functions = |path: &str| {
+            file(&files, "mir.rs")
+                .lines()
+                .enumerate()
+                .filter_map(|(index, line)| {
+                    let (name, _) = line.strip_prefix("pub unsafe fn ")?.split_once('(')?;
+                    map.at(index + 1)
+                        .contains(&(path, None))
+                        .then_some((index >= boundary, name))
+                })
+                .collect::<Vec<_>>()
+        };
         for path in callers {
-            assert!(own.contains(path) && !copy.contains(path), "{path}");
+            assert!(matches!(functions(path).as_slice(), [(false, _)]), "{path}");
         }
-        let (_, scanner) = copy.split_once("`rbsp::start_code::find`").unwrap();
-        let (_, signature) = scanner.split_once("pub unsafe fn ").unwrap();
-        let (function, _) = signature.split_once('(').unwrap();
+        let scanner = functions("rbsp::start_code::find");
+        let [(false, first), (true, function)] = scanner[..] else {
+            panic!("{scanner:?}")
+        };
+        assert_eq!(first, function);
         assert!(own.contains(&format!("pick!({function}(")), "{function}");
         #[cfg(target_arch = "x86_64")]
         assert!(
@@ -231,11 +253,17 @@ fn recursive_and_address_taken_helpers_need_their_own_features() {
     let files = crate_of(FLOATS, mir, true).unwrap();
     let (own, copy) = file(&files, "mir.rs").split_once("pub mod avx2 {").unwrap();
     for name in ["taken", "direct", "first", "second"] {
-        let doc = format!("/// `c::{name}`\n");
-        assert!(own.contains(&format!("{doc}#[inline(always)]")), "{own}");
+        let signature = own
+            .lines()
+            .find(|line| line.starts_with("pub unsafe fn ") && line.contains(&format!("_{name}(")))
+            .unwrap();
+        assert!(
+            own.contains(&format!("#[inline(always)]\n{signature}")),
+            "{own}"
+        );
         assert!(
             copy.contains(&format!(
-                "{doc}#[target_feature(enable = \"avx2,fma\")]\n#[inline]\n"
+                "#[target_feature(enable = \"avx2,fma\")]\n#[inline]\n{signature}"
             )),
             "{copy}"
         );

@@ -224,11 +224,12 @@ fn a_pass_counts_only_for_the_same_hosted_code() {
     let object = root.path().join("heap.o");
     fs::write(&object, "one").unwrap();
     let heap = format!("heap:{}", object.display());
-    let key = |allocator: Option<&str>, cgus: Option<&str>| {
+    let key = |allocator: Option<&str>, cgus: Option<&str>, features: Option<&str>| {
         let parts = hosted_codegen(|name| {
             let it = match name {
                 "MIR2LLVM_HOSTED_ALLOCATOR" => allocator,
                 "MIR2LLVM_HOSTED_CGUS" => cgus,
+                "MIR2LLVM_HOSTED_FEATURES" => features,
                 other => panic!("{other}"),
             };
             it.map(OsString::from)
@@ -239,12 +240,14 @@ fn a_pass_counts_only_for_the_same_hosted_code() {
     };
     let all = || {
         [
-            key(None, None),
-            key(Some(""), None),
-            key(None, Some("4")),
-            key(Some("4"), None),
-            key(None, Some("8")),
-            key(Some(&heap), None),
+            key(None, None, None),
+            key(Some(""), None, None),
+            key(None, Some("4"), None),
+            key(Some("4"), None, None),
+            key(None, Some("8"), None),
+            key(None, None, Some("+sha")),
+            key(None, Some("+sha"), None),
+            key(Some(&heap), None, None),
         ]
     };
     let before = all();
@@ -253,8 +256,8 @@ fn a_pass_counts_only_for_the_same_hosted_code() {
     // The path alone doesn't say what is linked.
     fs::write(&object, "two").unwrap();
     let after = all();
-    assert_eq!(after[..5], before[..5]);
-    assert_ne!(after[5], before[5]);
+    assert_eq!(after[..7], before[..7]);
+    assert_ne!(after[7], before[7]);
     fs::remove_file(object).unwrap();
     assert!(hosted_codegen(|_| Some(OsString::from(&heap))).is_err());
 }

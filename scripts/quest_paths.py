@@ -453,7 +453,14 @@ class Checkout:
             return path == pattern
         prefix, suffix = leaf.split("*", 1)
         got_parent, _, got_leaf = path.rpartition("/")
-        return got_parent == parent and got_leaf.startswith(prefix) and got_leaf.endswith(suffix)
+        return (
+            got_parent == parent
+            and got_leaf != ""
+            and not got_leaf.startswith(".")
+            and got_leaf != "target"
+            and got_leaf.startswith(prefix)
+            and got_leaf[len(prefix):].endswith(suffix)
+        )
 
     def of_rattle(self, crates, libraries, glue):
         """What it takes to bind and to compile these."""

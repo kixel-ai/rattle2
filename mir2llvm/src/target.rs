@@ -135,6 +135,15 @@ impl Machine {
         Ok(Machine { target, processor })
     }
 
+    /// The same with [`Processor::over_baseline`], which is all that [`crate::hosted`] takes.
+    #[must_use]
+    pub fn over_baseline(self) -> Self {
+        Machine {
+            processor: self.processor.over_baseline(),
+            ..self
+        }
+    }
+
     pub fn target(self) -> NativeTarget {
         self.target
     }

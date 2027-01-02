@@ -195,6 +195,8 @@ fn only_an_llc_that_gets_simd128_right_may_be_used() {
     unknown(asks(fixed, ""));
     unknown(ask(&|| foreign("false"), "", folder.path()));
     unknown(ask(&|| foreign("/there/is/none"), "", folder.path()));
+    // Only the two assembly fixtures survive success, refusal and probe errors.
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
 }
 
 /// Another `llc` behind the same name or link is another one.

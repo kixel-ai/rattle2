@@ -2,6 +2,8 @@
 //! Rattle's interpreter recorded, on an object of LLVM's.
 
 use super::Crate;
+use rattle_ir::syntax::Program;
+use rattle_lower::library::Library;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -101,38 +103,37 @@ struct Function<'t> {
     result: &'t str,
 }
 
-fn functions(mir: &str) -> BTreeMap<&str, Function<'_>> {
+type Texts = BTreeMap<&'static str, String>;
+
+fn functions<'a>(
+    program: &Program,
+    texts: &'a Texts,
+) -> Result<BTreeMap<&'a str, Function<'a>>, String> {
+    let map = mir2rs::Map::parse(&texts[mir2rs::MAP])?;
     let mut found = BTreeMap::new();
-    let mut path = None;
-    for line in mir.lines() {
-        if let Some(doc) = line.strip_prefix("/// `") {
-            let doc = doc.trim_end_matches('`');
-            // `mir2rs` writes equal functions once, and any of their names will do that isn't generic.
-            if path.is_none() && !doc.contains(['<', ' ']) {
-                path = Some(doc.to_string());
-            }
-        } else if let Some(rest) = line.strip_prefix("pub unsafe fn ") {
-            if let Some((name, rest)) = rest.split_once('(')
-                && let Some((parameters, result)) = rest.rsplit_once(") -> ")
-                && let Some(path) = path.take()
-            {
-                let parameters = parameters.split(", ").filter(|it| !it.is_empty());
-                let types = parameters.filter_map(|it| it.split_once(": ").map(|it| it.1));
-                found.insert(
-                    name,
-                    Function {
-                        path,
-                        parameters: types.collect(),
-                        result: result.trim_end_matches(" {"),
-                    },
-                );
-            }
-            path = None;
-        } else if !line.starts_with("#[") {
-            path = None;
+    for (index, line) in texts["mir.rs"].lines().enumerate() {
+        // Folded functions can have several paths. Only a non-generic one names an exportable symbol.
+        if let Some(rest) = line.strip_prefix("pub unsafe fn ")
+            && let Some((name, rest)) = rest.split_once('(')
+            && let Some((parameters, result)) = rest.rsplit_once(") -> ")
+            && let Some((path, _)) = map
+                .at(index + 1)
+                .into_iter()
+                .find(|(path, _)| program.functions[*path].generics.parameters == 0)
+        {
+            let parameters = parameters.split(", ").filter(|it| !it.is_empty());
+            let types = parameters.filter_map(|it| it.split_once(": ").map(|it| it.1));
+            found.insert(
+                name,
+                Function {
+                    path: path.to_owned(),
+                    parameters: types.collect(),
+                    result: result.trim_end_matches(" {"),
+                },
+            );
         }
     }
-    found
+    Ok(found)
 }
 
 /// Whether C passes it by value, as `mir2llvm` says.
@@ -209,22 +210,38 @@ fn counterpart(name: &str, function: &Function) -> String {
 /// The types of a module, without its functions and the data that they use.
 fn only_types(mir: &str) -> String {
     let mut text = String::new();
-    let mut is_function = false;
+    let mut depth = 0;
+    let mut inline = None;
     for line in mir.lines() {
-        is_function |= line.starts_with("pub unsafe fn ");
+        // Generated function bodies contain nested blocks, all starting in column zero.
+        if depth != 0
+            || line.starts_with("pub unsafe fn ")
+            || line.starts_with("std::thread_local! {")
+        {
+            inline = None;
+            depth += line.matches('{').count();
+            depth -= line.matches('}').count();
+            continue;
+        }
+        // Keep the attributes of enum constructors and tag readers in the type definitions.
+        if line.starts_with("#[inline") {
+            inline = Some(line);
+            continue;
+        }
         let is_of_function = [
             "pub static ",
             "pub use self::",
-            "///",
-            "#[inline",
             "#[cold",
             "#[cfg(target_pointer_width",
         ];
-        if !is_function && !is_of_function.iter().any(|it| line.starts_with(it)) {
+        if !is_of_function.iter().any(|it| line.starts_with(it)) {
+            if let Some(attribute) = inline.take() {
+                let _ = writeln!(text, "{attribute}");
+            }
             let _ = writeln!(text, "{line}");
         }
-        is_function &= line != "}";
     }
+    assert_eq!(depth, 0, "unterminated generated function");
     text
 }
 
@@ -240,12 +257,10 @@ pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
 
 /// The files of `mir2rs`, by name. Our object has one copy of each function, so nothing picks between two, but the tests can still
 /// ask for either.
-fn rust(own: &Crate) -> Result<BTreeMap<&'static str, String>, String> {
-    let files = mir2rs::generate(
-        rattle_ir::proof::load(&own.folder)?,
-        mir2rs::Goal::Speed,
-        None,
-    )?;
+fn rust(own: &Crate) -> Result<(Texts, Program), String> {
+    // The emit example can override the LLVM program with --mir. Resolve the map against the Rust input.
+    let library = Library::of_crate(rattle_ir::proof::load(&own.folder)?, None)?;
+    let files = mir2rs::files(&library, mir2rs::Goal::Speed)?;
     let mut texts: BTreeMap<&str, String> = files.into_iter().collect();
     for (file, from, to) in [
         ("api.rs", "mir::pick!(f", "(mir::f"),
@@ -257,19 +272,20 @@ fn rust(own: &Crate) -> Result<BTreeMap<&'static str, String>, String> {
     }
     // The copies come last.
     if let Some(text) = texts.get_mut("mir.rs")
-        && let Some(start) = text.find("/// Calls a function, or its copy for AVX2")
+        && let Some((before, _)) = text.split_once("macro_rules! pick {")
     {
-        text.truncate(start);
+        // Include the cfg attribute on the first macro in what is removed.
+        text.truncate(before.rfind("#[cfg(").ok_or("missing cfg on pick")?);
     }
-    Ok(texts)
+    Ok((texts, library.into_package().program))
 }
 
 /// Writes `mir2rs`'s files, and beside its `lib.rs` a `c.rs` that exports the same C functions as our object.
 pub fn write_rust(own: &Crate, out: &Path) -> Result<(), String> {
-    let texts = rust(own)?;
+    let (texts, program) = rust(own)?;
     let mut exports =
         "#![allow(clippy::all, improper_ctypes_definitions)]\nuse crate::mir::*;\n".to_string();
-    for (name, function) in functions(&texts["mir.rs"]) {
+    for (name, function) in functions(&program, &texts)? {
         if texts["api.rs"].contains(&format!("mir::{name}(")) {
             exports += &counterpart(name, &function);
         }
@@ -303,8 +319,8 @@ pub fn write(
     root: &Path,
     out: &Path,
 ) -> Result<Vec<String>, String> {
-    let texts = rust(own)?;
-    let functions = functions(&texts["mir.rs"]);
+    let (texts, program) = rust(own)?;
+    let functions = functions(&program, &texts)?;
     let mut api = String::new();
     let mut ours = "#![allow(clippy::all, dead_code, non_snake_case, improper_ctypes, unsafe_op_in_unsafe_fn, unused_unsafe)]\n\
                     use crate::mir::*;\n"

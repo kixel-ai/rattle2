@@ -420,8 +420,8 @@ fn each_module_keeps_its_own_dispatch_mode() {
         assert!(!module(file("api.rs"), "a").contains("pick!"));
         assert_eq!(module(file("api.rs"), "b").contains("pick!"), mode);
         let (_, copy) = file("mir.rs").split_once("pub mod avx2 {").unwrap();
-        assert!(copy.contains("a::leaf") && !copy.contains("a::parse"));
-        assert_eq!(copy.contains("b::other"), mode);
+        assert!(copy.contains("_leaf(") && !copy.contains("_parse("));
+        assert_eq!(copy.contains("_other("), mode);
     }
 }
 

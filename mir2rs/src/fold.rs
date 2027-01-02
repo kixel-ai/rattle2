@@ -22,42 +22,34 @@ macro_rules! two_sets {
 
 /// By which the library calls a function that has a copy, and the start of the module with the copies.
 const PICK: &str = concat!(
-    "\
-/// Calls a function, or its copy for AVX2 and FMA if there is one and the CPU has both. It asks the same of its caller as the
-/// function does.
-#[cfg(",
+    "#[cfg(",
     two_sets!(),
     ")]
 macro_rules! pick {
-    ($function:ident($($argument:expr),*)) => {
-        // The copy also asks that the CPU has both.
-        if $crate::simd::choice::has_avx2() { $crate::mir::avx2::$function($($argument),*) } else { $crate::mir::$function($($argument),*) }
-    };
+($function:ident($($argument:expr),*)) => {
+// The copy also asks that the CPU has both.
+if $crate::simd::choice::has_avx2() { $crate::mir::avx2::$function($($argument),*) } else { $crate::mir::$function($($argument),*) }
+};
 }
 #[cfg(not(",
     two_sets!(),
     "))]
 macro_rules! pick {
-    ($function:ident($($argument:expr),*)) => { $crate::mir::$function($($argument),*) };
+($function:ident($($argument:expr),*)) => { $crate::mir::$function($($argument),*) };
 }
 pub(crate) use pick;
-
-/// What reaches a vector, once more, with all that it calls. Only a CPU with AVX2 and FMA can run it.
 #[cfg(",
     two_sets!(),
     ")]
 pub mod avx2 {
 use super::*;
-
 // SAFETY: only the functions here use it, which nobody may call where the CPU lacks AVX2.
 const SET: simd::Avx2 = unsafe { simd::Avx2::new() };
-
 "
 );
 
 #[derive(Default)]
 pub struct Written {
-    pub doc: String,
     pub text: String,
     /// Where the ordinary body calls through `pick!` but a copy calls directly.
     pub picked: Option<(String, Vec<Option<usize>>)>,
@@ -204,7 +196,6 @@ impl Output {
     }
 
     fn add(&mut self, it: &Written, attributes: &str, text: &str, statements: &[Option<usize>]) {
-        self.push(&it.doc);
         let first = self.line;
         self.push(attributes);
         if !it.paths.is_empty() {
@@ -215,7 +206,7 @@ impl Output {
                 self.map.add(path, first, &lines);
             }
         }
+        debug_assert!(text.ends_with('\n'));
         self.push(text);
-        self.push("\n");
     }
 }

@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #ifdef __linux__
 #include <dirent.h>
 #include <netinet/in.h>
@@ -11,7 +12,6 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
-#include <sys/wait.h>
 #endif
 #ifdef __linux__
 #include <sys/sysmacros.h>
@@ -65,6 +65,116 @@ void mir2llvm_destroy_locals(void) {
   } else {
     puts("main exit");
   }
+}
+
+// Not a macro, as one that lists the features can't be inside another.
+#define BIT(bit, name, text) | 1u << bit
+enum { ALL_FEATURES = 0 FEATURES(BIT) };
+#undef BIT
+// A program of ours has what it was compiled for here.
+const unsigned mir2llvm_features = 0;
+
+#if defined(__x86_64__)
+static unsigned x64(const char *names) {
+  unsigned all = 0;
+#define NAMED(bit, name, text) if (strstr(names, " " text " ")) all |= 1u << bit;
+  MIR2LLVM_X64_FEATURES(NAMED)
+#undef NAMED
+  return all;
+}
+
+static void probes(void) {
+  const struct processor full = {~0u, ~0u, ~0u, 7};
+  assert(features(full) == ALL_FEATURES);
+  assert(!features((struct processor){0}));
+  // Each bit of CPUID by itself, and what goes without it.
+  const struct {
+    unsigned leaf1_ecx, leaf7_ebx, extended_ecx;
+    const char *names;
+  } bits[] = {
+      {1u << 0, 0, 0, " sse3 "},     {1u << 1, 0, 0, " pclmul "}, {1u << 9, 0, 0, " ssse3 "}, {1u << 12, 0, 0, " fma "},
+      {1u << 19, 0, 0, " sse4.1 "},  {1u << 20, 0, 0, " sse4.2 "}, {1u << 22, 0, 0, " movbe "}, {1u << 23, 0, 0, " popcnt "},
+      {1u << 25, 0, 0, " aes "},     {1u << 28, 0, 0, " avx f16c fma avx2 "}, {1u << 29, 0, 0, " f16c "},
+      {0, 1u << 3, 0, " bmi "},      {0, 1u << 5, 0, " avx2 "}, {0, 1u << 8, 0, " bmi2 "}, {0, 1u << 29, 0, " sha "},
+      {0, 0, 1u << 5, " lzcnt "},
+  };
+  unsigned seen = 0;
+  for (size_t i = 0; i < sizeof bits / sizeof *bits; ++i) {
+    struct processor it = full;
+    it.leaf1_ecx &= ~bits[i].leaf1_ecx;
+    it.leaf7_ebx &= ~bits[i].leaf7_ebx;
+    it.extended_ecx &= ~bits[i].extended_ecx;
+    assert(features(it) == (ALL_FEATURES & ~x64(bits[i].names)));
+    seen |= x64(bits[i].names);
+  }
+  assert(seen == ALL_FEATURES);
+  // A system that saves no YMM registers, or only says so of one half of them.
+  for (unsigned xcr0 = 0; xcr0 < 6; ++xcr0) {
+    struct processor it = full;
+    it.xcr0 = xcr0;
+    assert(features(it) == (ALL_FEATURES & ~x64(" avx f16c fma avx2 ")));
+  }
+  // The compiler's own runtime asks this host too.
+  unsigned own = features(processor());
+  __builtin_cpu_init();
+#define AGREES(bit, name, text) assert((own >> bit & 1) == !!__builtin_cpu_supports(text));
+  MIR2LLVM_X64_FEATURES(AGREES)
+#undef AGREES
+}
+#else
+static void probes(void) {
+  assert(features((struct processor){true, true, true, true}) == ALL_FEATURES && ALL_FEATURES == 3);
+  assert(features((struct processor){true, true, false, false}) == 1);
+  assert(features((struct processor){false, false, true, true}) == 2);
+  // Half of what LLVM has in one feature is none of it.
+  assert(!features((struct processor){true, false, true, false}));
+  assert(!features((struct processor){false, true, false, true}));
+#ifdef __APPLE__
+  assert(!says("hw.optional.arm.FEAT_NO_SUCH"));
+  // Each Mac with Apple Silicon has them.
+  assert(features(processor()) == ALL_FEATURES);
+#endif
+}
+#endif
+
+// What `require` does to a process, whose standard error it gives.
+static int required(unsigned needed, unsigned found, char *said, size_t size) {
+  int ends[2], status;
+  assert(!pipe(ends) && !fflush(stdout));
+  pid_t child = fork();
+  assert(child >= 0);
+  if (!child) {
+    dup2(ends[1], STDERR_FILENO);
+    require(needed, found);
+    _exit(0);
+  }
+  close(ends[1]);
+  size_t count = 0;
+  for (ssize_t n; (n = read(ends[0], said + count, size - 1 - count)) > 0;) count += n;
+  said[count] = 0;
+  close(ends[0]);
+  assert(waitpid(child, &status, 0) == child && WIFEXITED(status));
+  return WEXITSTATUS(status);
+}
+
+static void guard(void) {
+  char said[512];
+  assert(required(0, 0, said, sizeof said) == 0 && !*said);
+  assert(required(ALL_FEATURES, ALL_FEATURES, said, sizeof said) == 0 && !*said);
+  // One that the program doesn't need is no reason to stop.
+  assert(required(1, 1, said, sizeof said) == 0 && !*said);
+#define START "this program is compiled for processor features that this host lacks: "
+#define EACH(bit, name, text) \
+  assert(required(ALL_FEATURES, ALL_FEATURES & ~(1u << bit), said, sizeof said) == EXIT_FAILURE); \
+  assert(!strcmp(said, START text "\n"));
+  FEATURES(EACH)
+#undef EACH
+#define EVERY(bit, name, text) text ", "
+  assert(required(~0u, 0, said, sizeof said) == EXIT_FAILURE);
+  assert(!strcmp(said, START FEATURES(EVERY) "unknown\n"));
+#undef EVERY
+  assert(required(1u << 31, ALL_FEATURES, said, sizeof said) == EXIT_FAILURE);
+  assert(!strcmp(said, START "unknown\n"));
 }
 
 static void flags(void) {
@@ -436,6 +546,8 @@ int mir2llvm_main(void) {
   assert(!argv[2] && b[0] == argv[0] && b[1] == argv[1] + strlen(argv[1]) + 1);
   assert(env == argv + 3 && b[1] == env[0] && !strcmp(env[0], "HOSTED=a=b"));
   assert(!env[1] && b[5] == env + 2 && b[2] == env[0] + strlen(env[0]) + 1);
+  probes();
+  guard();
   metadata();
   io_checks();
   linux_socket_checks();

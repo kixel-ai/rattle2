@@ -1,6 +1,7 @@
 //! Command-line parsing and process execution for `snek test`.
 
 use super::environment::{Environment, inherited, which};
+use super::scratch::Scratch;
 use super::{miri, process};
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -8,7 +9,14 @@ use clap::Args;
 use snek::testing::targets::{Chosen, Host, INTERPRETER, Tool, choose, named};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+/// How many tests nextest runs at once.
+const THREADS: &str = "NEXTEST_TEST_THREADS";
+
 #[derive(Args)]
 pub struct Words {
     /// Only these packages, such as `slab`, or `mir2rs` for its runtime
@@ -26,6 +34,9 @@ pub struct Words {
     /// Run Cargo with these arguments in this folder instead, as the one target does. No pass counts
     #[arg(last = true, value_name = "CARGO_ARGUMENT", conflicts_with = "crates")]
     pub cargo: Vec<OsString>,
+    /// Only print how many interpreters a run of Miri may have at once, and how many MiB of memory to reserve for it
+    #[arg(long, conflicts_with_all = ["crates", "cargo", "targets"])]
+    pub miri_budget: bool,
     /// Allow testing stale MIR for local debugging.
     #[arg(long)]
     pub allow_stale_mir: bool,
@@ -170,6 +181,77 @@ fn host(environment: &Environment, words: &Words) -> Result<(Host, String)> {
     Ok((host, said))
 }
 
+/// The place after `nextest run` or `nextest list` in these arguments of Cargo.
+pub(super) fn after_nextest(words: &[OsString]) -> Option<usize> {
+    let at = words
+        .iter()
+        .position(|it| it == "nextest")?
+        .checked_add(1)?;
+    let lists = ["run", "r", "list", "l"];
+    let does = words
+        .get(at)
+        .is_some_and(|it| lists.iter().any(|name| it == name));
+    does.then_some(at)?.checked_add(1)
+}
+
+/// Takes an option with a value out of these arguments, in either of its forms.
+pub(super) fn take_option(words: &mut Vec<OsString>, name: &str) -> Result<Option<OsString>> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let value = |it: &OsString| {
+        let rest = it.as_bytes().strip_prefix(name.as_bytes())?;
+        Some(OsString::from_vec(rest.strip_prefix(b"=")?.to_vec()))
+    };
+    let Some(at) = words
+        .iter()
+        .position(|it| it == name || value(it).is_some())
+    else {
+        return Ok(None);
+    };
+    let word = words.remove(at);
+    if let Some(value) = value(&word) {
+        return Ok(Some(value));
+    }
+    ensure!(at < words.len(), "{name} has no value");
+    Ok(Some(words.remove(at)))
+}
+
+/// Writes the configuration that nextest would read for these arguments, and has it bound Miri's interpreters. It replaces a
+/// `--config-file` among them.
+fn bound_interpreters(
+    environment: &Environment,
+    words: &mut Vec<OsString>,
+    folder: &Path,
+    interpreters: usize,
+) -> Result<PathBuf> {
+    let own = if let Some(path) = take_option(words, "--config-file")? {
+        let path = PathBuf::from(path);
+        fs::read_to_string(&path).with_context(|| path.display().to_string())?
+    } else {
+        let mut locate = process::command(environment, OsStr::new("cargo"), &BTreeMap::new());
+        locate.args(["locate-project", "--workspace", "--message-format=plain"]);
+        if let Some(path) = take_option(&mut words.clone(), "--manifest-path")? {
+            locate.arg("--manifest-path").arg(path);
+        }
+        let found = locate.output().context("can't start cargo")?;
+        ensure!(
+            found.status.success(),
+            "Cargo finds no workspace: {}",
+            String::from_utf8_lossy(&found.stderr).trim()
+        );
+        let manifest = PathBuf::from(String::from_utf8(found.stdout)?.trim_end());
+        let root = manifest.parent().context("the workspace has no folder")?;
+        match fs::read_to_string(root.join(miri::CONFIG)) {
+            Ok(it) => it,
+            Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error).context(miri::CONFIG),
+        }
+    };
+    let text = miri::configuration(&own, &folder.join("interpreters"), interpreters, None)?;
+    let config = folder.join("nextest.toml");
+    fs::write(&config, text)?;
+    Ok(config)
+}
+
 /// Runs Cargo as a target does, with someone's own arguments, such as on tests of other repositories.
 pub(super) fn run_cargo(words: &Words, host: &Host) -> Result<ExitCode> {
     use std::os::unix::process::CommandExt;
@@ -215,6 +297,18 @@ pub(super) fn run_cargo(words: &Words, host: &Host) -> Result<ExitCode> {
     process::leave_no_cores()?;
     // What comes after `--` is for the tests.
     let own = words.cargo.iter().take_while(|it| *it != "--");
+    let mut own: Vec<OsString> = own.cloned().collect();
+    if target.tool == Tool::Miri {
+        let interpreters = crate::jobs::miri()?.interpreters;
+        // A `--test-threads` among their arguments, in any of its forms, outranks this, but starts no more at once.
+        cargo.env(THREADS, interpreters.to_string());
+        if let Some(at) = after_nextest(&own) {
+            let scratch = Scratch::new(&Repo::find()?.root, 1, 1)?;
+            let config = bound_interpreters(&environment, &mut own, &scratch.folder, interpreters)?;
+            own.splice(at..at, ["--config-file".into(), config.into()]);
+            scratch.leave()?;
+        }
+    }
     let rest = words.cargo.iter().skip_while(|it| *it != "--");
     let error = cargo.args(own).args(&target.arguments).args(rest).exec();
     Err(anyhow!(error).context("can't start Cargo"))

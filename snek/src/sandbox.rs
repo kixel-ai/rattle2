@@ -86,18 +86,23 @@ impl Sealed {
     }
 }
 
-fn tool_version(program: &str, args: &[&str]) -> Result<Digest> {
-    let output = match Command::new(program).args(args).output() {
-        Ok(output) => output,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Digest::of_parts([
-                b"missing".as_slice(),
-                program.as_bytes(),
-            ]));
-        }
+fn missing_tool(program: &str) -> Digest {
+    Digest::of_parts([b"missing".as_slice(), program.as_bytes()])
+}
+
+fn probe(program: &str, command: &mut Command) -> Result<Option<Output>> {
+    match command.output() {
+        Ok(output) => Ok(Some(output)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => {
-            return Err(error).with_context(|| format!("can't run {program} for image cache key"));
+            Err(error).with_context(|| format!("can't run {program} for image cache key"))
         }
+    }
+}
+
+fn tool_version(program: &str, args: &[&str]) -> Result<Digest> {
+    let Some(output) = probe(program, Command::new(program).args(args))? else {
+        return Ok(missing_tool(program));
     };
     ensure!(
         output.status.success(),
@@ -114,7 +119,7 @@ fn tool_version(program: &str, args: &[&str]) -> Result<Digest> {
 const MACOS_LD_VERSION_FLAGS: &[&str] = &["-arch", "arm64", "-v", "-r", "-o"];
 
 #[cfg(target_os = "macos")]
-fn macos_ld_version() -> Result<Digest> {
+fn macos_ld_version(cc: &str) -> Result<Digest> {
     // Apple ld64 only exits successfully for a version query with no input
     // when it is invoked directly. The Nix ld wrapper adds its SDK flags,
     // making that form fail with "no object files specified". Give both
@@ -124,20 +129,24 @@ fn macos_ld_version() -> Result<Digest> {
     let source = folder.path().join("probe.c");
     let object = folder.path().join("probe.o");
     fs::write(&source, "static int snek_ld_probe;\n")?;
-    let output = Command::new("cc")
-        .args([
-            "-arch",
-            "arm64",
-            "-mmacosx-version-min=11.0",
-            "-x",
-            "c",
-            "-c",
-            "-o",
-        ])
-        .arg(&object)
-        .arg(&source)
-        .output()
-        .context("can't run cc for the ld version probe")?;
+    let Some(output) = probe(
+        cc,
+        Command::new(cc)
+            .args([
+                "-arch",
+                "arm64",
+                "-mmacosx-version-min=11.0",
+                "-x",
+                "c",
+                "-c",
+                "-o",
+            ])
+            .arg(&object)
+            .arg(&source),
+    )?
+    else {
+        return Ok(missing_tool(cc));
+    };
     ensure!(
         output.status.success(),
         "cc failed while preparing the ld version probe: {}",
@@ -183,7 +192,7 @@ impl Sandbox {
             let cc = tool_version("cc", &["--version"])?;
             let rustc = tool_version("rustc", &["-vV"])?;
             #[cfg(target_os = "macos")]
-            let ld = macos_ld_version()?;
+            let ld = macos_ld_version("cc")?;
             #[cfg(not(target_os = "macos"))]
             let ld = tool_version("ld", &["--version"])?;
             let cargo = tool_version("cargo", &["--version"])?;

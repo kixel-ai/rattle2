@@ -625,6 +625,13 @@ fn a_commit_can_have_the_old_name_of_the_crates_folder() {
     };
     let (manifest, _) = world.resolve(&at("crates_dir = \"crates\"")).unwrap();
     assert!(manifest.declared("external/bits").is_some());
+    for root in [
+        "crates = ['crates/rbsp', 'crates/bits*bits']",
+        "crates-dir = 'crates'\nskipped = ['bits']",
+    ] {
+        let error = world.refused(&at(root));
+        assert!(error.contains("it uses `bits`"), "{error}");
+    }
     let error = world.refused(&at("crates_dir = \"crates\"\ncrates-dir = \"crates\""));
     assert!(
         error.contains("both `crates-dir` and `crates_dir`"),

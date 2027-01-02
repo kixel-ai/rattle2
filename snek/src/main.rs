@@ -75,17 +75,17 @@ mod upstream;
 mod wide;
 
 #[cfg(feature = "llvm")]
-pub(crate) fn hosted_codegen_config(hosted: bool) -> Result<(String, String, usize)> {
+pub(crate) fn hosted_codegen_config(hosted: bool) -> Result<HostedCodegen> {
     if hosted {
         hosted_llvm::hosted_plan_config()
     } else {
-        Ok(("system".to_owned(), String::new(), 1))
+        Ok(HostedCodegen::default())
     }
 }
 
 #[cfg(not(feature = "llvm"))]
-pub(crate) fn hosted_codegen_config(_hosted: bool) -> Result<(String, String, usize)> {
-    Ok(("system".to_owned(), String::new(), 1))
+pub(crate) fn hosted_codegen_config(_hosted: bool) -> Result<HostedCodegen> {
+    Ok(HostedCodegen::default())
 }
 
 use anyhow::{Context, Result, bail, ensure};
@@ -108,7 +108,9 @@ use snek::cases::{self, Case};
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, module_name};
-use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
+use snek::plan::{
+    Aim, Claim, Crate, HostedCodegen, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools,
+};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -131,8 +133,7 @@ const VERSION: &str = match option_env!("SNEK_VERSION") {
 
 /// Checks and proves crates of Rattle.
 ///
-/// A repository has a snek.toml at its root, which names its `repository` on GitHub, and its crates in rattle/ or in the folder
-/// that is the `crates-dir` there.
+/// A repository has a snek.toml at its root, which names its `repository` on GitHub and its `crates` patterns (default `rattle/*`).
 ///
 /// A CRATE is the name of one with a snek.toml in that folder, which brings the crates that it uses. Or it is a path with a `/`
 /// in it. Folders that all have a snek.toml each bring their own crates too. If one has none, or if the command is only about the
@@ -1292,10 +1293,10 @@ impl Host {
             Group::Hosted(proved) => proved.as_ref(),
             _ => None,
         };
-        let (allocator, allocator_digest, cgus) = hosted_codegen_config(is_hosted)?;
+        let codegen = hosted_codegen_config(is_hosted)?;
         let mut plan = Plan::new()
             .for_hosted(is_hosted)
-            .hosted_codegen(allocator, allocator_digest, cgus)
+            .hosted_codegen(codegen)
             .o3_options(o3.notes, o3.no_fallback);
         let (mut known, mut folders) = (BTreeMap::new(), BTreeMap::new());
         // Only a run that checks or publishes translated MIR needs Git's full file listing.
@@ -2085,12 +2086,10 @@ pub(crate) fn ensure_fresh<'a>(
         }
     }
     let stale = stale.join(" ");
-    let endings = match cfg!(windows) {
-        true => format!(
-            ". If nobody edited them, Git may have changed their line endings, which `{}/** -text` in .gitattributes prevents",
-            repo.crates_dir
-        ),
-        false => String::new(),
+    let endings = if cfg!(windows) {
+        ". If nobody edited them, Git may have changed their line endings. Set -text for the configured crate paths in .gitattributes"
+    } else {
+        ""
     };
     ensure!(
         stale.is_empty(),
@@ -2393,6 +2392,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Pins { name } => cmd::host::pins(name),
         #[cfg(all(unix, feature = "rs"))]
         Task::Test(words) => {
+            if words.miri_budget {
+                let budget = jobs::miri()?;
+                println!("{} {}", budget.interpreters, budget.mib);
+                return Ok(ExitCode::SUCCESS);
+            }
             let (host, rustc) = words.check()?;
             let interpreted = if words.is_interpreted() {
                 interpret(&words, limits)?
@@ -2514,6 +2518,15 @@ fn main() -> ExitCode {
                 ExitCode::from(2)
             }
         };
+    }
+    #[cfg(all(unix, feature = "rs"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|it| it == heavy::ENTER)
+    {
+        let Err(error) = heavy::enter(std::env::args_os().skip(2));
+        eprintln!("error: snek {}: {error:#}", heavy::ENTER);
+        return ExitCode::from(2);
     }
     #[cfg(target_os = "macos")]
     if let Err(error) = checked::open_own() {

@@ -490,6 +490,27 @@ fn recorded_layout_requirements_block_wasm32() {
     }
 }
 
+/// The type that this borrows names an impl with the width of `usize`, which no export calls.
+#[test]
+fn an_unread_type_does_not_block_wasm32() {
+    let own = kit::Crate::read(&super::folder("boundary")).expect("its MIR");
+    let path = "core::num::bits::impl-usize::to_le_bytes";
+    assert!(own.package.program.functions.contains_key(path));
+    let build = |flag: Option<&str>| {
+        let mut package = own.package.clone();
+        package
+            .interface
+            .needs_64bit
+            .extend(flag.map(str::to_owned));
+        let exports = ["sole_number", "sash_number"].map(|it| format!("boundary::unread::{it}"));
+        let source = Source::new(package, exports.into(), vec![], Default::default())?;
+        web::translate(&source, &options()).map(|_| ())
+    };
+    build(None).expect("a module for wasm32");
+    let error = build(Some(path)).expect_err("its width");
+    assert!(error.contains(path), "{error}");
+}
+
 /// One thread, and no system.
 #[test]
 fn what_the_web_lacks_is_refused_by_name() {

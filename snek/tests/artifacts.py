@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -76,12 +77,14 @@ exec "$REAL_CURL" "${@:1:$#-1}" --noproxy '*' --proto =http "$LOOPBACK/${url#htt
     environment.update(PATH=work + os.pathsep + os.environ["PATH"], REAL_CURL=shutil.which("curl"),
                        LOOPBACK=f"http://127.0.0.1:{server.server_port}", XDG_CACHE_HOME=work)
     config = root / "snek.toml"
+    root_toml = tomllib.loads((Path(__file__).resolve().parents[2] / "snek.toml").read_text())
+    slab_store = root_toml["external"]["slab_store"]
     base = ('repository = "o/r"\nmir-url = "https://store.test/public/"\n'
             '[upstream.moq]\nurl = "https://github.com/moq-dev/moq"\n'
-            '[upstream.moq.pins]\nnet = "1331ffec0200ceedb86f5d3b18cac7afc527f69e"\n')
+            '[upstream.moq.pins]\nnet = "1331ffec0200ceedb86f5d3b18cac7afc527f69e"\n'
+            f'[external.slab_store]\ngit = "{slab_store["git"]}"\n'
+            f'rev = "{slab_store["rev"]}"\npath = "{slab_store["path"]}"\n')
     config.write_text(base)
-    slab_store = root / "rattle/slab_store"
-    shutil.copytree(Path(__file__).resolve().parents[2] / "rattle/slab_store", slab_store)
     for name in ("spike", "slab"):
         folder = root / "rattle" / name
         shutil.copytree(Path(__file__).resolve().parents[2] / "rattle" / name, folder)

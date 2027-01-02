@@ -13,9 +13,11 @@ use snek_ffi::native;
 use snek_ffi::python;
 use snek_ffi::rattle::names::Names;
 use snek_ffi::{Caller, Library};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 /// Each folder below this one that has a lock.
 fn locked(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -182,7 +184,112 @@ fn shapes_that_javascript_refuses() {
     }
 }
 
-/// The crates in rattle/ that have a library for others, with those below them.
+fn snek_cache_dir() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
+        .filter(|it| !it.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| Some(std::env::home_dir()?.join(".cache")))
+        .expect("neither HOME nor XDG_CACHE_HOME is set")
+        .join("snek")
+}
+
+/// Reads commit-verified `.rt` sources of a pinned `[external]` crate from `~/.cache/snek/git/<rev>`.
+fn verified_external_files(
+    folder: &Path,
+    rev: &str,
+    crate_path: &str,
+) -> BTreeMap<String, Vec<u8>> {
+    let git = |args: &[&str]| {
+        let mut cmd = Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            cmd.env_remove(name);
+        }
+        let out = cmd
+            .current_dir(folder)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(
+            out.status.success(),
+            "git {} in {} failed: {}",
+            args.join(" "),
+            folder.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+    let commit = String::from_utf8(git(&[
+        "rev-parse",
+        "--verify",
+        &format!("{rev}^{{commit}}"),
+    ]))
+    .expect("utf-8 commit");
+    assert_eq!(
+        commit.trim(),
+        rev,
+        "unexpected commit in {}",
+        folder.display()
+    );
+    let tree = git(&["ls-tree", "-r", "-z", rev, "--", crate_path]);
+    let mut files = BTreeMap::new();
+    for entry in tree.split(|b| *b == 0).filter(|it| !it.is_empty()) {
+        let tab = entry.iter().position(|b| *b == b'\t').expect("ls-tree tab");
+        let meta = std::str::from_utf8(&entry[..tab]).expect("utf-8 meta");
+        let path = std::str::from_utf8(&entry[tab + 1..]).expect("utf-8 path");
+        let mut parts = meta.split_whitespace();
+        let _mode = parts.next().expect("mode");
+        let kind = parts.next().expect("kind");
+        let blob = parts.next().expect("blob");
+        if kind != "blob" {
+            continue;
+        }
+        let Some(inside) = path
+            .strip_prefix(crate_path)
+            .and_then(|it| it.strip_prefix('/'))
+            .filter(|it| snek_manifest::is_rattle_part(it))
+        else {
+            continue;
+        };
+        let whole = folder.join(path);
+        let meta = fs::symlink_metadata(&whole).expect("file metadata");
+        assert!(meta.is_file(), "{} is no file", whole.display());
+        let bytes = fs::read(&whole).expect("read cached file");
+        let mut hash_cmd = Command::new("git");
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+            hash_cmd.env_remove(name);
+        }
+        let mut child = hash_cmd
+            .current_dir(folder)
+            .args(["-c", "core.hooksPath=/dev/null", "hash-object", "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("git hash-object");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&bytes)
+            .expect("write stdin");
+        let hashed = child.wait_with_output().expect("wait hash-object");
+        assert!(hashed.status.success(), "git hash-object failed");
+        let got = String::from_utf8(hashed.stdout).expect("utf-8 hash");
+        assert_eq!(
+            got.trim(),
+            blob,
+            "{path} in {} does not match commit {rev}",
+            folder.display()
+        );
+        files.insert(inside.to_owned(), bytes);
+    }
+    files
+}
+
+/// The crates in rattle/ that have a library for others, with those below them, plus any cached
+/// `[external]` crates verified against their pinned commits.
 fn all_names() -> Names {
     let mut names = Names::default();
     let mut left = vec![PathBuf::from("../rattle")];
@@ -195,6 +302,23 @@ fn all_names() -> Names {
             } else if it.is_dir() && !it.join("src").exists() {
                 left.push(it);
             }
+        }
+    }
+    #[derive(serde::Deserialize)]
+    struct RootExternal {
+        #[serde(default)]
+        external: BTreeMap<String, snek_manifest::External>,
+    }
+    let root_toml = fs::read_to_string("../snek.toml").expect("root snek.toml");
+    let root: RootExternal = toml::from_str(&root_toml).expect("parse root snek.toml");
+    let git_cache = snek_cache_dir().join("git");
+    for (name, ext) in root.external {
+        let folder = git_cache.join(&ext.rev);
+        if folder.exists() {
+            let files = verified_external_files(&folder, &ext.rev, &ext.path);
+            names.add_files(&name, &files).expect("external library");
+        } else {
+            names.add_outside(&name);
         }
     }
     names

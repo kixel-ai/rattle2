@@ -1184,11 +1184,11 @@ fn size_flag_is_web_only_and_forwards_to_snek_js() -> Tested {
     let out = Path::new("/tmp/web");
     assert_eq!(
         super::web_js_args(&crates, out, false),
-        ["js", "slab", "--out", "/tmp/web"]
+        ["js", "slab", "--offline", "--out", "/tmp/web"]
     );
     assert_eq!(
         super::web_js_args(&crates, out, true),
-        ["js", "slab", "--size", "--out", "/tmp/web"]
+        ["js", "slab", "--size", "--offline", "--out", "/tmp/web"]
     );
     Ok(())
 }

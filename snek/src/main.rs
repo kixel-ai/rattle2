@@ -2147,7 +2147,7 @@ fn fetch(words: &[String]) -> Result<()> {
     let chains = folders.iter().filter_map(|it| manifest.chain(it));
     let chains: Vec<_> = chains.flatten().collect();
     let generated = glue::among(&manifest, chains.iter().map(String::as_str));
-    glue::write_all(&repo, &manifest, &generated)?;
+    glue::write_all_fetching(&repo, &manifest, &generated)?;
     ensure_fresh(&repo, &manifest, folders.iter().filter(|it| !whole(it)))
 }
 

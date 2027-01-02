@@ -602,6 +602,50 @@ fn what_never_fetches_still_checks_the_cache() {
     assert!(refused().contains("isn't what that commit has"));
 }
 
+#[test]
+fn resolve_for_fetches_only_requested_roots() {
+    let world = World::new();
+    let codecs_rev = world.commit(
+        "codecs",
+        &[
+            ("snek.toml", ""),
+            ("rattle/rbsp/snek.toml", ""),
+            ("rattle/rbsp/src/lib.rt", "// rbsp"),
+        ],
+    );
+    let base_rev = world.commit(
+        "base",
+        &[
+            ("snek.toml", ""),
+            ("rattle/other/snek.toml", ""),
+            ("rattle/other/src/lib.rt", "// other"),
+        ],
+    );
+    let pins = format!(
+        "{}\n{}",
+        external("rbsp", CODECS, &codecs_rev),
+        external("other", BASE, &base_rev)
+    );
+    let repo = world.ours(&pins);
+    write(
+        &repo.root.join("rattle/q/snek.toml"),
+        b"deps = [\"other\"]\n[rs]\nexports = [\"q::g\"]",
+    )
+    .unwrap();
+    write(&repo.root.join("rattle/q/src/main.rt"), b"fn main() {}").unwrap();
+
+    let cache = world.path("cache");
+    resolve_for(
+        repo.manifest().unwrap(),
+        &cache,
+        &["rattle/p".to_owned()],
+        &world.config(),
+    )
+    .unwrap();
+    assert!(cache.join("git").join(&codecs_rev).exists());
+    assert!(!cache.join("git").join(&base_rev).exists());
+}
+
 /// Nobody can rename the key in a commit from before it had this name.
 #[test]
 fn a_commit_can_have_the_old_name_of_the_crates_folder() {

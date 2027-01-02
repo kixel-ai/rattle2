@@ -1,4 +1,5 @@
-use super::library_exports;
+use super::{library_exports, resolve_externals};
+use crate::repo::Repo;
 use rattle_lower::library::Library;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -28,5 +29,42 @@ fn a_library_exports_what_it_picks() -> Result<(), Box<dyn std::error::Error>> {
     let slab = of("slab");
     assert!(slab.contains(&"slab::cache::impl-Cache::new"));
     assert!(slab.iter().all(|it| it.starts_with("slab::cache::")));
+    Ok(())
+}
+
+#[test]
+fn offline_resolution_refuses_uncached_external_and_allows_local_crates()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let repo = Repo::at(root)?;
+    let empty_cache = tempfile::tempdir()?;
+
+    // Local crate with no external dependencies succeeds with an empty cache.
+    let (resolved, externals) = resolve_externals(
+        repo.manifest()?,
+        empty_cache.path(),
+        &["rattle/boundary".to_owned()],
+        true,
+    )?;
+    assert!(!resolved.is_resolved());
+    assert!(externals.place("external/slab_store").is_none());
+    assert!(!empty_cache.path().join("git").exists());
+
+    // Crate depending on a pinned external crate refuses without downloading.
+    let err = resolve_externals(
+        repo.manifest()?,
+        empty_cache.path(),
+        &["rattle/slab".to_owned()],
+        true,
+    )
+    .err()
+    .expect("offline resolution must fail when slab_store commit is absent");
+    let text = format!("{err:#}");
+    assert!(text.contains("slab_store"), "{text}");
+    assert!(text.contains("run `snek fetch --sources`"), "{text}");
+    assert!(
+        !empty_cache.path().join("git").exists(),
+        "offline resolution must not create git/ in cache"
+    );
     Ok(())
 }

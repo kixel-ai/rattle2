@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
-use crate::store::Held;
+use crate::files::Held;
 
 #[cfg(all(test, unix))]
 mod test;

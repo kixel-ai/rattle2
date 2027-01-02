@@ -28,6 +28,7 @@ mod external;
 mod ffi;
 #[cfg(feature = "ffi")]
 mod ffi_publish;
+mod files;
 mod fmt;
 mod glue;
 mod heavy;
@@ -2572,21 +2573,11 @@ fn scale() -> bool {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = sandbox::worker::dispatch() {
+        return code;
+    }
     #[cfg(feature = "release")]
     snek_release::wrap_rustc();
-    if std::env::args_os()
-        .nth(1)
-        .as_deref()
-        .is_some_and(|it| it == "__step")
-    {
-        return match sandbox::worker::main() {
-            Ok(code) => ExitCode::from(code),
-            Err(error) => {
-                eprintln!("error: snek worker: {error:#}");
-                ExitCode::from(2)
-            }
-        };
-    }
     #[cfg(all(unix, feature = "rs"))]
     if std::env::args_os()
         .nth(1)

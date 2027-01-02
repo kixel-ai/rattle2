@@ -23,6 +23,7 @@
 )]
 
 pub mod arms;
+mod hash;
 pub mod interface;
 mod join;
 pub mod layout;

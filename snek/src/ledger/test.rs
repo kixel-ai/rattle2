@@ -414,6 +414,9 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
     let o3 = Mode::Prove {
         executable: Some(Level::O3),
     };
+    let original = crate::simulate::toolchain();
+    let mut changed = original.clone();
+    changed.worker = file("another worker");
     let mut theorem = None;
     for (crates, mode) in [
         (&libraries, &PROVE),
@@ -424,6 +427,11 @@ fn what_a_step_runs_says_whether_it_is_a_proof() {
     ] {
         for (_, step) in plan(crates, mode).steps() {
             let takes_axioms = step.command.iter().any(|it| it == "--axiom");
+            assert_eq!(
+                original.digest(step) == changed.digest(step),
+                step.kind.proof().is_some() || step.command[0] == "axioms",
+                "{step:?}"
+            );
             assert_eq!(
                 check_proof(step, true).is_ok(),
                 step.kind.proof().is_some(),

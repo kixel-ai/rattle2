@@ -3,7 +3,7 @@
 //! The bundles of two hosts are different bytes, and a new one of either proves nothing else. So a program's sources have the pinned
 //! commit and this, and never a bundle's hash. That is in the key of each step, and `snek toolchain` checks it.
 
-use crate::proof::hash_of_parts;
+use crate::hash::hash_of_parts;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]

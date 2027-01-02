@@ -402,8 +402,13 @@ planted() {
 import os, re, secrets, sys
 program, out, marker = sys.argv[1:]
 old = open(program, "rb").read()
-pattern = re.escape(marker.encode()) + b"[0-9a-f]{64}"
-replacement = marker.encode() + secrets.token_hex(32).encode()
+if marker == "unrelated":
+    # Change only a diagnostic from cmd/explain.rs, including in a signed Mach-O.
+    pattern = b"only crates of this checkout have records"
+    replacement = b"only crates of that checkout have records"
+else:
+    pattern = re.escape(marker.encode()) + b"[0-9a-f]{64}"
+    replacement = marker.encode() + secrets.token_hex(32).encode()
 new, count = re.subn(pattern, replacement, old)
 if not count:
     sys.exit(f"missing {marker} in {program}")
@@ -425,17 +430,27 @@ says 'snek toolchain'
 # That needs no runner of its own, which would be proven again for each new sandbox.
 "$work/step" status --unsafe-rust-runner doubled --target mir >"$work/log" 2>&1 || fail "a status with another sandbox"
 says 'rattle/doubled mir: stale'
-# Only worker steps use this executable. Direct proofs retain their keys.
-planted "$work/print" 'SNEK_PRINT_DIGEST='
-"$work/print" toolchain >"$work/log" 2>&1 || fail "setup with another printer"
-"$work/print" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another printer"
+planted "$work/unrelated" unrelated
+"$work/unrelated" prove --check --json doubled >"$work/log" || fail "a proof after an unrelated CLI edit"
+jq -e --argjson steps "$steps" '.ok and .ran == [] and .reused == $steps' "$work/log" >/dev/null || fail "an unrelated edit reran a step"
+
+# Changing the worker invalidates every helper, but leaves the direct proof standing.
+planted "$work/worker" 'SNEK_WORKER_DIGEST='
+"$work/worker" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another worker"
 says 'rattle/doubled mir: proven'
-"$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another printer"
+"$work/worker" prove --check --json doubled >"$work/log" || fail "a proof with another worker"
 jq -e --argjson steps "$steps" '
 	(.ran | sort | unique) == ["doubled.expand", "doubled.print", "doubled.recorded.answers", "interpret.build", "mirtext.build"]
 	and (.ran | length) >= 5
 	and .reused > 0 and .reused + (.ran | length) == $steps
 ' "$work/log" >/dev/null || fail "the changed worker steps did not rerun while proof steps were reused"
+# The command digests invalidate only the named operation when its output is unchanged.
+planted "$work/print" 'SNEK_PRINT_DIGEST='
+"$work/print" toolchain >"$work/log" 2>&1 || fail "setup with another printer"
+"$work/print" status doubled --target mir >"$work/log" 2>&1 || fail "a status with another printer"
+says 'rattle/doubled mir: proven'
+"$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another printer"
+jq -e --argjson steps "$steps" '.ok and .ran == ["doubled.print"] and .reused + 1 == $steps' "$work/log" >/dev/null || fail "another printer did not rerun just print"
 jq -e '(.wrote | sort) == ["rattle/doubled/mir/rpkg.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another printer"
 
 # The sources have the interpreter's too, as it gives `calls.txt`. Without that, it runs nothing, and an edit of it stales nothing.
@@ -443,6 +458,7 @@ planted "$work/interpret" 'SNEK_INTERPRET_DIGEST='
 grep -q '  SNEK_INTERPRET_DIGEST$' rattle/doubled/mir/sources.sha256 || fail "the sources lack the interpreter that ran"
 "$work/interpret" toolchain >"$work/log" 2>&1 || fail "setup with another interpreter"
 "$work/interpret" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another interpreter"
+jq -e --argjson steps "$steps" '.ok and .ran == ["doubled.recorded.answers"] and .reused + 1 == $steps' "$work/log" >/dev/null || fail "another interpreter did not rerun just answers"
 jq -e '(.wrote | sort) == ["rattle/doubled/mir/rpkg.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another interpreter"
 sed -i.old 's/^calls = .*/no-interp-reason = "This checks a crate that the interpreter never runs."/' rattle/doubled/snek.toml
 rm rattle/doubled/snek.toml.old

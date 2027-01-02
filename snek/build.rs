@@ -4,6 +4,8 @@
 
 #[path = "build/translator.rs"]
 mod translator;
+#[path = "build/worker.rs"]
+mod worker;
 
 use sha2::Digest as _;
 use std::fmt::Write;
@@ -78,17 +80,23 @@ fn main() -> io::Result<()> {
     println!("cargo::rustc-env=SNEK_HOSTED_DIGEST={hosted}");
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=build");
+    let worker = worker::digest(root)?;
+    for path in worker::SOURCES.iter().copied().chain(["Cargo.lock"]) {
+        println!("cargo::rerun-if-changed={}", root.join(path).display());
+    }
+    println!("cargo::rustc-env=SNEK_WORKER_DIGEST={worker}");
     for (name, paths) in [
         (
             "SNEK_SANDBOX_DIGEST",
             &[
                 "snek/src/sandbox.rs",
                 "snek/src/sandbox/process.rs",
-                "snek/src/sandbox/worker.rs",
-                "snek/src/sandbox/tool.rs",
+                "snek/src/sandbox/parent.rs",
+                "snek/src/sandbox/stage.rs",
+                "snek/src/sandbox/execute.rs",
+                "snek/src/files.rs",
                 "snek/src/sandbox/run.rs",
                 "snek/src/image.rs",
-                "snek/src/cores.rs",
                 "snek/src/unix.rs",
                 // The native runner stages proof steps itself.
                 "rattle/snek_runner/process.c",
@@ -97,15 +105,9 @@ fn main() -> io::Result<()> {
                 "rattle/snek_runner/src/process.rt",
             ][..],
         ),
-        ("SNEK_PRINT_DIGEST", &["snek/src/sandbox/print.rs"][..]),
-        (
-            "SNEK_INTERPRET_DIGEST",
-            &["snek/src/sandbox/interpret.rs"][..],
-        ),
-        (
-            "SNEK_LINES_DIGEST",
-            &["snek/src/lines.rs", "snek/src/sandbox/marks.rs"][..],
-        ),
+        ("SNEK_PRINT_DIGEST", worker::PRINT),
+        ("SNEK_INTERPRET_DIGEST", worker::INTERPRET),
+        ("SNEK_LINES_DIGEST", worker::LINES),
     ] {
         let digest = digest_files(root, paths)?;
         for path in paths {

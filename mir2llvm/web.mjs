@@ -11,9 +11,14 @@ const WEB_ABI_VERSION = 2;
 // Keep pool capabilities private to the API instance.
 const regionPools = new WeakMap();
 
+const hasNodeFs = () =>
+	(typeof globalThis.process?.versions?.node === "string" && !globalThis.process?.browser && globalThis.process?.type !== "renderer") ||
+	typeof globalThis.Deno?.version?.deno === "string" ||
+	typeof globalThis.Bun?.version === "string";
+
 export async function load() {
 	const at = new URL("index.wasm", import.meta.url);
-	if (at.protocol === "file:") {
+	if (at.protocol === "file:" && hasNodeFs()) {
 		const fs = "node:fs/promises";
 		const { readFile } = await import(/* webpackIgnore: true */ /* @vite-ignore */ fs);
 		return instantiate(await readFile(at));

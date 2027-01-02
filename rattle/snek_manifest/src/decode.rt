@@ -1,0 +1,163 @@
+//! Strict, typed extraction from a snek_toml document.
+use snek_toml::{Document, Error as Toml};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Drop)]
+pub struct Error {
+    pub kind: &'static str,
+    pub name: String,
+}
+
+pub(crate) fn bad(kind: &'static str, name: &str) -> Error {
+    Error {
+        kind,
+        name: String::from(name),
+    }
+}
+
+impl From<Toml> for Error {
+    fn from(e: Toml) -> Self {
+        match e {
+            Toml::Duplicate(name) => bad("duplicate", &name),
+            Toml::Unknown(name) => bad("unknown", &name),
+            Toml::Missing(name) => bad("missing", &name),
+            Toml::Type => bad("type", "table"),
+            Toml::Number => bad("number", ""),
+            Toml::String => bad("string", ""),
+            Toml::Escape => bad("escape", ""),
+            Toml::Utf8 => bad("utf8", ""),
+            Toml::Date => bad("date", ""),
+            Toml::Span => bad("span", ""),
+            Toml::Syntax => bad("syntax", ""),
+        }
+    }
+}
+
+pub(crate) trait Decode {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error>;
+}
+
+pub(crate) fn string(doc: &Document, id: usize) -> Result<&str, Error> {
+    doc.string(id).map_err(|_| bad("type", "string"))
+}
+
+impl Decode for String {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        Ok(String::from(string(doc, id)?))
+    }
+}
+
+impl Decode for bool {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        doc.boolean(id).map_err(|_| bad("type", "boolean"))
+    }
+}
+
+impl Decode for u64 {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        u64::try_from(doc.integer(id).map_err(|_| bad("type", "integer"))?).map_err(|_| bad(
+            "range", "u64",
+        ))
+    }
+}
+
+impl Decode for u32 {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        u32::try_from(doc.integer(id).map_err(|_| bad("type", "integer"))?).map_err(|_| bad(
+            "range", "u32",
+        ))
+    }
+}
+
+impl<T: Decode + Drop> Decode for Option<T> {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        Ok(Some(T::decode(doc, id)?))
+    }
+}
+
+impl<T: Decode + Drop> Decode for Vec<T> {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        let mut items = Vec::new();
+        for &child in doc.array(id).map_err(|_| bad("type", "array"))? {
+            items.push(T::decode(doc, child)?);
+        }
+        Ok(items)
+    }
+}
+
+impl<T: Decode + Drop> Decode for BTreeMap<String, T> {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        let mut items = BTreeMap::new();
+        for (key, &child) in doc.table(id)?.fields() {
+            items.insert(key.clone(), T::decode(doc, child)?);
+        }
+        Ok(items)
+    }
+}
+
+impl Decode for BTreeSet<String> {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        let mut items = BTreeSet::new();
+        for item in Vec::<String>::decode(doc, id)? {
+            items.insert(item);
+        }
+        Ok(items)
+    }
+}
+
+impl Decode for [String; 2] {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        let mut items = Vec::<String>::decode(doc, id)?;
+        if items.len() != 2 {
+            return Err(bad("length", &items.len().to_string()));
+        }
+        let second = items.pop().ok_or(bad("length", "1"))?;
+        Ok([items.pop().ok_or(bad("length", "0"))?, second])
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Digest(pub [u8; 32]);
+
+fn digit(b: u8) -> Result<u8, Error> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(b - b'a' + 10),
+        _ => Err(bad("digest", "")),
+    }
+}
+
+impl Digest {
+    pub fn parse(text: &str) -> Result<Self, Error> {
+        let mut bytes = [0_u8; 32];
+        let mut digits = text.bytes();
+        for b in &mut bytes {
+            let hi = digit(digits.next().ok_or(bad("digest", ""))?)?;
+            let lo = digit(digits.next().ok_or(bad("digest", ""))?)?;
+            *b = (hi << 4) | lo;
+        }
+        if digits.next().is_some() {
+            return Err(bad("digest", ""));
+        }
+        Ok(Self(bytes))
+    }
+
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(sha256::sha256(bytes))
+    }
+
+    pub fn of_parts(parts: &[Vec<u8>]) -> Self {
+        let mut bytes = Vec::new();
+        for part in parts {
+            bytes.extend_from_copies(&(part.len() as u64).to_le_bytes());
+            bytes.extend_from_copies(part);
+        }
+        Self::of(&bytes)
+    }
+}
+
+impl Decode for Digest {
+    fn decode(doc: &Document, id: usize) -> Result<Self, Error> {
+        Self::parse(string(doc, id)?)
+    }
+}

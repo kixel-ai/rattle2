@@ -282,3 +282,144 @@ fn hosted_linux_socket_calls_have_exact_signatures_and_refuse_macos() {
         assert!(error.contains(name) && error.contains("macOS"), "{error}");
     }
 }
+
+#[test]
+fn hosted_custom_global_allocator_lowers_all_operations() {
+    let mir = r#"
+        fn test::main() -> u8 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _0: t2
+            let _1: t2
+            let _2: t2
+            let _3: raw_pointer
+            let _4: unit
+            _0 = call "global::extern-allocate"(32:usize, 8:usize)
+            _1 = call "global::extern-allocate_zeroed"(32:usize, 8:usize)
+            _3 = extract _0.0.0
+            _2 = call "global::extern-reallocate"(_3, 32:usize, 64:usize, 8:usize)
+            _3 = extract _2.0.0
+            _4 = call "global::extern-deallocate"(_3, 64:usize, 8:usize)
+            return 0:u8
+        }
+        fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _2: non_null
+            let _3: t2
+            _2 = static_pointer test::HEAP
+            _3 = call "heap::alloc::impl-Allocator-for-Heap::allocate"(_2, _0, _1)
+            return _3
+        }
+        fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _2: non_null
+            let _3: t2
+            _2 = static_pointer test::HEAP
+            _3 = call "heap::alloc::impl-Allocator-for-Heap::allocate_zeroed"(_2, _0, _1)
+            return _3
+        }
+        fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _4: non_null
+            let _5: t2
+            _4 = static_pointer test::HEAP
+            _5 = call "heap::alloc::impl-Allocator-for-Heap::reallocate"(_4, _0, _1, _2, _3)
+            return _5
+        }
+        fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+            let _3: non_null
+            let _4: unit
+            _3 = static_pointer test::HEAP
+            _4 = call "heap::alloc::impl-Allocator-for-Heap::deallocate"(_3, _0, _1, _2)
+            return _4
+        }
+        fn "heap::alloc::impl-Allocator-for-Heap::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _3: t2
+            return _3
+        }
+        fn "heap::alloc::impl-Allocator-for-Heap::allocate_zeroed"(_0: non_null, _1: usize, _2: usize) -> t2 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _3: t2
+            return _3
+        }
+        fn "heap::alloc::impl-Allocator-for-Heap::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> t2 {
+            term t0 = raw_pointer
+            term t1 = core::alloc::AllocError
+            term t2 = core::result::Result<t0, t1>
+            let _5: t2
+            return _5
+        }
+        fn "heap::alloc::impl-Allocator-for-Heap::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+            return 0:unit
+        }
+        static test::HEAP: unit { initial 0:unit }
+        type core::alloc::AllocError { variant() }
+        type core::result::Result<t0, t1> { variant(t0) variant(t1) }
+    "#;
+    let parsed = parse(mir).unwrap();
+    for target in [
+        NativeTarget::LinuxX64,
+        NativeTarget::LinuxArm64,
+        NativeTarget::MacArm64,
+    ] {
+        let options = NativeOptions::new(target);
+        let single = hosted::translate(&parsed, "test::main", &options)
+            .unwrap_or_else(|error| panic!("{target:?}: {error}"))
+            .text;
+        let units = hosted::translate_units(
+            &parsed,
+            "test::main",
+            &options,
+            NonZeroUsize::new(2).unwrap(),
+        )
+        .unwrap_or_else(|error| panic!("{target:?} units: {error}"));
+        let joined: String = units.iter().map(|it| it.text.as_str()).collect();
+        for text in [&single, &joined] {
+            for symbol in [
+                "call ptr @mir2llvm_allocate(",
+                "call ptr @mir2llvm_allocate_zeroed(",
+                "call ptr @mir2llvm_reallocate(",
+                "call void @mir2llvm_deallocate(",
+            ] {
+                assert!(text.contains(symbol), "{target:?}: missing {symbol}");
+            }
+            assert!(
+                !text
+                    .lines()
+                    .any(|line| line.starts_with("declare ") && line.contains("extern-")),
+                "{target:?}: global::extern-* must lower as a body, not an external declaration"
+            );
+        }
+        for name in [
+            "global::extern-allocate",
+            "global::extern-allocate_zeroed",
+            "global::extern-reallocate",
+            "global::extern-deallocate",
+        ] {
+            assert!(
+                single.contains(name),
+                "{target:?}: expected lowered body for {name}"
+            );
+        }
+        assert_eq!(
+            single
+                .lines()
+                .filter(|line| line.starts_with("define internal fastcc "))
+                .count(),
+            9,
+            "{target:?}: expected test::main + 4 custom global::extern-* bodies + 4 HeapOp wrappers"
+        );
+    }
+}

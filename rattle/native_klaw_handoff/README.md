@@ -1,9 +1,9 @@
 # Native `klaw` handoff models
 
-<!-- proven: moq_handoff klaw -->
+<!-- proven: moq_handoff -->
 | Claim | How we know |
 |---|---|
-| `native_klaw_handoff`'s 64-bit MIR is memory-safe, arithmetic-safe and free of panics, including its BFS and fair Tarjan-SCC calls over the real `moq_handoff` relay values | **Proven** by native Rattle with the in-tree [`rattle/klaw`](../klaw) core and the `moq_handoff` contracts |
+| `native_klaw_handoff`'s 64-bit MIR is memory-safe, arithmetic-safe and free of panics, including its BFS and fair Tarjan-SCC calls over the real `moq_handoff` relay values | **Proven** by native Rattle with the external [`klaw`](https://github.com/kixel-ai/klaw/tree/95821e8ade1e56f677495fe302590a7c8f5448a1/rattle/klaw) core and the `moq_handoff` contracts |
 | The native machine covers the same five bounded handoff configurations as `generated/moq_relay/tests/handoff.rs`, with the same reachable-state counts | **Tested** by the native executable and Rust `klaw` test, with [matching counts](#validation) |
 | Both machines agree on the shortest safety traces for `BothClose`, `TookEarly` and `ExitsMidway`, and on the `ServesSome` lasso under weak and strong fairness | **Tested** by differential model runs |
 <!-- /proven -->

@@ -1,0 +1,8 @@
+# permanent: toolchain
+deps = []
+
+[rs]
+targets = ["host"]
+exports = ["snek_cli::replay", "snek_cli::replayed"]
+interpreted = ["snek_cli::replayed"]
+no-interp-reason = "replayed runs replay and hashes its variable-length output for the interpreter."

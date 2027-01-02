@@ -1,0 +1,189 @@
+use crate::fixture::run;
+use crate::{Arg, Cli, Command, Kind, Value, parse};
+
+#[test]
+fn typed_and_literal() -> u8 {
+    let Ok(parsed) = run(
+        &["check", "-j", "--only=a,b", "--", "--raw"],
+        &[("SNEK_JOBS", "3")],
+    ) else {
+        return 1
+    };
+    if !parsed.enabled("json") || parsed.enabled("raw") {
+        return 2;
+    }
+    if !matches!(parsed.get("jobs"), Some(Value::Uint(3))) {
+        return 3;
+    }
+    let Some(items) = parsed.values.get("only") else {
+        return 4
+    };
+    if items.len() != 2 {
+        return 5;
+    }
+    0
+}
+
+#[test]
+fn modes() -> u8 {
+    if run(&["prove", "--tests", "--hosted"], &[]).is_err() {
+        return 1;
+    }
+    if run(&["prove", "--hosted"], &[]).is_ok() {
+        return 2;
+    }
+    if run(&["prove", "--tests", "--write"], &[]).is_ok() {
+        return 3;
+    }
+    if run(&["prove", "--write", "--bootstrap-cases"], &[]).is_ok() {
+        return 4;
+    }
+    if run(&["prove", "--write", "--bootstrap-cases", "a"], &[]).is_err() {
+        return 5;
+    }
+    0
+}
+
+#[test]
+fn nested_constraints() -> u8 {
+    let flag = Arg::new("flag", Kind::Switch);
+    let mode = Arg {
+        name: "mode",
+        needs: &["flag"],
+        ..flag
+    };
+    let root = Command {
+        path: "",
+        args: &[flag, mode],
+        about: "",
+    };
+    let child = Command {
+        path: "sub",
+        args: &[],
+        about: "",
+    };
+    let cli = Cli {
+        name: "tool",
+        version: None,
+        global: &[],
+        commands: &[root, child],
+    };
+    if parse(&cli, &["--mode", "sub"], &[]).is_ok() {
+        return 1;
+    }
+    if parse(&cli, &["--mode", "sub", "--flag"], &[]).is_err() {
+        return 2;
+    }
+    let invalid = Cli {
+        commands: &[
+            root,
+            Command {
+                args: &[flag],
+                ..child
+            },
+        ],
+        ..cli
+    };
+    if invalid.validate().is_ok() {
+        return 3;
+    }
+    0
+}
+
+#[test]
+fn explicit_selection() -> u8 {
+    let flag = Arg::new("flag", Kind::Switch);
+    let cmd = Command {
+        path: "",
+        about: "",
+        args: &[
+            Arg {
+                name: "base",
+                group: Some("source"),
+                default: Some("main"),
+                env: Some("BASE"),
+                ..Arg::new("", Kind::Text)
+            },
+            Arg {
+                group: Some("source"),
+                ..flag
+            },
+            Arg {
+                name: "diff",
+                needs: &["source"],
+                ..flag
+            },
+        ],
+    };
+    let cli = Cli {
+        name: "tool",
+        version: None,
+        global: &[],
+        commands: &[cmd],
+    };
+    if parse(&cli, &["--diff"], &[]).is_ok() {
+        return 1;
+    }
+    if parse(&cli, &["--flag", "--diff"], &[]).is_err() {
+        return 2;
+    }
+    if parse(&cli, &["--diff"], &[("BASE", "main")]).is_err() {
+        return 3;
+    }
+    if parse(&cli, &["--flag"], &[("BASE", "main")]).is_ok() {
+        return 4;
+    }
+    0
+}
+
+#[test]
+fn stage_printers_positionals() -> u8 {
+    // The two digest strings and output path must be separate, ordered words.
+    let argument = Arg {
+        positional: true,
+        required: true,
+        ..Arg::new("mirtext", Kind::NonEmpty)
+    };
+    let cli = Cli {
+        name: "snek",
+        version: None,
+        global: &[],
+        commands: &[
+            Command {
+                path: "",
+                about: "",
+                args: &[],
+            },
+            Command {
+                path: "stage-printers",
+                about: "",
+                args: &[
+                    argument,
+                    Arg {
+                        name: "interpret",
+                        ..argument
+                    },
+                    Arg {
+                        name: "out",
+                        ..argument
+                    },
+                ],
+            },
+        ],
+    };
+    let a = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let b = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    let Ok(m) = parse(&cli, &["stage-printers", a, b, "out"], &[]) else {
+        return 1
+    };
+    if !matches!(m.get("interpret"), Some(Value::Text(value)) if value.as_str() == b) {
+        return 2;
+    }
+    if parse(&cli, &["stage-printers", a, b], &[]).is_ok() {
+        return 3;
+    }
+    if parse(&cli, &["stage-printers", a, b, "out", "extra"], &[]).is_ok() {
+        return 4;
+    }
+    0
+}

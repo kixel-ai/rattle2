@@ -69,11 +69,15 @@ fn is_library(aim: &Aim, of: &Subject, made: &[Planned]) -> bool
 fn lists(aim: &Aim, one: &Crate, step: usize, empty: bool) -> bool
     ensures { result ≡ true → specs.Lists aim.now one.now step empty }
 {
-    match &aim.claim {
-        Claim::Conditional(None) => empty,
-        Claim::Conditional(Some(place)) => !empty && place.step == step && is_same(&place.path, &mir_axioms(one)),
-        _ => false,
+    if empty {
+        let Claim::Conditional(None) = &aim.claim else { return false };
+        return true;
     }
+    let Claim::Conditional(Some(place)) = &aim.claim else { return false };
+    if place.step != step {
+        return false;
+    }
+    is_same(&place.path, &mir_axioms(one))
 }
 
 /// A hosted program has the same program proof steps with a MIR verdict instead of a linked image.

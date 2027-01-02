@@ -174,6 +174,23 @@ and-false : (it : Bool) → it && false ≡ false
 and-false true = refl
 and-false false = refl
 
+-- Either the file starts here or the module declaration does. In both cases
+-- the nonempty suffix makes this the first disjunct of mentions_from.
+pub modules-mentions-returns-then-declares {𝓁} : needs.modules-mentions-returns-then-declares-goal {𝓁}
+modules-mentions-returns-then-declares known =
+    let code = known.args.code.now in let path = known.args.path.now in let i = known.bytes.i in
+    let inside = known.bytes.is_inside in let whole = known.index-rest.result.now in
+    let one = has_some code i omega in
+    let rest = drop (i + 1) code in
+    let next : drop i code ≡ one.0 ∷ rest = drop_next code i one.1 in
+    let whole_is : whole ≡ drop i code = known.index-rest.ensures.value in
+    let here : mentions_here inside whole path ≡ true = elim known.after-if-starts_with-2.branch [
+      | inl way ↦ grind_qf only (known.starts_with.ensures.value, known.name_of-file.ensures.value, way.if-starts_with.is)
+      | inr way ↦ grind_qf only (known.module_of-module.ensures.value, way.if-not-is_inside.is, way.declares.ensures.value, way.if-declares.is)
+    ] in
+    sym (known.bytes.invariant.0 ∙ ap (λ it. mentions_from inside it path) next
+      ∙ ap (λ it. it || mentions_from (is_letter one.0) rest path) (ap (λ it. mentions_here inside it path) (sym (whole_is ∙ next)) ∙ here))
+
 pub modules-mentions-bytes-preserved {𝓁} : needs.modules-mentions-bytes-preserved-goal {𝓁}
 modules-mentions-bytes-preserved known =
     let code = known.args.code.now in let path = known.args.path.now in let i = known.bytes.i in let one = known.element-code.value in

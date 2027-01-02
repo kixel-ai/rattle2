@@ -10,6 +10,7 @@
 
 mod body;
 mod boundary;
+mod cache;
 mod config;
 mod emit;
 mod fold;
@@ -23,6 +24,11 @@ mod view;
 mod wasm;
 
 pub use wasm::wasm_simd128_lshr_ok;
+
+/// The SHA-256 digest of the translator sources (`mir2rs`, `rattle-ir`, `rattle-lower`,
+/// `snek-manifest`, `mir2rs-rt`), matching `snek`'s `SNEK_TRANSLATOR_DIGEST`. Empty when
+/// built outside the workspace.
+pub const TRANSLATOR_DIGEST: &str = env!("MIR2RS_TRANSLATOR_DIGEST");
 
 pub use config::files;
 pub use config::{MAP, build, generate, write};

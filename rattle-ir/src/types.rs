@@ -7,6 +7,7 @@ use crate::syntax::{
 };
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Rattle's own heap, whose place Rust's allocator takes. A program's `global::extern-allocate` and the like call it,
 /// unless the program has another `#[global_allocator]`, which can call it too.
@@ -155,7 +156,7 @@ pub struct Types<'p> {
     environments: HashMap<Id, Rc<Environment>>,
     /// What `in_rattle` found.
     same: HashMap<Id, Id>,
-    pub(crate) layouts: HashMap<(Id, Abi), Rc<Layout>>,
+    pub(crate) layouts: HashMap<(Id, Abi), Arc<Layout>>,
     /// The types that have no layout here.
     pub(crate) hidden: HashSet<String>,
 }

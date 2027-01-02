@@ -69,6 +69,11 @@ fn the_digest_is_of_the_translator_alone() {
     let own: snek::Digest = super::TRANSLATOR.parse().unwrap();
     let root = crate::repo::Repo::find().unwrap().root;
     assert_eq!(own.to_string(), digest(&root), "build.rs ran too early");
+    assert_eq!(
+        super::TRANSLATOR,
+        mir2rs::TRANSLATOR_DIGEST,
+        "mir2rs::build() must share the exact same translator digest as snek rs"
+    );
 
     let folder = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
@@ -188,7 +193,7 @@ fn library_and_package_only_commands_refuse_their_misuse() {
     };
     let error = super::run(
         super::Task::Emit(super::Emit {
-            program: Some("ffi".into()),
+            programs: vec!["ffi".into()],
             out: None,
             export: vec!["anything".into()],
             size: false,
@@ -200,6 +205,24 @@ fn library_and_package_only_commands_refuse_their_misuse() {
     .unwrap_err()
     .to_string();
     assert!(error.contains("--export cannot be used"), "{error}");
+
+    let error = super::run(
+        super::Task::Emit(super::Emit {
+            programs: vec!["slab".into(), "spike".into()],
+            out: None,
+            export: vec!["anything".into()],
+            size: false,
+            allow_stale_mir: false,
+            entries: Vec::new(),
+        }),
+        limits,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("--export cannot be used with multiple crates"),
+        "{error}"
+    );
 
     for task in [
         super::Task::Materialize {

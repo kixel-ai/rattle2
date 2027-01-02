@@ -1,17 +1,18 @@
 //! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
+use crate::cache;
 use crate::emit::Goal;
 use crate::{DOC_LINTS, LINTS, runtime};
 use rattle_ir::modules;
 use rattle_ir::pkg::VerifiedPackage;
-use rattle_ir::proof::{self, HASH, read};
+use rattle_ir::proof::{self, Committed, HASH, read};
 use rattle_ir::stdlib;
 use rattle_lower::library::Library;
 use rattle_lower::library::LibraryModules;
 use rattle_lower::stand_ins::{AXIOMS, CONDITIONAL};
 use serde::Deserialize;
-use snek_manifest::{Entry, External, Root, is_rattle_part, normalize_name};
-use std::collections::{BTreeMap, BTreeSet};
+use snek_manifest::{Digest, Entry, External, Root, is_rattle_part, normalize_name};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -91,7 +92,7 @@ pub fn build() -> ExitCode {
                 println!("cargo::rerun-if-changed={}", path.display());
             }
         }
-        proof::committed(&folder)?;
+        let committed = proof::commit(&folder)?;
         for input in source_paths(&folder)? {
             println!("cargo::rerun-if-changed={}", input.display());
         }
@@ -110,7 +111,14 @@ pub fn build() -> ExitCode {
             _ => Goal::Speed,
         };
         let out = PathBuf::from(variable("OUT_DIR")?);
-        let names = write_crate(&folder, &out, goal, None)?;
+        let names = write_crate_cached(
+            &folder,
+            committed,
+            &out,
+            goal,
+            None,
+            cache::root().as_deref(),
+        )?;
         // Cargo reuses OUT_DIR, and snek checks the entire directory against the translation.
         let failed = |error| format!("can't read {}: {error}", out.display());
         for entry in std::fs::read_dir(&out).map_err(failed)? {
@@ -201,8 +209,11 @@ fn source_paths(folder: &Path) -> Result<Vec<PathBuf>> {
     if text.trim().is_empty() {
         return Err(format!("{} is empty", path.display()));
     }
-    verify_settings(folder, &repository, &text)?;
+    let mut workspace = WorkspaceManifests::load(&repository)?;
+    verify_settings(folder, &mut workspace, &text)?;
     let mut paths = Vec::new();
+    let mut listed = HashSet::new();
+    let mut read_files = HashMap::new();
     for line in text.lines() {
         let (expected, name) = line
             .split_once("  ")
@@ -234,21 +245,29 @@ fn source_paths(folder: &Path) -> Result<Vec<PathBuf>> {
         if proof::hash_of(&bytes) != expected {
             return Err(format!("{name} changed since its MIR was proved"));
         }
+        if name.ends_with(".rt") {
+            read_files.insert(file.clone(), bytes);
+        }
+        listed.insert(file.clone());
         paths.push(file);
     }
     // A ledger can only list files present at proof time. Also check what
     // is on disk now so adding a module or proof invalidates the build.
-    let local = local_chain(folder, &repository)?;
+    let local = workspace.local_chain(folder)?;
     for crate_folder in local {
-        let of_program = if crate_folder == folder {
-            BTreeSet::new()
-        } else {
-            program_sources(&crate_folder)?
-        };
+        let mut of_program: Option<BTreeSet<PathBuf>> =
+            (crate_folder == folder).then(BTreeSet::new);
         for part in ["src", "specs", "lemmas", "proofs"] {
             let dir = crate_folder.join(part);
             if dir.try_exists().map_err(|error| error.to_string())? {
-                check_new_sources(&dir, part, &paths, &of_program)?;
+                check_new_sources(
+                    &crate_folder,
+                    &dir,
+                    part,
+                    &listed,
+                    &read_files,
+                    &mut of_program,
+                )?;
                 paths.push(dir);
             }
         }
@@ -257,36 +276,111 @@ fn source_paths(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+/// Caches the repository root manifest, discovered crate paths, and parsed crate `snek.toml`
+/// entries across `verify_settings` and `local_chain` so `build.rs` does not rescan `rattle/*`
+/// or re-parse dependency manifests multiple times.
+struct WorkspaceManifests {
+    repository: PathBuf,
+    root: Root,
+    crates: BTreeMap<String, PathBuf>,
+    entries: HashMap<PathBuf, Entry>,
+}
+
+impl WorkspaceManifests {
+    fn load(repository: &Path) -> Result<Self> {
+        let root: Root = manifest(repository)?;
+        let crates = root.crate_paths(repository)?;
+        Ok(Self {
+            repository: repository.to_owned(),
+            root,
+            crates,
+            entries: HashMap::new(),
+        })
+    }
+
+    fn entry(&mut self, folder: &Path) -> Result<Entry> {
+        if let Some(entry) = self.entries.get(folder) {
+            return Ok(entry.clone());
+        }
+        let entry: Entry = manifest(folder)?;
+        self.entries.insert(folder.to_owned(), entry.clone());
+        Ok(entry)
+    }
+
+    fn manifest_deps(&mut self, folder: &Path, include_program: bool) -> Result<Vec<String>> {
+        let entry = self.entry(folder)?;
+        let mut deps = entry.deps;
+        if include_program {
+            deps.extend(entry.program_deps);
+        }
+        Ok(deps)
+    }
+
+    fn chain(&mut self, folder: &Path, include_program: bool) -> Result<Vec<String>> {
+        let mut walk = Walk::default();
+        self.walk_chain(folder, include_program, &mut walk)?;
+        Ok(walk.found)
+    }
+
+    fn walk_chain(&mut self, folder: &Path, include_program: bool, walk: &mut Walk) -> Result<()> {
+        let own = relative_crate(folder, &self.repository, &self.repository)?;
+        if !walk.active.insert(own.clone()) {
+            return Err(format!("dependency cycle through `{own}`"));
+        }
+        for dep in self.manifest_deps(folder, include_program)? {
+            let dep = module_dep(&dep);
+            if let Some(path) = self.crates.get(&dep).cloned() {
+                if !walk.found.contains(&dep) {
+                    self.walk_chain(&path, false, walk)?;
+                }
+            } else if self.root.external.contains_key(&dep) {
+                let dep = format!("external/{dep}");
+                if !walk.found.contains(&dep) {
+                    walk.found.push(dep);
+                }
+            } else if BUNDLED_CRATES.contains(&dep.as_str()) && !walk.found.contains(&dep) {
+                walk.found.push(dep);
+            }
+        }
+        walk.active.remove(&own);
+        walk.found.push(own);
+        Ok(())
+    }
+
+    fn local_chain(&mut self, folder: &Path) -> Result<Vec<PathBuf>> {
+        let names = self.chain(folder, true)?;
+        Ok(names
+            .into_iter()
+            .filter_map(|name| self.crates.get(&name).cloned())
+            .collect())
+    }
+}
+
+#[cfg(test)]
 fn local_chain(folder: &Path, repository: &Path) -> Result<Vec<PathBuf>> {
-    let root: Root = manifest(repository)?;
-    let crates_root = repository.to_owned();
-    let crates = root.crate_paths(repository)?;
-    let names = chain(
-        folder,
-        &crates_root,
-        &crates,
-        &root.external,
-        repository,
-        true,
-    )?;
-    Ok(names
-        .into_iter()
-        .filter_map(|name| crates.get(&name).cloned())
-        .collect())
+    WorkspaceManifests::load(repository)?.local_chain(folder)
 }
 
 /// The files of a dependency that only its own program has, which the ledger leaves out as `snek` does.
-fn program_sources(folder: &Path) -> Result<BTreeSet<PathBuf>> {
+fn program_sources(
+    folder: &Path,
+    read_files: &HashMap<PathBuf, Vec<u8>>,
+) -> Result<BTreeSet<PathBuf>> {
     let mut sources = BTreeMap::new();
     let src = folder.join("src");
     if src.try_exists().map_err(|error| error.to_string())? {
-        read_sources(&src, "src", &mut sources)?;
+        read_sources(&src, "src", read_files, &mut sources)?;
     }
     let of_program = modules::of_program(&sources);
     Ok(of_program.iter().map(|it| folder.join(it)).collect())
 }
 
-fn read_sources(dir: &Path, name: &str, found: &mut BTreeMap<String, Vec<u8>>) -> Result<()> {
+fn read_sources(
+    dir: &Path,
+    name: &str,
+    read_files: &HashMap<PathBuf, Vec<u8>>,
+    found: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<()> {
     let failed = |error| format!("can't read {}: {error}", dir.display());
     for entry in fs::read_dir(dir).map_err(failed)? {
         let entry = entry.map_err(failed)?;
@@ -297,10 +391,13 @@ fn read_sources(dir: &Path, name: &str, found: &mut BTreeMap<String, Vec<u8>>) -
             .ok_or_else(|| format!("{} isn't UTF-8", path.display()))?;
         let name = format!("{name}/{own}");
         if entry.file_type().map_err(failed)?.is_dir() {
-            read_sources(&path, &name, found)?;
+            read_sources(&path, &name, read_files, found)?;
         } else if is_rattle_part(&name) {
-            let bytes = fs::read(&path)
-                .map_err(|error| format!("can't read {}: {error}", path.display()))?;
+            let bytes = match read_files.get(&path) {
+                Some(bytes) => bytes.clone(),
+                None => fs::read(&path)
+                    .map_err(|error| format!("can't read {}: {error}", path.display()))?,
+            };
             found.insert(name, bytes);
         }
     }
@@ -309,10 +406,12 @@ fn read_sources(dir: &Path, name: &str, found: &mut BTreeMap<String, Vec<u8>>) -
 
 /// Refuses a source below this folder, `name` in its crate, that the ledger lacks though a proof of its MIR would read it.
 fn check_new_sources(
+    crate_folder: &Path,
     dir: &Path,
     name: &str,
-    listed: &[PathBuf],
-    of_program: &BTreeSet<PathBuf>,
+    listed: &HashSet<PathBuf>,
+    read_files: &HashMap<PathBuf, Vec<u8>>,
+    of_program: &mut Option<BTreeSet<PathBuf>>,
 ) -> Result<()> {
     let failed = |error| format!("can't read {}: {error}", dir.display());
     for entry in fs::read_dir(dir).map_err(failed)? {
@@ -321,16 +420,19 @@ fn check_new_sources(
         let own = entry.file_name();
         let name = format!("{name}/{}", own.to_string_lossy());
         if entry.file_type().map_err(failed)?.is_dir() {
-            check_new_sources(&path, &name, listed, of_program)?;
-        } else if is_rattle_part(&name)
-            && !listed.contains(&path)
-            && !of_program.contains(&path)
-            && !modules::is_for_tests(&name)
+            check_new_sources(crate_folder, &path, &name, listed, read_files, of_program)?;
+        } else if is_rattle_part(&name) && !listed.contains(&path) && !modules::is_for_tests(&name)
         {
-            return Err(format!(
-                "{} changed since its MIR was proved (unlisted source)",
-                path.display()
-            ));
+            let program_only = match of_program {
+                Some(set) => set,
+                None => of_program.insert(program_sources(crate_folder, read_files)?),
+            };
+            if !program_only.contains(&path) {
+                return Err(format!(
+                    "{} changed since its MIR was proved (unlisted source)",
+                    path.display()
+                ));
+            }
         }
     }
     Ok(())
@@ -359,14 +461,14 @@ fn repository_root(here: &Path) -> Result<PathBuf> {
     root(here).map(Path::to_owned)
 }
 
-fn verify_settings(folder: &Path, repository: &Path, sources: &str) -> Result<()> {
+fn verify_settings(folder: &Path, workspace: &mut WorkspaceManifests, sources: &str) -> Result<()> {
     let Some((expected, name)) = sources.lines().next().and_then(|it| it.split_once("  ")) else {
         return Err("mir/sources.sha256 has no settings digest".into());
     };
     if name != "snek.toml" || !proof::is_hash(expected) {
         return Err("mir/sources.sha256 has no valid settings digest".into());
     }
-    let actual = settings_digest(folder, repository)?;
+    let actual = settings_digest(folder, workspace)?;
     if actual != expected {
         return Err(format!(
             "snek.toml or its dependency closure changed since the MIR was proved ({expected} != {actual})"
@@ -375,9 +477,8 @@ fn verify_settings(folder: &Path, repository: &Path, sources: &str) -> Result<()
     Ok(())
 }
 
-fn settings_digest(folder: &Path, repository: &Path) -> Result<String> {
-    let root: Root = manifest(repository)?;
-    let rattle = match root.rattle {
+fn settings_digest(folder: &Path, workspace: &mut WorkspaceManifests) -> Result<String> {
+    let rattle = match workspace.root.rattle {
         Some(ref rattle) => rattle.clone(),
         None => toml::from_str::<Root>(include_str!("../../snek.toml"))
             .map_err(|error| error.to_string())?
@@ -396,22 +497,13 @@ fn settings_digest(folder: &Path, repository: &Path) -> Result<String> {
             snek_manifest::normalize_name(it).unwrap_or_else(|_| it.to_owned())
         }
     };
-    let crates_root = repository.to_owned();
-    let crates = root.crate_paths(repository)?;
-    let chain = chain(
-        folder,
-        &crates_root,
-        &crates,
-        &root.external,
-        repository,
-        true,
-    )?;
-    let own = relative_crate(folder, &crates_root, repository)?;
+    let chain = workspace.chain(folder, true)?;
+    let own = relative_crate(folder, &workspace.repository, &workspace.repository)?;
     for item in &chain {
         parts.push(module(item));
-        let item_path = crates.get(item);
-        let declared = match item_path {
-            Some(path) => library_chain(path, &crates_root, &crates, &root.external, repository)?,
+        let item_path = workspace.crates.get(item).cloned();
+        let declared = match item_path.as_deref() {
+            Some(path) => workspace.chain(path, false)?,
             None => vec![item.clone()],
         };
         parts.push(if item == &own {
@@ -428,15 +520,15 @@ fn settings_digest(folder: &Path, repository: &Path) -> Result<String> {
                 .join(" ")
         });
         let external_name = item.strip_prefix("external/").unwrap_or(item);
-        let outside = root.external.get(external_name);
+        let outside = workspace.root.external.get(external_name);
         parts.extend(outside.map(External::place));
-        if let (None, Some(path)) = (outside, item_path)
-            && manifest::<Entry>(path)?.model_only
+        if let (None, Some(path)) = (outside, item_path.as_deref())
+            && workspace.entry(path)?.model_only
         {
             parts.push("model-only".to_owned());
         }
     }
-    let own: Entry = manifest(folder)?;
+    let own = workspace.entry(folder)?;
     for (of, module) in own.rs.iter().flat_map(|it| &it.stand_ins) {
         parts.push(format!("stand-in {of}={module}"));
     }
@@ -472,38 +564,8 @@ fn relative_crate(folder: &Path, crates_root: &Path, repository: &Path) -> Resul
     snek_manifest::normalize_name(&path).map_err(|error| format!("{path}: {error}"))
 }
 
-fn manifest_deps(folder: &Path, include_program: bool) -> Result<Vec<String>> {
-    let entry: Entry = manifest(folder)?;
-    let mut deps = entry.deps;
-    if include_program {
-        deps.extend(entry.program_deps);
-    }
-    Ok(deps)
-}
-
 fn module_dep(dep: &str) -> String {
     snek_manifest::normalize_name(dep).unwrap_or_else(|_| dep.to_owned())
-}
-
-fn chain(
-    folder: &Path,
-    crates_root: &Path,
-    crates: &BTreeMap<String, PathBuf>,
-    external: &BTreeMap<String, External>,
-    repository: &Path,
-    include_program: bool,
-) -> Result<Vec<String>> {
-    let mut walk = Walk::default();
-    walk_chain(
-        folder,
-        crates_root,
-        crates,
-        external,
-        repository,
-        include_program,
-        &mut walk,
-    )?;
-    Ok(walk.found)
 }
 
 #[derive(Default)]
@@ -512,68 +574,79 @@ struct Walk {
     found: Vec<String>,
 }
 
-fn walk_chain(
-    folder: &Path,
-    crates_root: &Path,
-    crates: &BTreeMap<String, PathBuf>,
-    external: &BTreeMap<String, External>,
-    repository: &Path,
-    include_program: bool,
-    walk: &mut Walk,
-) -> Result<()> {
-    let own = relative_crate(folder, crates_root, repository)?;
-    if !walk.active.insert(own.clone()) {
-        return Err(format!("dependency cycle through `{own}`"));
-    }
-    for dep in manifest_deps(folder, include_program)? {
-        let dep = module_dep(&dep);
-        if let Some(path) = crates.get(&dep) {
-            if !walk.found.contains(&dep) {
-                walk_chain(path, crates_root, crates, external, repository, false, walk)?;
-            }
-        } else if external.contains_key(&dep) {
-            let dep = format!("external/{dep}");
-            if !walk.found.contains(&dep) {
-                walk.found.push(dep);
-            }
-        } else if BUNDLED_CRATES.contains(&dep.as_str()) && !walk.found.contains(&dep) {
-            walk.found.push(dep);
-        }
-    }
-    walk.active.remove(&own);
-    walk.found.push(own);
-    Ok(())
-}
-
-fn library_chain(
-    folder: &Path,
-    crates_root: &Path,
-    crates: &BTreeMap<String, PathBuf>,
-    external: &BTreeMap<String, External>,
-    repository: &Path,
-) -> Result<Vec<String>> {
-    chain(folder, crates_root, crates, external, repository, false)
-}
-
 /// Beside `mir.rs`, where each of its lines is from, as [`crate::Map`] reads it.
 pub const MAP: &str = "mir.map";
 
 /// Writes the files of [`generate`] for the crate in this folder, whose package [`proof::package`] has.
 /// Leaves other files in `out` alone.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
-    proof::committed(folder)?;
+    let committed = proof::commit(folder)?;
     source_paths(folder)?;
-    write_crate(folder, out, goal, exports).map(|_| ())
+    write_crate_cached(
+        folder,
+        committed,
+        out,
+        goal,
+        exports,
+        cache::root().as_deref(),
+    )
+    .map(|_| ())
 }
 
-fn write_crate(
+/// What else decides whether a crate has a translation, matching `snek/src/rs.rs::trusted`.
+fn trusted(folder: &Path) -> Result<String> {
+    let axioms = folder.join(AXIOMS);
+    let axioms = if axioms.exists() {
+        let bytes = fs::read(&axioms)
+            .map_err(|error| format!("can't read {}: {error}", axioms.display()))?;
+        Digest::of(&bytes).to_string()
+    } else {
+        "none".to_owned()
+    };
+    let models = rattle_lower::library::config::model_only(folder)?;
+    Ok(format!("{axioms} {}", models.join(" ")))
+}
+
+fn write_crate_cached(
     folder: &Path,
+    committed: Committed,
     out: &Path,
     goal: Goal,
     exports: Option<&[String]>,
+    rs_cache: Option<&Path>,
 ) -> Result<[&'static str; 6]> {
-    let files = proof::load(folder).and_then(|it| generate(it, goal, exports));
-    let files = files.map_err(|error| format!("{}: {error}", folder.display()))?;
+    let manifest_path = folder.join("snek.toml");
+    let manifest_text = read(&manifest_path)?;
+    let trusted_before = trusted(folder)?;
+    let cache_key = cache::key(
+        committed.digest(),
+        crate::TRANSLATOR_DIGEST,
+        &manifest_text,
+        &trusted_before,
+        goal,
+        exports,
+    );
+    let files = if let (Some(rs_root), Some(key)) = (rs_cache, cache_key)
+        && let Some(cached) = cache::get(rs_root, key)
+    {
+        cached
+    } else {
+        let mir_before = committed.digest().to_owned();
+        let files = committed
+            .load()
+            .and_then(|package| generate(package, goal, exports))
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        if let (Some(rs_root), Some(key)) = (rs_cache, cache_key) {
+            let unchanged = read(&manifest_path).ok().as_deref() == Some(manifest_text.as_str())
+                && proof::committed(folder).ok().as_deref() == Some(mir_before.as_str())
+                && trusted(folder).ok().as_deref() == Some(trusted_before.as_str());
+            if unchanged {
+                // Best-effort population: a read-only cache directory must never fail a build.
+                let _ = cache::put(rs_root, key, &files);
+            }
+        }
+        files
+    };
     let names = files.each_ref().map(|(name, _)| *name);
     for (name, text) in files {
         let path = out.join(name);

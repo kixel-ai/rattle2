@@ -12,6 +12,7 @@ use crate::tools::{self, Image, run_within, save};
 use crate::{
     Binding, Module, NativeOptions, NativeTarget, ProvenProgram, Request, WINDOWS, translate, whole,
 };
+use rattle_ir::pkg::VerifiedPackage;
 use rattle_ir::proof;
 use rattle_lower::lines::{LINES, Lines};
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,22 +104,69 @@ pub struct Library<'t> {
 /// takes as given of C.
 pub fn module(folder: &Path, binding: &Binding, options: &NativeOptions) -> Result<Module> {
     let package = proof::load(folder)?;
-    let binding = binding
-        .clone()
-        .verify(package.folder(), &package.program, &package.interface)?;
     // A report does without them, and most crates have none.
     let has_lines = options.has_simd_report && folder.join(LINES).exists();
     let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
     let lines = lines.transpose()?;
     let model_only = rattle_lower::library::config::model_only(package.folder())?;
+    module_from(&package, binding, options, &model_only, lines.as_ref())
+}
+
+/// Like [`module`], reusing a preloaded [`VerifiedPackage`], `model_only` list, and optional [`Lines`]
+/// across targets and binding kinds.
+pub fn module_from(
+    package: &VerifiedPackage,
+    binding: &Binding,
+    options: &NativeOptions,
+    model_only: &[String],
+    lines: Option<&Lines>,
+) -> Result<Module> {
+    let binding = binding
+        .clone()
+        .verify(package.folder(), &package.program, &package.interface)?;
     let request = Request {
         binding: Some(&binding),
         interface: Some(&package.interface),
-        model_only: &model_only,
-        lines: lines.as_ref(),
+        model_only,
+        lines,
         ..Request::default()
     };
-    translate(ProvenProgram::from(&package), &request, options)
+    translate(ProvenProgram::from(package), &request, options)
+}
+
+/// Compiles and settles `runtime.c` to LLVM IR once for `options` inside `work`, so multiple
+/// library builds targeting the same platform can share the resulting `runtime.ll`.
+pub fn compile_runtime(
+    options: &NativeOptions,
+    root: &Path,
+    work: &Path,
+    limit: Duration,
+) -> Result<PathBuf> {
+    std::fs::create_dir_all(work).map_err(|it| format!("{}: {it}", work.display()))?;
+    let target = options.target();
+    let source = work.join("runtime.c");
+    let output = work.join("runtime.ll");
+    let mut clang = whole::runtime(&source, options, Image::Library, &output)?;
+    if options.has_debug {
+        let headers = run_within(tools::plain_clang(target).arg("-print-resource-dir"), limit)?;
+        clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
+        clang.arg("-fasynchronous-unwind-tables");
+        clang.arg(match target.is_windows() {
+            true => "-gcodeview",
+            false => "-gdwarf-5",
+        });
+        let folders = [
+            (root, ""),
+            (work, "mir2llvm/src/"),
+            (Path::new(headers.trim()), "clang/"),
+        ];
+        for (from, to) in folders {
+            clang.arg(format!("-ffile-prefix-map={}/={to}", from.display()));
+        }
+    }
+    run_within(&mut clang, limit)?;
+    whole::settle(&output)?;
+    Ok(output)
 }
 
 pub use rattle_lower::binding::{AXIOMS, check_axioms};
@@ -169,6 +217,17 @@ impl Library<'_> {
     /// Writes the libraries for the options' target, which have to be those of each module's translation, to this folder, and all that comes before them to a folder in it. This needs
     /// nothing of that target for a pure library, and drivers use the target SDK. Only sanitized ones have to be for this host.
     pub fn build(&self, options: &NativeOptions, folder: &Path) -> Result<Built> {
+        self.build_with_runtime(options, folder, None)
+    }
+
+    /// Like [`Library::build`], optionally reusing a precompiled, pre-settled `runtime.ll`
+    /// produced by [`compile_runtime`] for the same [`NativeOptions`].
+    pub fn build_with_runtime(
+        &self,
+        options: &NativeOptions,
+        folder: &Path,
+        runtime_ir: Option<&Path>,
+    ) -> Result<Built> {
         let target = options.target();
         if options.is_sanitized && NativeTarget::host() != Some(target) {
             return Err(format!(
@@ -203,23 +262,19 @@ impl Library<'_> {
             run(&mut tools::passes(&passes, &module, &output))?;
             parts.push(output);
         }
-        let sources = [work.join("runtime.c")];
-        let headers = match options.has_debug {
+        let headers = match options.has_debug && !self.sources.is_empty() {
             true => run(tools::plain_clang(target).arg("-print-resource-dir"))?,
             false => String::new(),
         };
-        for (index, source) in sources.iter().chain(&self.sources).enumerate() {
-            let is_runtime = index == 0;
-            let (output, mut clang) = if is_runtime {
-                let output = work.join("runtime.ll");
-                let clang = whole::runtime(source, options, Image::Library, &output)?;
-                (output, clang)
-            } else {
-                let output = work.join(format!("source{index}.bc"));
-                let mut clang = tools::compile(source, target, options.is_sanitized, &output);
-                clang.arg("-emit-llvm");
-                (output, clang)
-            };
+        if let Some(prebuilt) = runtime_ir {
+            parts.push(prebuilt.to_path_buf());
+        } else {
+            parts.push(compile_runtime(options, self.root, &work, self.limit)?);
+        }
+        for (index, source) in self.sources.iter().enumerate() {
+            let output = work.join(format!("source{}.bc", index + 1));
+            let mut clang = tools::compile(source, target, options.is_sanitized, &output);
+            clang.arg("-emit-llvm");
             if options.has_debug {
                 // Its types would lead to the headers of this host.
                 clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
@@ -239,9 +294,6 @@ impl Library<'_> {
                 }
             }
             run(&mut clang)?;
-            if is_runtime {
-                whole::settle(&output)?;
-            }
             parts.push(output);
         }
 

@@ -22,7 +22,7 @@ use rattle_lower::mono::{
 use rattle_lower::safe::Inspect;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// What a thread of Rattle's drops as it ends, such as the value of a `std::thread_local!` that has a drop. A whole program does
 /// that itself.
@@ -1007,7 +1007,7 @@ impl Emitter<'_, '_> {
         self.unit.is_struct(ty)
     }
 
-    pub fn layouts(&self, ty: Id) -> Result<[Rc<Layout>; 3]> {
+    pub fn layouts(&self, ty: Id) -> Result<[Arc<Layout>; 3]> {
         self.unit.layouts.all(ty)
     }
 
@@ -1198,7 +1198,7 @@ pub(crate) fn by_layout([narrow4, narrow8, wide]: [String; 3]) -> String {
 const MAX_BLOB_ALIGN: u64 = 4096;
 
 /// Bytes of a type's size and alignment. LLVM has to see a pointer as one, and copies integers better.
-fn blob(layouts: &[Rc<Layout>; 3], has_pointer: bool) -> Result<String> {
+fn blob(layouts: &[Arc<Layout>; 3], has_pointer: bool) -> Result<String> {
     let most = layouts.iter().map(|it| it.align).max().unwrap_or(1);
     if most > MAX_BLOB_ALIGN {
         return Err(format!(

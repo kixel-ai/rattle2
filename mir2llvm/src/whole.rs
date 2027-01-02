@@ -231,16 +231,56 @@ fn resolved(
     let absolute = |it: &Path| std::path::absolute(it).map_err(|it| it.to_string());
     let output = absolute(output)?;
     let folder = output.parent().ok_or("the root is no object")?;
-    let mut read = Vec::new();
+    let mut names = Vec::with_capacity(parts.len());
     for part in parts {
         let part = absolute(part)?;
         let name = part.file_name().and_then(|it| it.to_str());
         let name = name.filter(|_| part.parent() == Some(folder));
         let name = name.ok_or_else(|| format!("{} isn't beside its object", part.display()))?;
-        let mut command = tools::command("llvm-lto2");
-        command.current_dir(folder).args(["dump-symtab", name]);
-        read.push((name.to_owned(), symbols(&run_within(&mut command, limit)?)));
+        names.push(name.to_owned());
     }
+    let workers = jobs.min(names.len()).max(1);
+    let read: Vec<(String, Vec<Bitcode>)> = if workers <= 1 {
+        let mut read = Vec::with_capacity(names.len());
+        for name in names {
+            let mut command = tools::command("llvm-lto2");
+            command.current_dir(folder).args(["dump-symtab", &name]);
+            read.push((name, symbols(&run_within(&mut command, limit)?)));
+        }
+        read
+    } else {
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let next = AtomicUsize::new(0);
+        let has_failed = AtomicBool::new(false);
+        let done = Mutex::new(BTreeMap::new());
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let names = &names;
+                let next = &next;
+                let has_failed = &has_failed;
+                let done = &done;
+                scope.spawn(move || {
+                    while !has_failed.load(Ordering::Relaxed) {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(name) = names.get(index) else {
+                            return;
+                        };
+                        let mut command = tools::command("llvm-lto2");
+                        command.current_dir(folder).args(["dump-symtab", name]);
+                        let result = run_within(&mut command, limit)
+                            .map(|out| (name.clone(), symbols(&out)));
+                        has_failed.fetch_or(result.is_err(), Ordering::Relaxed);
+                        done.lock()
+                            .unwrap_or_else(|it| it.into_inner())
+                            .insert(index, result);
+                    }
+                });
+            }
+        });
+        let done = done.into_inner().unwrap_or_else(|it| it.into_inner());
+        done.into_values().collect::<Result<_, _>>()?
+    };
     let mut response = String::new();
     for it in resolutions(&read)? {
         response += &format!("-r\n{}\n", quoted_word(&it));

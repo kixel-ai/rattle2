@@ -281,10 +281,53 @@ pub fn limited(
     program: impl AsRef<OsStr>,
     more: &BTreeMap<String, String>,
 ) -> Command {
-    let mut command = command(environment, OsStr::new("sh"), more);
+    limited_seconds(environment, program, more, MOST_CPU)
+}
+
+/// Set only the soft CPU time limit (in seconds), keeping the current hard limit unchanged so
+/// exceeding it delivers `SIGXCPU` instead of `SIGKILL`.
+///
+/// Kept in `tester` rather than `unix.rs` so test-only changes do not invalidate `SNEK_SANDBOX_DIGEST`.
+/// Invokes only direct `getrlimit`/`setrlimit` syscalls and constructs a stack-only `io::Error`
+/// from `errno` on failure, so it is async-signal-safe for `CommandExt::pre_exec`.
+fn limit_cpu_soft(seconds: libc::rlim_t) -> std::io::Result<()> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is a valid writable `libc::rlimit` and `RLIMIT_CPU` is a valid resource.
+    if unsafe { libc::getrlimit(libc::RLIMIT_CPU, &mut limit) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    limit.rlim_cur = if limit.rlim_max == libc::RLIM_INFINITY {
+        seconds
+    } else {
+        seconds.min(limit.rlim_max)
+    };
+    // SAFETY: `limit` came from `getrlimit` and satisfies `rlim_cur <= rlim_max`.
+    if unsafe { libc::setrlimit(libc::RLIMIT_CPU, &limit) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Like [`limited`], with an explicit soft CPU time limit in seconds.
+pub(crate) fn limited_seconds(
+    environment: &Environment,
+    program: impl AsRef<OsStr>,
+    more: &BTreeMap<String, String>,
+    seconds: u32,
+) -> Command {
+    use std::os::unix::process::CommandExt;
+
+    let mut command = command(environment, program.as_ref(), more);
+    let limit = libc::rlim_t::from(seconds);
     // Only the soft limit, as the hard one sends SIGKILL, which is also what a host without memory does.
-    let script = format!("ulimit -S -t {MOST_CPU} && exec \"$@\"");
-    command.args(["-c", &script, "sh"]).arg(program);
+    // SAFETY: `limit_cpu_soft` performs only async-signal-safe `getrlimit`/`setrlimit` syscalls
+    // with no heap allocations or locks between `fork` and `exec`.
+    unsafe {
+        command.pre_exec(move || limit_cpu_soft(limit));
+    }
     command
 }
 

@@ -3,7 +3,7 @@
 
 use crate::syntax::Repr;
 use crate::types::{Id, Result, Type, Types};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The most that one type may have, so that no sum of offsets can wrap.
 const MAX_BYTES: u64 = 1 << 46;
@@ -165,14 +165,14 @@ struct Case {
     discriminant: i64,
     /// The field numbers as they lie in memory.
     order: Vec<usize>,
-    fields: Vec<Rc<Layout>>,
+    fields: Vec<Arc<Layout>>,
     size: u64,
     align: u64,
     niche: Niche,
 }
 
 impl Case {
-    fn new(repr: &Repr, index: usize, fields: Vec<Rc<Layout>>) -> Result<Case> {
+    fn new(repr: &Repr, index: usize, fields: Vec<Arc<Layout>>) -> Result<Case> {
         let given = repr.orders.get(index).filter(|it| !it.is_empty());
         let mut case = Case {
             index,
@@ -463,11 +463,11 @@ fn plan(repr: &Repr, cases: &[Case], abi: Abi) -> Result<Plan> {
 }
 
 impl Types<'_> {
-    pub fn layout(&mut self, id: Id, abi: impl Into<Abi>) -> Result<Rc<Layout>> {
+    pub fn layout(&mut self, id: Id, abi: impl Into<Abi>) -> Result<Arc<Layout>> {
         self.layout_within(id, abi.into(), 0)
     }
 
-    fn layout_within(&mut self, id: Id, abi: Abi, depth: usize) -> Result<Rc<Layout>> {
+    fn layout_within(&mut self, id: Id, abi: Abi, depth: usize) -> Result<Arc<Layout>> {
         if let Some(layout) = self.layouts.get(&(id, abi)) {
             return Ok(layout.clone());
         }
@@ -548,7 +548,7 @@ impl Types<'_> {
                 self.name(id)
             ));
         }
-        let layout = Rc::new(layout);
+        let layout = Arc::new(layout);
         self.layouts.insert((id, abi), layout.clone());
         Ok(layout)
     }
@@ -650,7 +650,7 @@ mod test {
 
     #[test]
     fn refuses_checked_offset_overflow_after_many_fields() {
-        let field = Rc::new(Layout::scalar(MAX_BYTES));
+        let field = Arc::new(Layout::scalar(MAX_BYTES));
         let fields = vec![field; 1 << 18];
         let repr = Repr {
             align: 1,

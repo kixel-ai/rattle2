@@ -912,6 +912,12 @@ impl Held {
         Ok(Self(file))
     }
 
+    #[cfg(feature = "rs")]
+    pub(crate) fn shared(file: File) -> io::Result<Self> {
+        file.lock_shared()?;
+        Ok(Self(file))
+    }
+
     /// `None` if someone else has it.
     pub fn take(file: File) -> io::Result<Option<Self>> {
         match file.try_lock() {

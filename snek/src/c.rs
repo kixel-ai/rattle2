@@ -8,15 +8,58 @@ use mir2llvm::library::{self, Library};
 use mir2llvm::node::Host;
 use mir2llvm::python::Abi;
 use mir2llvm::{Facts, NativeOptions, NativeTarget};
+use rattle_ir::pkg::VerifiedPackage;
 use rattle_ir::proof;
+use rattle_lower::lines::{LINES, Lines};
 use snek::manifest::{C, Manifest};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Far more than any crate needs, so that nothing waits for a program that hangs.
-const LIMIT: Duration = Duration::from_secs(3600);
+pub(crate) const LIMIT: Duration = Duration::from_secs(3600);
+
+/// Preloaded verified package and optional debug lines for a crate, shared across targets and binding kinds.
+pub(crate) struct LoadedCrate {
+    pub folder: PathBuf,
+    pub package: VerifiedPackage,
+    pub lines: Option<Lines>,
+}
+
+/// Shared repository, manifest, and preloaded packages for `snek c` and in-process `snek ffi pack`.
+pub(crate) struct BuildContext<'a> {
+    pub repo: &'a Repo,
+    pub manifest: &'a Manifest,
+    pub loaded: &'a BTreeMap<String, LoadedCrate>,
+    pub model_only: &'a [String],
+}
+
+/// Target-independent build settings shared by `snek c` and in-process `snek ffi pack`.
+#[derive(Clone, Copy)]
+pub(crate) struct BuildConfig {
+    pub level: u32,
+    pub debug: bool,
+    pub simd_report: bool,
+    pub python: Option<Abi>,
+    pub node: bool,
+    pub sanitize: bool,
+    pub quiet: bool,
+}
+
+impl BuildConfig {
+    pub(crate) fn options(&self, target: NativeTarget) -> NativeOptions {
+        NativeOptions {
+            facts: Facts::ALL,
+            has_debug: self.debug,
+            is_sanitized: self.sanitize,
+            has_simd_report: self.simd_report,
+            ..NativeOptions::new(target)
+        }
+    }
+}
 
 #[derive(Args)]
 pub struct Task {
@@ -89,19 +132,132 @@ pub fn run(task: Task) -> Result<()> {
     if name.is_empty() || !name.chars().all(is_plain) {
         bail!("no library can be named `{name}`");
     }
-    if task.python.is_some() && task.programs.len() > 1 {
+    validate_programs(&manifest, &task.programs, task.python, task.node)?;
+    let out = match &task.out {
+        Some(it) => it.clone(),
+        None => repo.root.join(".tmp/c").join(&name),
+    };
+    let host = NativeTarget::host();
+    let targets: Vec<_> = if task.targets.is_empty() {
+        vec![host.context("this host needs a --target")?]
+    } else {
+        // Deduplicate while preserving order so parallel workers never race on `out/<target>/work`.
+        let mut seen = BTreeSet::new();
+        task.targets
+            .iter()
+            .flat_map(|it| &it.0)
+            .copied()
+            .filter(|target| seen.insert(target.name()))
+            .collect()
+    };
+    let mut has_drivers = false;
+    for program in &task.programs {
+        has_drivers |= self::has_drivers(&manifest, program)?;
+    }
+    let config = BuildConfig {
+        level: task.level,
+        debug: task.debug,
+        simd_report: task.simd_report,
+        python: task.python,
+        node: task.node,
+        sanitize: task.sanitize,
+        quiet: false,
+    };
+    let needs: BTreeSet<_> = targets
+        .iter()
+        .flat_map(|it| library::needs(&config.options(*it), has_drivers))
+        .collect();
+    let tools = ToolsBundle::of(Some(manifest.root()), crate::cache()?);
+    tools.ready(&Vec::from_iter(needs))?;
+    let model_only =
+        rattle_lower::library::config::model_only_in(&repo.root).map_err(|it| anyhow!(it))?;
+    let mut loaded = BTreeMap::new();
+    for program in &task.programs {
+        if !loaded.contains_key(program) {
+            let item = load_crate(&repo, &manifest, program, config.debug, config.simd_report)?;
+            loaded.insert(program.clone(), item);
+        }
+    }
+    let ctx = BuildContext {
+        repo: &repo,
+        manifest: &manifest,
+        loaded: &loaded,
+        model_only: &model_only,
+    };
+    if let (true, [host]) = (task.targets.is_empty(), targets.as_slice()) {
+        let output = build_loaded(&ctx, &task.programs, &config, &name, *host, &out, None)?;
+        print!("{output}");
+        return Ok(());
+    }
+    let workers = crate::jobs::workers(targets.len())?.min(targets.len().max(1));
+    if workers <= 1 {
+        for target in targets {
+            let out = out.join(target.name());
+            let output = build_loaded(&ctx, &task.programs, &config, &name, target, &out, None)
+                .with_context(|| format!("for {}", target.name()))?;
+            print!("{output}");
+        }
+        return Ok(());
+    }
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::with_capacity(targets.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let ctx = &ctx;
+            let programs = &task.programs;
+            let name = &name;
+            let targets = &targets;
+            let out = &out;
+            let next = &next;
+            let results = &results;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&target) = targets.get(index) else {
+                        return;
+                    };
+                    let target_out = out.join(target.name());
+                    let outcome =
+                        build_loaded(ctx, programs, &config, name, target, &target_out, None)
+                            .with_context(|| format!("for {}", target.name()));
+                    results
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push((index, outcome));
+                }
+            });
+        }
+    });
+    let mut results = results
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    results.sort_by_key(|(index, _)| *index);
+    for (_, outcome) in results {
+        let output = outcome?;
+        print!("{output}");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_programs(
+    manifest: &Manifest,
+    programs: &[String],
+    python: Option<Abi>,
+    node: bool,
+) -> Result<()> {
+    if python.is_some() && programs.len() > 1 {
         bail!("--python accepts one program so its module symbol cannot be overwritten");
     }
-    if task.python.is_some() || task.node {
-        for program in &task.programs {
-            let (_, c) = of(&manifest, program)?;
+    if python.is_some() || node {
+        for program in programs {
+            let (_, c) = of(manifest, program)?;
             if !c.sources.is_empty() {
                 bail!("{program} has c.sources, which --python/--node would ignore");
             }
             if c.jni {
                 bail!("{program} has c.jni, which conflicts with --python/--node");
             }
-            let expected = match (&task.python, task.node) {
+            let expected = match (&python, node) {
                 (Some(_), false) => {
                     let extension = c
                         .python
@@ -127,60 +283,49 @@ pub fn run(task: Task) -> Result<()> {
             }
         }
     }
-    let out = match &task.out {
-        Some(it) => it.clone(),
-        None => repo.root.join(".tmp/c").join(&name),
-    };
-    let host = NativeTarget::host();
-    let targets: Vec<_> = if task.targets.is_empty() {
-        vec![host.context("this host needs a --target")?]
-    } else {
-        task.targets.iter().flat_map(|it| &it.0).copied().collect()
-    };
-    let mut has_drivers = false;
-    for program in &task.programs {
-        has_drivers |= self::has_drivers(&manifest, program)?;
-    }
-    let needs: BTreeSet<_> = targets
-        .iter()
-        .flat_map(|it| library::needs(&options(&task, *it), has_drivers))
-        .collect();
-    let tools = ToolsBundle::of(Some(manifest.root()), crate::cache()?);
-    tools.ready(&Vec::from_iter(needs))?;
-    if let (true, [host]) = (task.targets.is_empty(), targets.as_slice()) {
-        return build(&repo, &manifest, &task, &name, *host, &out);
-    }
-    for target in targets {
-        let out = out.join(target.name());
-        build(&repo, &manifest, &task, &name, target, &out)
-            .with_context(|| format!("for {}", target.name()))?;
-    }
     Ok(())
 }
 
-fn options(task: &Task, target: NativeTarget) -> NativeOptions {
-    NativeOptions {
-        facts: Facts::ALL,
-        has_debug: task.debug,
-        is_sanitized: task.sanitize,
-        has_simd_report: task.simd_report,
-        ..NativeOptions::new(target)
-    }
-}
-
-/// Makes the libraries for one target.
-fn build(
+pub(crate) fn load_crate(
     repo: &Repo,
     manifest: &Manifest,
-    task: &Task,
+    program: &str,
+    has_debug: bool,
+    has_simd_report: bool,
+) -> Result<LoadedCrate> {
+    let (folder, _) = of(manifest, program)?;
+    let folder = repo.folder(folder);
+    let package = proof::load(&folder).map_err(|it| anyhow!("{program}: {it}"))?;
+    let has_lines = has_simd_report && folder.join(LINES).exists();
+    let lines = (has_debug || has_lines)
+        .then(|| Lines::read(&folder))
+        .transpose()
+        .map_err(|it| anyhow!("{program}: {it}"))?;
+    Ok(LoadedCrate {
+        folder,
+        package,
+        lines,
+    })
+}
+
+/// Makes the libraries for one target, reusing preloaded packages and an optional precompiled `runtime.ll`.
+/// Returns buffered stdout lines so parallel target builds never interleave output.
+pub(crate) fn build_loaded(
+    ctx: &BuildContext<'_>,
+    programs: &[String],
+    config: &BuildConfig,
     name: &str,
     target: NativeTarget,
     out: &Path,
-) -> Result<()> {
-    let options = options(task, target);
+    runtime_ir: Option<&Path>,
+) -> Result<String> {
+    use std::fmt::Write as _;
+
+    let options = config.options(target);
+    let mut log = String::new();
     let mut library = Library {
         name,
-        root: &repo.root,
+        root: &ctx.repo.root,
         modules: Vec::new(),
         sources: Vec::new(),
         drivers: BTreeSet::new(),
@@ -188,12 +333,15 @@ fn build(
         host: BTreeSet::new(),
         may_take: BTreeSet::new(),
         dlls: BTreeMap::new(),
-        level: task.level,
+        level: config.level,
         limit: LIMIT,
     };
-    for program in &task.programs {
-        let (folder, c) = of(manifest, program)?;
-        let folder = repo.folder(folder);
+    for program in programs {
+        let (_, c) = of(ctx.manifest, program)?;
+        let item = ctx
+            .loaded
+            .get(program)
+            .with_context(|| format!("missing preloaded package for {program}"))?;
         if c.exports.is_empty() {
             bail!(
                 "{program} is a driver facade. Build its generated glue with `snek c {program}_c`"
@@ -201,33 +349,41 @@ fn build(
         }
         library.drivers.extend(c.drivers.iter().map(PathBuf::from));
         let mut binding = mir2llvm::Binding::from(c);
-        let module = library::module(&folder, &binding, &options);
+        let module = library::module_from(
+            &item.package,
+            &binding,
+            &options,
+            ctx.model_only,
+            item.lines.as_ref(),
+        );
         let mut module = module.map_err(|it| anyhow!("{program}: {it}"))?;
-        if task.simd_report {
+        if config.simd_report {
             let count = module.scalarized.len();
-            println!(
+            let _ = writeln!(
+                log,
                 "{program} for {}: {count} vector operations go lane by lane",
                 target.name()
             );
-            module.scalarized.iter().for_each(|it| println!("  {it}"));
+            for it in &module.scalarized {
+                let _ = writeln!(log, "  {it}");
+            }
         }
         // Translation checked every import, including the driver's. Only the
         // host imports and runtime adapters belong in the extension tables.
-        if !c.drivers.is_empty() && (task.python.is_some() || task.node) {
+        if !c.drivers.is_empty() && (config.python.is_some() || config.node) {
             binding
                 .imports
                 .retain(|_, symbol| symbol.starts_with("mir2llvm_") || c.host.contains(symbol));
         }
-        if let Some(abi) = task.python {
+        if let Some(abi) = config.python {
             let tables = c.python.as_ref();
             let tables = tables.with_context(|| format!("{program} has no [c.python]"))?;
-            let package = proof::package(&folder).map_err(|it| anyhow!(it))?;
             let entry = mir2llvm::python::add(
                 tables,
                 &mut module,
                 target,
                 &binding,
-                &package,
+                &item.package,
                 &c.host,
                 abi,
             );
@@ -237,7 +393,7 @@ fn build(
             library.modules.push(module);
             continue;
         }
-        let host = task.node.then_some(Host::Process);
+        let host = config.node.then_some(Host::Process);
         if let Some(host) = host {
             if target.is_windows() {
                 bail!(
@@ -247,13 +403,12 @@ fn build(
             }
             let addon = c.node.as_ref();
             let addon = addon.with_context(|| format!("{program} has no [c.node]"))?;
-            let package = proof::package(&folder).map_err(|it| anyhow!(it))?;
             let calls = mir2llvm::node::add(
                 addon,
                 &mut module,
                 target,
                 &binding,
-                &package.interface,
+                &item.package.interface,
                 host,
             );
             library
@@ -270,7 +425,7 @@ fn build(
         library.modules.push(module);
         library
             .sources
-            .extend(c.sources.iter().map(|it| folder.join(it)));
+            .extend(c.sources.iter().map(|it| item.folder.join(it)));
         library.host.extend(c.host.iter().cloned());
         for it in binding.exports.into_values() {
             if !library.exports.insert(it.clone()) {
@@ -278,10 +433,12 @@ fn build(
             }
         }
     }
-    let mut built = library.build(&options, out).map_err(|it| anyhow!(it))?;
+    let mut built = library
+        .build_with_runtime(&options, out, runtime_ir)
+        .map_err(|it| anyhow!(it))?;
     // All three tell an addon by this name, and CPython an extension on Windows.
-    let named = match task.python {
-        _ if task.node => Some("node"),
+    let named = match config.python {
+        _ if config.node => Some("node"),
         Some(_) if target.is_windows() => Some("pyd"),
         _ => None,
     };
@@ -290,26 +447,29 @@ fn build(
         fs::rename(&built.shared, &addon).with_context(|| addon.display().to_string())?;
         built.shared = addon;
     }
-    let all = [built.shared]
-        .into_iter()
-        .chain([built.archive])
-        .chain(built.import);
-    for path in all.chain(built.symbols) {
-        let size = size(&path)?;
-        println!("wrote {}, of {size} bytes", path.display());
-    }
-    // Rattle's verdict is about the bodies that these take the place of.
-    for program in &task.programs {
-        let (folder, c) = of(manifest, program)?;
-        if !c.imports.is_empty() {
-            println!(
-                "conditional: what is proven holds here if C keeps the {} contracts in {}/imports.axioms",
-                c.imports.len(),
-                repo.path(folder)
-            );
+    if !config.quiet {
+        let all = [built.shared]
+            .into_iter()
+            .chain([built.archive])
+            .chain(built.import);
+        for path in all.chain(built.symbols) {
+            let size = size(&path)?;
+            let _ = writeln!(log, "wrote {}, of {size} bytes", path.display());
+        }
+        // Rattle's verdict is about the bodies that these take the place of.
+        for program in programs {
+            let (folder, c) = of(ctx.manifest, program)?;
+            if !c.imports.is_empty() {
+                let _ = writeln!(
+                    log,
+                    "conditional: what is proven holds here if C keeps the {} contracts in {}/imports.axioms",
+                    c.imports.len(),
+                    ctx.repo.path(folder)
+                );
+            }
         }
     }
-    Ok(())
+    Ok(log)
 }
 
 /// The bytes of a file, or of all files in a folder, as Apple's symbols are one.

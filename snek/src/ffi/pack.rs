@@ -547,7 +547,8 @@ struct Kind {
     /// Where the packager looks for it.
     folder: &'static str,
     suffix: &'static str,
-    flags: &'static [&'static str],
+    python: Option<mir2llvm::python::Abi>,
+    node: bool,
     targets: &'static [&'static str],
 }
 
@@ -565,7 +566,8 @@ fn kinds(language: Language) -> &'static [Kind] {
         Language::C | Language::Cpp | Language::Go | Language::Swift => &[Kind {
             folder: "c",
             suffix: "c",
-            flags: &[],
+            python: None,
+            node: false,
             targets: &[
                 "linux-x64",
                 "linux-arm64",
@@ -583,20 +585,23 @@ fn kinds(language: Language) -> &'static [Kind] {
             Kind {
                 folder: "python/abi3",
                 suffix: "py",
-                flags: &["--python", "abi3"],
+                python: Some(mir2llvm::python::Abi::Abi3),
+                node: false,
                 targets: &DESKTOP,
             },
             Kind {
                 folder: "python/abi3t",
                 suffix: "py",
-                flags: &["--python", "abi3t"],
+                python: Some(mir2llvm::python::Abi::Abi3t),
+                node: false,
                 targets: &DESKTOP,
             },
         ],
         Language::Kotlin => &[Kind {
             folder: "kotlin",
             suffix: "kt",
-            flags: &[],
+            python: None,
+            node: false,
             targets: &[
                 "linux-x64",
                 "linux-arm64",
@@ -612,7 +617,8 @@ fn kinds(language: Language) -> &'static [Kind] {
         Language::Node => &[Kind {
             folder: "node",
             suffix: "node",
-            flags: &["--node"],
+            python: None,
+            node: true,
             targets: &[
                 "linux-x64",
                 "linux-arm64",
@@ -685,7 +691,8 @@ fn needs(
     Ok(needs.into_iter().collect())
 }
 
-/// Builds each library once, and writes beside it of which commit and MIR it is, with the hash of each file.
+/// Builds each library once in-process, sharing the workspace manifest, decoded glue packages,
+/// and per-target compiled `runtime.ll`, and writes beside it of which commit and MIR it is.
 fn build_native(
     repo: &Repo,
     manifest: &Manifest,
@@ -695,32 +702,181 @@ fn build_native(
     libraries: &Path,
 ) -> Result<()> {
     let mut jobs = Vec::new();
+    let mut unique_glues = BTreeSet::new();
+    let mut unique_targets = BTreeMap::new();
     for (kind, targets) in wanted.values() {
         let glue = format!("{name}_{}", kind.suffix);
-        jobs.extend(targets.iter().map(|it| (*kind, glue.clone(), *it)));
-    }
-    let next = AtomicUsize::new(0);
-    let failed = Mutex::new(Vec::new());
-    let workers = crate::jobs::bounded(jobs.len())?.min(jobs.len().max(1));
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                while let Some((kind, glue, target)) =
-                    jobs.get(next.fetch_add(1, Ordering::Relaxed))
-                {
-                    if let Err(error) = build_one(repo, name, kind, glue, target, libraries)
-                        && let Ok(mut failed) = failed.lock()
-                    {
-                        failed.push(format!("{glue} for {target}: {error:#}"));
-                    }
-                }
-            });
+        crate::c::validate_programs(
+            manifest,
+            std::slice::from_ref(&glue),
+            kind.python,
+            kind.node,
+        )?;
+        unique_glues.insert(glue.clone());
+        for &target_name in targets {
+            let target = NativeTarget::named(target_name).map_err(|it| anyhow!(it))?;
+            unique_targets.insert(target.name(), target);
+            jobs.push((*kind, glue.clone(), target));
         }
-    });
-    let failed = failed
-        .into_inner()
-        .map_err(|_| anyhow!("a build panicked"))?;
-    ensure!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+    if !unique_glues.is_empty() {
+        let glue_list: Vec<String> = unique_glues.iter().cloned().collect();
+        // Stage and verify freshness of all glue crates once instead of per (kind, target) build.
+        crate::glue::stage_for_names(repo, manifest, &glue_list)?;
+        crate::ensure_named_fresh(repo, manifest, &glue_list)?;
+        let model_only =
+            rattle_lower::library::config::model_only_in(&repo.root).map_err(|it| anyhow!(it))?;
+        let loaded_workers = crate::jobs::bounded(glue_list.len())?.min(glue_list.len());
+        let next_glue = AtomicUsize::new(0);
+        let loaded_map: Mutex<BTreeMap<String, crate::c::LoadedCrate>> =
+            Mutex::new(BTreeMap::new());
+        let load_err: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..loaded_workers {
+                let glue_list = &glue_list;
+                let next_glue = &next_glue;
+                let loaded_map = &loaded_map;
+                let load_err = &load_err;
+                scope.spawn(move || {
+                    while let Some(glue) = glue_list.get(next_glue.fetch_add(1, Ordering::Relaxed))
+                    {
+                        match crate::c::load_crate(repo, manifest, glue, false, false) {
+                            Ok(item) => {
+                                loaded_map
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .insert(glue.clone(), item);
+                            }
+                            Err(error) => {
+                                load_err
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .push(format!("{glue}: {error:#}"));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let load_err = load_err
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        ensure!(load_err.is_empty(), "{}", load_err.join("\n"));
+        let loaded = loaded_map
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        // Compile and settle `runtime.c` once per unique target instead of once per (kind, target).
+        let runtime_dir = tempfile::tempdir().context("create shared runtime staging directory")?;
+        let target_list: Vec<NativeTarget> = unique_targets.into_values().collect();
+        let rt_workers = crate::jobs::bounded(target_list.len())?.min(target_list.len().max(1));
+        let next_rt = AtomicUsize::new(0);
+        let runtimes_map: Mutex<BTreeMap<&'static str, PathBuf>> = Mutex::new(BTreeMap::new());
+        let rt_err: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..rt_workers {
+                let target_list = &target_list;
+                let next_rt = &next_rt;
+                let runtimes_map = &runtimes_map;
+                let rt_err = &rt_err;
+                let runtime_root = runtime_dir.path();
+                scope.spawn(move || {
+                    while let Some(&target) =
+                        target_list.get(next_rt.fetch_add(1, Ordering::Relaxed))
+                    {
+                        let options = NativeOptions {
+                            facts: mir2llvm::Facts::ALL,
+                            ..NativeOptions::new(target)
+                        };
+                        let work = runtime_root.join(target.name());
+                        match mir2llvm::library::compile_runtime(
+                            &options,
+                            &repo.root,
+                            &work,
+                            crate::c::LIMIT,
+                        ) {
+                            Ok(path) => {
+                                runtimes_map
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .insert(target.name(), path);
+                            }
+                            Err(error) => {
+                                rt_err
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .push(format!("runtime for {}: {error}", target.name()));
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        let rt_err = rt_err
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        ensure!(rt_err.is_empty(), "{}", rt_err.join("\n"));
+        let runtimes = runtimes_map
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        let ctx = crate::c::BuildContext {
+            repo,
+            manifest,
+            loaded: &loaded,
+            model_only: &model_only,
+        };
+        let next = AtomicUsize::new(0);
+        let failed = Mutex::new(Vec::new());
+        let workers = crate::jobs::bounded(jobs.len())?.min(jobs.len().max(1));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                let ctx = &ctx;
+                let jobs = &jobs;
+                let runtimes = &runtimes;
+                let next = &next;
+                let failed = &failed;
+                scope.spawn(move || {
+                    while let Some((kind, glue, target)) =
+                        jobs.get(next.fetch_add(1, Ordering::Relaxed))
+                    {
+                        let lib_name = if kind.suffix == "node" {
+                            name
+                        } else {
+                            glue.as_str()
+                        };
+                        let out = libraries.join(kind.folder).join(target.name());
+                        let config = crate::c::BuildConfig {
+                            level: 3,
+                            debug: false,
+                            simd_report: false,
+                            python: kind.python,
+                            node: kind.node,
+                            sanitize: false,
+                            quiet: true,
+                        };
+                        let runtime_ir = runtimes.get(target.name()).map(PathBuf::as_path);
+                        if let Err(error) = crate::c::build_loaded(
+                            ctx,
+                            std::slice::from_ref(glue),
+                            &config,
+                            lib_name,
+                            *target,
+                            &out,
+                            runtime_ir,
+                        ) && let Ok(mut failed) = failed.lock()
+                        {
+                            failed.push(format!("{glue} for {}: {error:#}", target.name()));
+                        }
+                    }
+                });
+            }
+        });
+        let failed = failed
+            .into_inner()
+            .map_err(|_| anyhow!("a build panicked"))?;
+        ensure!(failed.is_empty(), "{}", failed.join("\n"));
+    }
     for (kind, _) in wanted.values() {
         let glue = format!("{name}_{}", kind.suffix);
         let folder = libraries.join(kind.folder);
@@ -743,28 +899,6 @@ fn build_native(
 fn sha256(path: &Path) -> Result<String> {
     let bytes = fs::read(path).with_context(|| path.display().to_string())?;
     Ok(snek::Digest::of(&bytes).to_string())
-}
-
-fn build_one(
-    repo: &Repo,
-    name: &str,
-    kind: &Kind,
-    glue: &str,
-    target: &str,
-    libraries: &Path,
-) -> Result<()> {
-    let mut command = Command::new(std::env::current_exe().context("find snek executable")?);
-    command
-        .args(["c", glue, "--target", target])
-        .args(kind.flags)
-        .arg("--out")
-        .arg(libraries.join(kind.folder))
-        .current_dir(&repo.root);
-    if kind.suffix == "node" {
-        command.args(["--name", name]);
-    }
-    mir2llvm::tools::forward(&mut command);
-    run_tool(&mut command).map(drop)
 }
 
 fn run_tool(command: &mut Command) -> Result<String> {

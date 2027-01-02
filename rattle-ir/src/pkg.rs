@@ -137,24 +137,31 @@ pub fn program(json: &[u8]) -> Result<Program> {
 /// The text of the MIR in either, as [`crate::parse`] reads it. With `functions`, it is only that of
 /// these, and of the types that they name.
 pub fn text(json: &[u8], functions: &[String]) -> Result<String> {
-    let header: Version = parse(json)?;
-    let items = if header.interface.is_some() {
-        parse::<Whole>(json)?.program
-    } else {
-        parse::<Bare>(json)?.program
-    };
-    if functions.is_empty() {
-        Ok(text::all(&items))
-    } else {
-        text::some(&items, functions)
+    let pkg: AnyPackage = parse(json)?;
+    if pkg.interface.is_some() {
+        if pkg.targets.is_none() {
+            return Err("this isn't a package of `mirtext`: missing field `targets`".into());
+        }
+    } else if pkg.targets.is_some() {
+        return Err("this isn't a package of `mirtext`: unknown field `targets`".into());
+    } else if pkg.metadata.is_some() {
+        return Err("this isn't a package of `mirtext`: unknown field `metadata`".into());
     }
+    if functions.is_empty() {
+        Ok(text::all(&pkg.program))
+    } else {
+        text::some(&pkg.program, functions)
+    }
+}
+
+trait HasVersion {
+    fn schema_version(&self) -> u32;
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Whole<'a> {
-    #[serde(rename = "schema_version")]
-    _version: u32,
+    schema_version: u32,
     #[serde(borrow)]
     program: Vec<wire::Item<'a>>,
     interface: Interface,
@@ -163,35 +170,84 @@ struct Whole<'a> {
     _metadata: Metadata,
 }
 
+impl HasVersion for Whole<'_> {
+    fn schema_version(&self) -> u32 {
+        self.schema_version
+    }
+}
+
 /// What only helps a reader of diagnostics, by names that this needn't know. No safety may rest on it.
 type Metadata = BTreeMap<String, IgnoredAny>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Bare<'a> {
-    #[serde(rename = "schema_version")]
-    _version: u32,
+    schema_version: u32,
     #[serde(borrow)]
     program: Vec<wire::Item<'a>>,
+}
+
+impl HasVersion for Bare<'_> {
+    fn schema_version(&self) -> u32 {
+        self.schema_version
+    }
+}
+
+/// Deserializes a field that may be omitted, while still rejecting explicit JSON `null`.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(from).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnyPackage<'a> {
+    schema_version: u32,
+    #[serde(borrow)]
+    program: Vec<wire::Item<'a>>,
+    #[serde(default, deserialize_with = "present")]
+    interface: Option<Interface>,
+    #[serde(default, deserialize_with = "present")]
+    targets: Option<BTreeMap<String, Vec<String>>>,
+    #[serde(default, deserialize_with = "present")]
+    metadata: Option<Metadata>,
+}
+
+impl HasVersion for AnyPackage<'_> {
+    fn schema_version(&self) -> u32 {
+        self.schema_version
+    }
 }
 
 #[derive(Deserialize)]
 struct Version {
     schema_version: u32,
-    interface: Option<IgnoredAny>,
 }
 
-fn parse<'a, T: Deserialize<'a>>(json: &'a [u8]) -> Result<T> {
+fn wrong_version(version: u32) -> String {
+    format!("this package has the schema version {version}, and this only reads {SCHEMA_VERSION}")
+}
+
+fn parse<'a, T: Deserialize<'a> + HasVersion>(json: &'a [u8]) -> Result<T> {
     let damaged = |it: serde_json::Error| format!("this isn't a package of `mirtext`: {it}");
-    // The version comes first, as nothing else says what the rest means.
-    let version: Version = deserialize(json).map_err(damaged)?;
-    if version.schema_version != SCHEMA_VERSION {
-        return Err(format!(
-            "this package has the schema version {}, and this only reads {SCHEMA_VERSION}",
-            version.schema_version
-        ));
+    match deserialize::<T>(json) {
+        Ok(value) => {
+            if value.schema_version() != SCHEMA_VERSION {
+                return Err(wrong_version(value.schema_version()));
+            }
+            Ok(value)
+        }
+        Err(error) => {
+            // Only on failure: check the header alone so a missing or mismatched `schema_version`
+            // reports the exact version diagnostic ahead of any structural mismatch.
+            let version: Version = deserialize(json).map_err(damaged)?;
+            if version.schema_version != SCHEMA_VERSION {
+                return Err(wrong_version(version.schema_version));
+            }
+            Err(damaged(error))
+        }
     }
-    deserialize(json).map_err(damaged)
 }
 
 fn deserialize<'a, T: Deserialize<'a>>(json: &'a [u8]) -> serde_json::Result<T> {

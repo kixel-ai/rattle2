@@ -76,22 +76,22 @@ pub enum Task {
 #[derive(Args)]
 pub struct Emit {
     #[arg(value_name = "CRATE", required_unless_present = "entries")]
-    program: Option<String>,
-    /// Write it there instead of .tmp/generated/CRATE
-    #[arg(long, value_name = "FOLDER", requires = "program")]
+    programs: Vec<String>,
+    /// Write it there instead of .tmp/generated/CRATE (for multiple crates, writes into FOLDER/CRATE)
+    #[arg(long, value_name = "FOLDER", requires = "programs")]
     out: Option<PathBuf>,
     /// Make only these functions callable from safe Rust, instead of its [rs]'s exports. Give it again for more
-    #[arg(long, value_name = "PATH", requires = "program")]
+    #[arg(long, value_name = "PATH", requires = "programs")]
     export: Vec<String>,
     /// Write what its build for size makes instead
-    #[arg(long, requires = "program")]
+    #[arg(long, requires = "programs")]
     size: bool,
     /// Allow translating stale MIR for local debugging. Materialization and
     /// package verification never accept this bypass.
     #[arg(long)]
     allow_stale_mir: bool,
     /// Print only the unsafe functions at these paths, and those that they call, of the program whose MIR is on stdin
-    #[arg(long, value_name = "PATH", num_args = 1.., conflicts_with = "program")]
+    #[arg(long, value_name = "PATH", num_args = 1.., conflicts_with = "programs")]
     entries: Vec<String>,
 }
 
@@ -103,12 +103,18 @@ fn runner(word: &str) -> Result<Runner, String> {
 pub fn run(task: Task, limits: Limits) -> Result<()> {
     let open = || Repo::find().and_then(|it| Ok((it.manifest()?, it)));
     match task {
-        Task::Emit(it) => match it.program {
-            Some(program) => {
+        Task::Emit(it) => match it.programs.as_slice() {
+            [] => {
+                let mut json = Vec::new();
+                std::io::stdin().read_to_end(&mut json)?;
+                print!("{}", translate(&json, &it.entries)?);
+                Ok(())
+            }
+            [program] => {
                 let (manifest, repo) = open()?;
                 let goal = if it.size { Goal::Size } else { Goal::Speed };
                 let exports = Some(&it.export[..]).filter(|it| !it.is_empty());
-                let target = target(&repo, &manifest, &program)?;
+                let target = target(&repo, &manifest, program)?;
                 stage_generated(&repo, &manifest, &target)?;
                 if !it.allow_stale_mir {
                     fresh_target(&repo, &manifest, &target)?;
@@ -117,8 +123,8 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
                     Target::Crate { folder } => {
                         let out = it
                             .out
-                            .unwrap_or_else(|| repo.root.join(".tmp/generated").join(&program));
-                        let files = rust(&folder, &program, goal, exports, Some(limits))?.files;
+                            .unwrap_or_else(|| repo.root.join(".tmp/generated").join(program));
+                        let files = rust(&folder, program, goal, exports, Some(limits))?.files;
                         (out, files)
                     }
                     Target::Library { folder, name } => {
@@ -136,11 +142,22 @@ pub fn run(task: Task, limits: Limits) -> Result<()> {
                 println!("wrote {}", shown(&out, &repo.root));
                 Ok(())
             }
-            None => {
-                let mut json = Vec::new();
-                std::io::stdin().read_to_end(&mut json)?;
-                print!("{}", translate(&json, &it.entries)?);
-                Ok(())
+            programs => {
+                ensure!(
+                    it.export.is_empty(),
+                    "--export cannot be used with multiple crates"
+                );
+                let (manifest, repo) = open()?;
+                let goal = if it.size { Goal::Size } else { Goal::Speed };
+                emit_many(
+                    &repo,
+                    &manifest,
+                    programs,
+                    it.out.as_deref(),
+                    goal,
+                    it.allow_stale_mir,
+                    limits,
+                )
             }
         },
         Task::Materialize { program } => {
@@ -315,25 +332,129 @@ enum Target {
     Library { folder: PathBuf, name: String },
 }
 
-fn stage_generated(repo: &Repo, manifest: &Manifest, target: &Target) -> Result<()> {
-    let names = match target {
+fn target_names(repo: &Repo, target: &Target) -> Result<Vec<String>> {
+    match target {
         Target::Crate { folder } => {
             let relative = folder
                 .strip_prefix(&repo.root)
                 .context("crate is outside the repository")?;
-            vec![
+            Ok(vec![
                 relative
                     .to_str()
                     .context("crate folder isn't UTF-8")?
                     .to_owned(),
-            ]
+            ])
         }
         Target::Library { folder, .. } => {
             let text = fs::read_to_string(folder.join(MANIFEST))?;
             let listed: LibraryManifest = toml::from_str(&text)?;
-            listed.crates.into_iter().map(|it| it.name).collect()
+            Ok(listed.crates.into_iter().map(|it| it.name).collect())
         }
-    };
+    }
+}
+
+fn emit_many(
+    repo: &Repo,
+    manifest: &Manifest,
+    programs: &[String],
+    out_root: Option<&Path>,
+    goal: Goal,
+    allow_stale_mir: bool,
+    limits: Limits,
+) -> Result<()> {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let mut resolved = Vec::with_capacity(programs.len());
+    let mut all_names = Vec::new();
+    for program in programs {
+        let found = target(repo, manifest, program)?;
+        all_names.extend(target_names(repo, &found)?);
+        resolved.push((program.as_str(), found));
+    }
+    crate::glue::stage_for_names(repo, manifest, &all_names)?;
+    if !allow_stale_mir {
+        crate::ensure_named_fresh(repo, manifest, &all_names)?;
+    }
+    let models = rattle_lower::library::config::model_only_in(&repo.root)
+        .map_err(|it| anyhow!(it))?
+        .join(" ");
+    let workers = crate::jobs::workers(16)?.min(resolved.len().max(1));
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<(usize, Result<PathBuf>)>> =
+        Mutex::new(Vec::with_capacity(resolved.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let resolved = &resolved;
+            let next = &next;
+            let results = &results;
+            let models = &models;
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((program, target)) = resolved.get(index) else {
+                        return;
+                    };
+                    let outcome = (|| -> Result<PathBuf> {
+                        let (out, files) = match target {
+                            Target::Crate { folder } => {
+                                let out = match out_root {
+                                    Some(base) => base.join(program),
+                                    None => repo.root.join(".tmp/generated").join(program),
+                                };
+                                let files = rust_with_models(
+                                    folder,
+                                    program,
+                                    goal,
+                                    None,
+                                    None,
+                                    Some(models.as_str()),
+                                )?
+                                .files;
+                                (out, files)
+                            }
+                            Target::Library { folder, name } => {
+                                let out = match out_root {
+                                    Some(base) => base.join(name),
+                                    None => repo.root.join(".tmp/generated").join(name),
+                                };
+                                (out, library_rust(folder, goal, None)?)
+                            }
+                        };
+                        write_output(&out, &files)?;
+                        Ok(out)
+                    })()
+                    .with_context(|| format!("mir2rs refuses {program}"));
+                    results
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push((index, outcome));
+                }
+            });
+        }
+    });
+    let mut results = results
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    results.sort_by_key(|(index, _)| *index);
+    let mut errors = Vec::new();
+    let mut outputs = Vec::with_capacity(results.len());
+    for (_, outcome) in results {
+        match outcome {
+            Ok(out) => outputs.push(out),
+            Err(error) => errors.push(format!("{error:#}")),
+        }
+    }
+    ensure!(errors.is_empty(), "{}", errors.join("\n"));
+    tidy(limits)?;
+    for out in outputs {
+        println!("wrote {}", shown(&out, &repo.root));
+    }
+    Ok(())
+}
+
+fn stage_generated(repo: &Repo, manifest: &Manifest, target: &Target) -> Result<()> {
+    let names = target_names(repo, target)?;
     crate::glue::stage_for_names(repo, manifest, &names)
 }
 
@@ -489,13 +610,22 @@ fn library_rust(folder: &Path, goal: Goal, limits: Option<Limits>) -> Result<cac
 /// What else decides whether a crate has a translation: the contracts of its stand-ins, and which crates are `model-only`. An edit of
 /// either may refuse one that the cache has.
 fn trusted(folder: &Path) -> Result<String> {
+    trusted_with_models(folder, None)
+}
+
+fn trusted_with_models(folder: &Path, precomputed_models: Option<&str>) -> Result<String> {
     let axioms = folder.join(rattle_lower::stand_ins::AXIOMS);
     let axioms = match axioms.exists() {
         true => Digest::of(&fs::read(axioms)?).to_string(),
         false => "none".to_owned(),
     };
-    let models = rattle_lower::library::config::model_only(folder).map_err(|it| anyhow!(it))?;
-    Ok(format!("{axioms} {}", models.join(" ")))
+    let models = match precomputed_models {
+        Some(models) => models.to_owned(),
+        None => rattle_lower::library::config::model_only(folder)
+            .map_err(|it| anyhow!(it))?
+            .join(" "),
+    };
+    Ok(format!("{axioms} {models}"))
 }
 
 /// The files that `mir2rs` writes for a crate, and what they are of.
@@ -515,12 +645,23 @@ fn rust(
     exports: Option<&[String]>,
     limits: Option<Limits>,
 ) -> Result<Made> {
+    rust_with_models(folder, program, goal, exports, limits, None)
+}
+
+fn rust_with_models(
+    folder: &Path,
+    program: &str,
+    goal: Goal,
+    exports: Option<&[String]>,
+    limits: Option<Limits>,
+    precomputed_models: Option<&str>,
+) -> Result<Made> {
     let mir = mir::committed(folder)?;
     let path = folder.join("snek.toml");
     let read =
         || fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()));
     let manifest = read()?;
-    let trusted = trusted(folder)?;
+    let trusted = trusted_with_models(folder, precomputed_models)?;
     let word: &[u8] = match goal {
         Goal::Speed => b"speed",
         Goal::Size => b"size",

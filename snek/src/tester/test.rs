@@ -47,6 +47,8 @@ fn checkout() -> (TempDir, PathBuf) {
         ("external/serde/Cargo.toml", &package("serde", "")),
         ("external/serde/src/lib.rs", ""),
         ("mir2rs/Cargo.toml", &package("mir2rs", "")),
+        ("mir2rs/build.rs", ""),
+        ("mir2rs/src/cache.rs", ""),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs-rt/src/wasm.rs", ""),
         ("mir2rs/src/lib.rs", ""),
@@ -168,6 +170,8 @@ fn all_that_a_test_depends_on_is_in_its_key() {
         "app/src/new.rs",
         "generated/low/src/lib.rs",
         "generated/build.rs",
+        "mir2rs/build.rs",
+        "mir2rs/src/cache.rs",
         "mir2rs-rt/src/wasm.rs",
         "rattle-lower/src/library.rs",
         "snek-manifest/src/lib.rs",
@@ -717,8 +721,85 @@ fn a_test_ends_as_it_says() {
     assert_eq!(process::of_signal(-6), "\nsignal: 6, SIGABRT\n");
     // `ulimit` gives the limit in seconds.
     assert_eq!(run("ulimit -S -t; ulimit -c", false).output, "200\n0\n");
+    // Direct execution via pre_exec, without wrapping the target in `sh`.
+    let direct = processes.limited("true", &BTreeMap::new());
+    assert!(
+        direct.get_program().to_string_lossy().ends_with("true"),
+        "expected direct exec without sh wrapper: {:?}",
+        direct.get_program()
+    );
+    // Hard CPU limit is preserved (only the soft limit is lowered to 200).
+    let parent_hard = {
+        let mut command = processes.command("sh", &BTreeMap::new());
+        command.args(["-c", "ulimit -H -t"]);
+        processes.run(command, false).unwrap().output
+    };
+    assert_eq!(run("ulimit -H -t", false).output, parent_hard);
     let limit = process::of_signal(-Signal::XCPU.as_raw());
     assert!(limit.contains("200 seconds of CPU"), "{limit}");
+}
+
+#[test]
+fn soft_cpu_limit_delivers_sigxcpu_directly() {
+    let processes = processes(&[]);
+    let mut command =
+        super::environment::limited_seconds(&processes.environment, "sh", &BTreeMap::new(), 1);
+    // Burn CPU in a tight shell loop until the 1-second soft RLIMIT_CPU fires SIGXCPU.
+    command.args(["-c", "while :; do :; done"]);
+    let done = processes.run(command, false).unwrap();
+    assert_eq!(
+        done.status,
+        -Signal::XCPU.as_raw(),
+        "expected SIGXCPU, got status {} with output: {}",
+        done.status,
+        done.output
+    );
+}
+
+#[test]
+fn concurrent_pass_lookups_and_records_do_not_serialize() {
+    let (folder, root) = checkout();
+    let home = folder.path().join("home");
+    let keys = Keys {
+        processes: processes(&[("CARGO_HOME", &home)]),
+        root,
+        home: home.clone(),
+        rustc: "rustc 1",
+        rust: "fn f() {}",
+        target: target("debug"),
+    };
+    let checkout = keys.open();
+    let passes = keys.passes(&checkout);
+    let existing = Digest::of(b"existing-pass");
+    passes.record(existing, "existing").unwrap();
+    assert!(passes.has(existing));
+
+    // Holding a shared lock on the passes directory must NOT block `has()` or `record()`.
+    let held_shared =
+        crate::store::Held::shared(fs::File::open(home.join("passes")).unwrap()).unwrap();
+    assert!(passes.has(existing));
+    let other = Digest::of(b"concurrent-pass");
+    passes.record(other, "other").unwrap();
+    assert!(passes.has(other));
+    drop(held_shared);
+
+    // Parallel lookups, records, and cleanup stay race-free.
+    std::thread::scope(|scope| {
+        for thread_id in 0..8usize {
+            let passes = &passes;
+            scope.spawn(move || {
+                for step in 0..16usize {
+                    let key = Digest::of(format!("t{thread_id}-s{step}").as_bytes());
+                    passes.record(key, "ok").unwrap();
+                    assert!(passes.has(key));
+                    assert!(passes.has(existing));
+                }
+            });
+        }
+        scope.spawn(|| {
+            passes.forget();
+        });
+    });
 }
 
 #[test]

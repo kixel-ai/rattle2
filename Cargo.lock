@@ -771,6 +771,7 @@ dependencies = [
  "rattle-ir",
  "rattle-lower",
  "serde",
+ "sha2",
  "snek-manifest",
  "tempfile",
  "toml",
@@ -1109,6 +1110,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]

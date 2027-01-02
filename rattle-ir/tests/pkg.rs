@@ -37,6 +37,43 @@ fn another_version_is_refused_whatever_it_has() {
     refused(&json!({}), "missing field `schema_version`");
     refused(&json!({ "schema_version": "1" }), "isn't a package");
     refused(&json!({ "schema_version": null }), "isn't a package");
+    // A newer schema with unknown fields or changed structure still reports the schema version mismatch.
+    let future = json!({
+        "interface": { "new_field": true },
+        "program": [],
+        "schema_version": SCHEMA_VERSION + 1,
+        "targets": {},
+        "verdicts": []
+    });
+    let future_why = format!(
+        "this package has the schema version {}, and this only reads {SCHEMA_VERSION}",
+        SCHEMA_VERSION + 1
+    );
+    refused(&future, &future_why);
+    let error = pkg::text(future.to_string().as_bytes(), &[]).expect_err("future version text");
+    assert!(error.contains(&future_why), "{error}");
+    // Trailing data on a wrong-version package still fails closed.
+    let trailing = format!("{}{{}}", json!({ "schema_version": SCHEMA_VERSION + 1 }));
+    let error = Package::read(trailing.as_bytes()).expect_err("trailing on wrong version");
+    assert!(error.contains("isn't a package"), "{error}");
+    // `pkg::text` rejects partial Whole/Bare hybrids and explicit null fields.
+    for (bad, why) in [
+        (
+            json!({ "schema_version": SCHEMA_VERSION, "program": [], "targets": {} }),
+            "unknown field `targets`",
+        ),
+        (
+            json!({ "schema_version": SCHEMA_VERSION, "program": [], "metadata": {} }),
+            "unknown field `metadata`",
+        ),
+        (
+            json!({ "schema_version": SCHEMA_VERSION, "program": [], "interface": null }),
+            "isn't a package",
+        ),
+    ] {
+        let error = pkg::text(bad.to_string().as_bytes(), &[]).expect_err(why);
+        assert!(error.contains(why), "{error}");
+    }
 }
 
 #[test]

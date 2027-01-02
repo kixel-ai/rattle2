@@ -231,7 +231,7 @@ impl Passes {
         if self.is_off {
             return false;
         }
-        let Ok(_lock) = self.lock() else {
+        let Ok(_lock) = self.lock_shared_existing() else {
             return false;
         };
         if let Ok(it) = fs::File::options().append(true).open(path) {
@@ -245,8 +245,26 @@ impl Passes {
         if self.is_off {
             return Ok(());
         }
-        let _lock = self.lock()?;
+        // `repo::write` publishes via temp file + atomic rename, so concurrent recorders
+        // need only a shared lock to stay ordered against `forget()`'s exclusive cleanup.
+        let _lock = self.lock_shared()?;
         crate::repo::write(&self.path(key), format!("{what}\n").as_bytes())
+    }
+
+    fn lock_shared_existing(&self) -> std::io::Result<crate::store::Held> {
+        crate::store::Held::shared(fs::File::open(&self.folder)?)
+    }
+
+    fn lock_shared(&self) -> Result<crate::store::Held> {
+        let file = match fs::File::open(&self.folder) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(&self.folder)?;
+                fs::File::open(&self.folder)?
+            }
+            Err(error) => return Err(error.into()),
+        };
+        Ok(crate::store::Held::shared(file)?)
     }
 
     fn lock(&self) -> Result<crate::store::Held> {

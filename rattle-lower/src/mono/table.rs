@@ -5,7 +5,7 @@ use rattle_ir::layout::{Abi, Layout};
 use rattle_ir::syntax::{Format, Int, Ty};
 use rattle_ir::types::{Environment, Id, Result, Type, Types, lookup};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// Every type that the program has, and those that make them up.
 #[derive(Debug)]
@@ -186,17 +186,17 @@ impl TypeTable {
 /// Where the parts of each type lie, in the order of [`Abi::ALL`].
 #[derive(Debug)]
 pub struct LayoutTable {
-    all: Vec<[Result<Rc<Layout>>; 3]>,
+    all: Vec<[Result<Arc<Layout>>; 3]>,
 }
 
 impl LayoutTable {
     /// In ABI order, for a backend that emits one program for all targets.
-    pub fn all(&self, id: MonoTypeId) -> Result<[Rc<Layout>; 3]> {
+    pub fn all(&self, id: MonoTypeId) -> Result<[Arc<Layout>; 3]> {
         let [a, b, c] = self.all[id.index()].clone();
         Ok([a?, b?, c?])
     }
 
-    pub fn get(&self, id: MonoTypeId, abi: impl Into<Abi>) -> Result<Rc<Layout>> {
+    pub fn get(&self, id: MonoTypeId, abi: impl Into<Abi>) -> Result<Arc<Layout>> {
         self.all[id.index()][abi.into() as usize].clone()
     }
 }

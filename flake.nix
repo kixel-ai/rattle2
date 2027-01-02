@@ -42,10 +42,27 @@
           snek = pkgs.callPackage ./snek/package.nix {
             version = self.shortRev or self.dirtyShortRev or "unknown";
           };
+          snek-rs = snek.override { withLlvm = false; };
         in
         {
+          checks.snek-rs-closure =
+            pkgs.runCommand "snek-rs-closure"
+              {
+                full = pkgs.closureInfo { rootPaths = [ snek ]; };
+                closure = pkgs.closureInfo { rootPaths = [ snek-rs ]; };
+              }
+              ''
+                pattern='^${builtins.storeDir}/[^-]+-.*(llvm|clang|lld|binaryen)'
+                grep -Ei "$pattern" "$full/store-paths"
+                grep -Eiv "$pattern" "$closure/store-paths" > "$out"
+                diff -u "$closure/store-paths" "$out"
+                for cmd in js c ffi; do
+                  if ${snek-rs}/bin/snek "$cmd" 2>error; then exit 1; fi
+                  grep -F "snek $cmd requires LLVM support" error
+                done
+              '';
           packages = {
-            inherit snek;
+            inherit snek snek-rs;
             # So that `nix profile add github:kixel-ai/snek` needs no `#snek`.
             default = snek;
             pythons = import ./nix/pythons.nix { inherit pkgs; };

@@ -53,10 +53,6 @@ Implementation steps:
    - **SMT-validated (`mir2llvm-tv`, pre-`opt` LLVM IR):** `mir2llvm-tv --check-coverage --all-targets` passes with all new IR/ABI facts enabled and negative controls green.
    - **Tested only:** LLVM `-O3` codegen & ThinLTO, `just llvm`, `just llvm-web`, `just llvm-bench`, `just web-bench`, ASan/UBSan + differential interpreter parity, and `nix develop --command just ci`.
 
-## Required
-
-- [Redesign mir2llvm-tv pointer provenance around explicit MIR bases](/quest/m9/fix-mir2llvm-tv-provenance-soundness.md) - new `noalias` and `inbounds` facts rely on a sound pointer-provenance validator
-
 ## Related
 
 - [Consume proved kixel-ai/rattle MIR optimization metadata in mir2llvm](/quest/m21/mir2llvm-consume-mir-opt-metadata.md) - upstream-gated general `noalias`/`inbounds` metadata (`#595`)

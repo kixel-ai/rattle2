@@ -46,7 +46,7 @@ mir2llvm = { workspace = true, optional = true }
 mir2llvm-tv = { workspace = true, optional = true }
 ### Only for `snek rs`.
 mir2rs = { workspace = true, optional = true }
-rattle-ir = { workspace = true }
+rattle-ir = { workspace = true, features = ["native-zstd"] }
 rattle-lower = { workspace = true }
 # Only for `snek ffi pack`.
 base64 = { version = "0.22", optional = true }

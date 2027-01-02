@@ -154,10 +154,70 @@ fn json_from_digest(store: &Path, hash: &str) -> Result<Vec<u8>> {
         .ok_or_else(|| format!("{} is damaged; {help}", path.display()))
 }
 
+/// Upper bound on an unpacked `.rpkg.json`, matching `snek-release`'s 512 MiB cap so a forged
+/// compressed frame cannot exhaust host memory before SHA-256 verification runs.
+const MAX_DECODED: u64 = 512 << 20;
+
 fn unpacked(packed: &[u8]) -> Option<Vec<u8>> {
-    let mut json = Vec::new();
+    #[cfg(feature = "native-zstd")]
+    {
+        unpacked_native(packed)
+    }
+    #[cfg(not(feature = "native-zstd"))]
+    {
+        unpacked_ruzstd(packed)
+    }
+}
+
+#[cfg(feature = "native-zstd")]
+fn unpacked_native(packed: &[u8]) -> Option<Vec<u8>> {
+    if packed.is_empty() {
+        return None;
+    }
+    let mut decoder = zstd::stream::read::Decoder::with_buffer(packed)
+        .ok()?
+        .single_frame();
+    // Clamp any frame-header content size hint so a tiny forged frame cannot trigger an OOM allocation.
+    let hint = zstd::zstd_safe::get_frame_content_size(packed)
+        .ok()
+        .flatten()
+        .and_then(|size| usize::try_from(size).ok())
+        .unwrap_or_else(|| packed.len().saturating_mul(8))
+        .min(packed.len().saturating_mul(32))
+        .min(MAX_DECODED as usize);
+    let mut json = Vec::with_capacity(hint);
+    decoder
+        .by_ref()
+        .take(MAX_DECODED)
+        .read_to_end(&mut json)
+        .ok()?;
+    if decoder.read(&mut [0]).ok()? != 0 {
+        return None;
+    }
+    if !decoder.finish().is_empty() {
+        return None;
+    }
+    Some(json)
+}
+
+#[cfg_attr(feature = "native-zstd", allow(dead_code))]
+fn unpacked_ruzstd(packed: &[u8]) -> Option<Vec<u8>> {
+    if packed.is_empty() {
+        return None;
+    }
+    let mut json = Vec::with_capacity(packed.len().saturating_mul(8).min(MAX_DECODED as usize));
     let mut decoder = ruzstd::decoding::StreamingDecoder::new(packed).ok()?;
-    decoder.read_to_end(&mut json).ok()?;
+    decoder
+        .by_ref()
+        .take(MAX_DECODED)
+        .read_to_end(&mut json)
+        .ok()?;
+    if decoder.read(&mut [0]).ok()? != 0 {
+        return None;
+    }
+    if !decoder.into_inner().is_empty() {
+        return None;
+    }
     Some(json)
 }
 
@@ -186,11 +246,82 @@ pub fn read(path: &Path) -> Result<String> {
 
 #[cfg(test)]
 mod test {
-    use super::is_hash;
+    use super::{HASH, PACKAGE, hash_of, is_hash, json_from, unpacked, unpacked_ruzstd};
+    use std::path::Path;
 
     #[test]
     fn hashes_require_lowercase_hex() {
         assert!(is_hash(&"0123456789abcdef".repeat(4)));
         assert!(!is_hash(&"0123456789ABCDEF".repeat(4)));
+    }
+
+    #[test]
+    fn damaged_or_trailing_rpkg_zst_fails_closed() {
+        let crate_dir = Path::new("../rattle/slab");
+        let digest = super::committed(crate_dir).expect("slab digest");
+        let real_path = super::store()
+            .expect("store")
+            .join(super::file_name(&digest));
+        let real_packed = std::fs::read(&real_path).expect("slab rpkg.zst");
+        let expected = unpacked(&real_packed).expect("valid slab rpkg");
+        assert_eq!(hash_of(&expected), digest);
+        assert_eq!(unpacked_ruzstd(&real_packed), Some(expected.clone()));
+
+        let write_fixture = |packed: &[u8]| -> (tempfile::TempDir, String) {
+            let root = tempfile::tempdir().expect("tempdir");
+            let store = root.path().join("store");
+            let folder = root.path().join("crate");
+            let mir = folder.join("mir");
+            std::fs::create_dir_all(&store).unwrap();
+            std::fs::create_dir_all(&mir).unwrap();
+            let sources = b"";
+            std::fs::write(mir.join("sources.sha256"), sources).unwrap();
+            let rpkg_sha = format!(
+                "{digest}  {PACKAGE}\n{}  sources.sha256\n",
+                hash_of(sources)
+            );
+            std::fs::write(folder.join(HASH), rpkg_sha).unwrap();
+            std::fs::write(store.join(super::file_name(&digest)), packed).unwrap();
+            let error = json_from(&store, &folder).expect_err("must fail closed");
+            (root, error)
+        };
+
+        // Empty file.
+        assert_eq!(unpacked(&[]), None);
+        assert_eq!(unpacked_ruzstd(&[]), None);
+        let (_, error) = write_fixture(&[]);
+        assert!(error.contains("is damaged"), "{error}");
+
+        // Truncated zstd frame.
+        let truncated = &real_packed[..real_packed.len() / 2];
+        assert_eq!(unpacked(truncated), None);
+        assert_eq!(unpacked_ruzstd(truncated), None);
+        let (_, error) = write_fixture(truncated);
+        assert!(error.contains("is damaged"), "{error}");
+
+        // Corrupted payload byte.
+        let mut corrupted = real_packed.clone();
+        let mid = corrupted.len() / 2;
+        corrupted[mid] ^= 0xff;
+        assert!(unpacked(&corrupted).is_none_or(|it| hash_of(&it) != digest));
+        assert!(unpacked_ruzstd(&corrupted).is_none_or(|it| hash_of(&it) != digest));
+        let (_, error) = write_fixture(&corrupted);
+        assert!(error.contains("is damaged"), "{error}");
+
+        // Trailing garbage after a valid frame.
+        let mut trailing_garbage = real_packed.clone();
+        trailing_garbage.extend_from_slice(b"trailing");
+        assert_eq!(unpacked(&trailing_garbage), None);
+        assert_eq!(unpacked_ruzstd(&trailing_garbage), None);
+        let (_, error) = write_fixture(&trailing_garbage);
+        assert!(error.contains("is damaged"), "{error}");
+
+        // Trailing second valid zstd frame (empty valid frame: magic + header + empty last block).
+        let mut trailing_frame = real_packed.clone();
+        trailing_frame.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x00, 0x01, 0x00, 0x00]);
+        assert_eq!(unpacked(&trailing_frame), None);
+        assert_eq!(unpacked_ruzstd(&trailing_frame), None);
+        let (_, error) = write_fixture(&trailing_frame);
+        assert!(error.contains("is damaged"), "{error}");
     }
 }

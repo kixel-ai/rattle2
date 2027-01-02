@@ -27,8 +27,7 @@ struct Version {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Hosted<'a> {
-    #[serde(rename = "hosted_version")]
-    _version: u32,
+    hosted_version: u32,
     #[serde(borrow)]
     program: Vec<wire::Item<'a>>,
     shims: Vec<Import>,
@@ -43,17 +42,26 @@ struct Import {
     symbol: String,
 }
 
+fn wrong_hosted_version(version: u32) -> String {
+    format!("this program has the hosted version {version}, and this only reads {HOSTED_VERSION}")
+}
+
 /// Reads the program, with its [`shims`](Program::shims).
 pub fn hosted(json: &[u8]) -> Result<Program> {
     let damaged = |it: serde_json::Error| format!("this isn't what `rattle/hosted` writes: {it}");
-    let version: Version = deserialize(json).map_err(damaged)?;
-    if version.hosted_version != HOSTED_VERSION {
-        return Err(format!(
-            "this program has the hosted version {}, and this only reads {HOSTED_VERSION}",
-            version.hosted_version
-        ));
+    let mut whole: Hosted = match deserialize(json) {
+        Ok(whole) => whole,
+        Err(error) => {
+            let version: Version = deserialize(json).map_err(damaged)?;
+            if version.hosted_version != HOSTED_VERSION {
+                return Err(wrong_hosted_version(version.hosted_version));
+            }
+            return Err(damaged(error));
+        }
+    };
+    if whole.hosted_version != HOSTED_VERSION {
+        return Err(wrong_hosted_version(whole.hosted_version));
     }
-    let mut whole: Hosted = deserialize(json).map_err(damaged)?;
     // The independent hosted format uses an empty list for implicit numbering.
     for item in &mut whole.program {
         if let wire::Item::Type(ty) = item

@@ -108,7 +108,22 @@ opt-level = 3
 [profile.dev.package.zstd-sys]
 opt-level = 3
 
+[profile.dev.package.zstd]
+opt-level = 3
+
+[profile.dev.package.zstd-safe]
+opt-level = 3
+
 [profile.dev.package.ruzstd]
+opt-level = 3
+
+[profile.dev.package.serde]
+opt-level = 3
+
+[profile.dev.package.serde_core]
+opt-level = 3
+
+[profile.dev.package.serde_json]
 opt-level = 3
 
 # Model tests search every schedule with `klaw`, so optimize it in dev builds.
@@ -157,4 +172,16 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.ruzstd]
+opt-level = 3
+
+[profile.release.package.serde]
+opt-level = 3
+
+[profile.release.package.serde_core]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release.package.sha2]
 opt-level = 3

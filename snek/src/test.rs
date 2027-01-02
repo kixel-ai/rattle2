@@ -199,14 +199,18 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
         "helper",
         "snek_runner",
         "snek_runner.mir",
+        "snek_runner.axioms",
         "snek_runner-unproved",
+        "snek_runner-unproved.axioms",
     ] {
         fs::write(out.path().join(name), b"old")?;
     }
-    let older = take_outputs(&plan, out.path())?;
+    let older = take_outputs(&plan, out.path(), &Group::Hosted(None))?;
     assert!(!out.path().join("snek_runner").exists());
     assert!(!out.path().join("snek_runner.mir").exists());
+    assert!(!out.path().join("snek_runner.axioms").exists());
     assert!(!out.path().join("snek_runner-unproved").exists());
+    assert!(!out.path().join("snek_runner-unproved.axioms").exists());
     drop(older);
     assert_eq!(fs::read(out.path().join("helper"))?, b"old");
     assert_eq!(fs::read_dir(out.path())?.count(), 1);
@@ -328,7 +332,10 @@ stack = 4096
         assert_eq!(is_partial, warns);
         let notes = outcome.notes.into_iter();
         let steps: Vec<_> = notes
-            .filter(|it| it.text.starts_with("its axioms aren't checked here"))
+            .filter(|it| {
+                it.text
+                    .starts_with("its native image axioms require a verdict")
+            })
             .map(|it| it.step)
             .collect();
         assert_eq!(is_partial, !steps.is_empty());
@@ -364,7 +371,7 @@ stack = 4096
     let calls = host.chain("calls")?;
     assert!(!host.hosted_chain(&calls));
     host.hosted_requested = true;
-    let (linked, _) = host.proving(&calls, None, Reader::Run(&host.store))?;
+    let linked = host.mode_for(&calls, &mode, false, Reader::Run(&host.store))?;
     assert!(matches!(linked, Mode::Linked(_)));
     let request = Mode::Prove {
         executable: Some(Level::Default),
@@ -533,6 +540,75 @@ fn hosted_steps_rest_on_the_runners_proofs_alone() -> Result<()> {
         let mut others = keys.clone();
         assert!(others.remove(&key));
         assert!(only_reuses(&run(None), &others).is_err(), "{}", step.name());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "llvm")]
+#[test]
+fn hosted_inputs_do_not_select_a_backend_or_run_during_native_planning() -> Result<()> {
+    let fixture = include_str!("../tests/hosted-foreign/snek.toml");
+    for opt_in in [false, true] {
+        let root = tempfile::tempdir()?;
+        let manifest = format!("hosted = {opt_in}\n{fixture}");
+        let mut host = host_of(
+            root.path(),
+            &[
+                ("rattle/fixture/snek.toml", &manifest),
+                ("rattle/fixture/src/main.rt", "fn main() {}"),
+                ("rattle/fixture/image.sh", ""),
+                ("rattle/fixture/native.c", ""),
+                ("rattle/fixture/native.axioms", ""),
+            ],
+        )?;
+        let chain = host.chain("fixture")?;
+        for native in [false, true] {
+            host.tools.native_x64 = native;
+            for requested in [false, true] {
+                host.hosted_requested = requested;
+                let resolve = |request: Mode| {
+                    let hosted = host.use_hosted(&chain, &request, Answers::Skip);
+                    host.mode_for(&chain, &request, hosted, Reader::Run(&host.store))
+                };
+                let proof = resolve(Mode::Prove { executable: None })?;
+                assert_eq!(matches!(proof, Mode::Linked(_)), native);
+                assert_eq!(
+                    matches!(proof, Mode::HostedLinked { executable: None }),
+                    !native
+                );
+                let build = !native || requested || opt_in;
+                for level in [Level::Default, Level::O3] {
+                    let mode = resolve(Mode::Prove {
+                        executable: Some(level),
+                    })?;
+                    if build {
+                        assert_eq!(
+                            mode,
+                            Mode::HostedLinked {
+                                executable: Some(HostedExecutable {
+                                    entry: "main".into(),
+                                    level
+                                })
+                            }
+                        );
+                    } else {
+                        assert!(matches!(mode, Mode::Linked(_)));
+                    }
+                }
+                assert_eq!(
+                    resolve(Mode::Unproved)?,
+                    if build {
+                        Mode::HostedUnproved(HostedExecutable {
+                            entry: "main".into(),
+                            level: Level::Default,
+                        })
+                    } else {
+                        Mode::Unproved
+                    }
+                );
+                assert_eq!(resolve(Mode::Foreign)?, Mode::Foreign);
+            }
+        }
     }
     Ok(())
 }

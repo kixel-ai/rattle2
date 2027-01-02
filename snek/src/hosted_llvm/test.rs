@@ -3,7 +3,7 @@ use super::*;
     all(target_os = "linux", target_arch = "x86_64"),
     all(any(target_os = "linux", target_os = "macos"), target_arch = "aarch64")
 ))]
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 const FIXTURE: &[u8] = br#"{"hosted_version":1,"program":[{"function":{"body":[{"return":["u8","0"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"fixture::main","parameters":[],"result":"u8","variables":[]}}],"shims":[]}"#;
 
@@ -111,6 +111,7 @@ fn builder_compiles_and_runs_a_hosted_fixture() {
                 Allocator::System,
                 NonZeroUsize::MIN,
                 builder.machine(features).unwrap(),
+                None,
             )
             .unwrap()
     };
@@ -189,6 +190,7 @@ fn builder_matches_the_hosted_reference_fixture() {
             Allocator::System,
             NonZeroUsize::MIN,
             builder.machine("").unwrap(),
+            None,
         )
         .unwrap();
     let work = tempfile::tempdir().unwrap();
@@ -273,11 +275,64 @@ fn runner_fixture() -> Program {
     .unwrap()
 }
 
+fn add_test_imports(program: &mut Program, interface: &mut Interface) -> Result<CheckedBinding> {
+    let imports: BTreeMap<String, String> = [
+        ("snek_runner::foreign::link", "snek_runner_link"),
+        ("snek_runner::foreign::spawn", "snek_runner_spawn"),
+        ("snek_runner::foreign::spawn_at", "snek_runner_spawn_at"),
+        ("snek_runner::foreign::thaw", "snek_runner_thaw"),
+        ("snek_runner::foreign::wait", "snek_runner_wait"),
+        ("snek_runner::foreign::wait_at", "snek_runner_wait_at"),
+    ]
+    .into_iter()
+    .map(|(path, symbol)| (path.to_owned(), symbol.to_owned()))
+    .collect();
+    let signatures = imports
+        .keys()
+        .map(|path| {
+            let mut declarations = runner_fixture();
+            name_hosted_import(&mut declarations, path).unwrap();
+            (
+                path.clone(),
+                hosted_signature_text(&hosted_signature(&declarations, path).unwrap()),
+            )
+        })
+        .collect();
+    add_hosted_imports(
+        program,
+        interface,
+        &imports,
+        &signatures,
+        include_str!("../../../rattle/snek_runner/imports.axioms"),
+    )
+}
+
+fn test_interface(program: &Program) -> Interface {
+    let mut interface = Interface::default();
+    for path in [
+        "snek_runner::foreign::link",
+        "snek_runner::foreign::spawn",
+        "snek_runner::foreign::spawn_at",
+        "snek_runner::foreign::thaw",
+        "snek_runner::foreign::wait",
+        "snek_runner::foreign::wait_at",
+    ] {
+        let mut declarations = program.clone();
+        name_hosted_import(&mut declarations, path).unwrap();
+        interface.imports.insert(
+            path.to_owned(),
+            hosted_signature(&declarations, path).unwrap(),
+        );
+    }
+    interface
+}
+
 #[test]
 fn snek_runner_imports_supply_mir2llvm_signatures() {
-    let mut interface = Interface::default();
     let mut program = runner_fixture();
+    let mut interface = test_interface(&program);
     let mut wrong = program.clone();
+    let mut wrong_interface = test_interface(&wrong);
     let wrapper = wrong
         .functions
         .get_mut("snek_runner::foreign::spawn")
@@ -287,12 +342,12 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
     };
     args.swap(1, 2);
     assert!(
-        add_snek_runner_imports(&mut wrong, &mut interface)
+        add_test_imports(&mut wrong, &mut wrong_interface)
             .unwrap_err()
             .to_string()
             .contains("unsupported foreign call")
     );
-    let binding = add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    let binding = add_test_imports(&mut program, &mut interface).unwrap();
     let request = mir2llvm::Request {
         interface: Some(&interface),
         binding: Some(&binding),
@@ -310,27 +365,31 @@ fn snek_runner_imports_supply_mir2llvm_signatures() {
 }
 
 #[test]
-fn snek_runner_imports_refuse_a_changed_mir_signature() {
-    let mut interface = Interface::default();
+fn hosted_imports_insert_c_import_declarations() {
     let mut program = runner_fixture();
-    add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    let mut interface = Interface::default();
+    add_test_imports(&mut program, &mut interface).unwrap();
+    assert_eq!(interface.imports.len(), 6);
+}
+
+#[test]
+fn snek_runner_imports_refuse_a_changed_mir_signature() {
+    let mut program = runner_fixture();
+    let mut interface = test_interface(&program);
+    add_test_imports(&mut program, &mut interface).unwrap();
     program
         .functions
         .get_mut("snek_runner::foreign::extern-wait")
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I64);
-    let error = add_snek_runner_imports(&mut program, &mut interface).unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("snek_runner::foreign::extern-wait")
-    );
+    let error = add_test_imports(&mut program, &mut interface).unwrap_err();
+    assert!(error.to_string().contains("snek_runner::foreign::wait"));
     program
         .functions
         .get_mut("snek_runner::foreign::extern-wait")
         .unwrap()
         .result = rattle_ir::syntax::Ty::Int(rattle_ir::syntax::Int::I32);
-    add_snek_runner_imports(&mut program, &mut interface).unwrap();
+    add_test_imports(&mut program, &mut interface).unwrap();
 }
 
 #[test]
@@ -380,6 +439,7 @@ fn a_builder_takes_only_its_own_target() {
             Allocator::System,
             NonZeroUsize::MIN,
             NativeTarget::LinuxX64.into(),
+            None,
         )
         .unwrap_err();
     assert!(

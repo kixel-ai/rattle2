@@ -6,3 +6,10 @@ image = "rattle/snek_runner/image.sh"
 sources = ["rattle/snek_runner/process.c"]
 axioms = "snek_runner.verdict.axioms"
 stack = 1048576
+
+[foreign.hosted]
+entry = "hosted"
+imports = { "snek_runner::foreign::link" = "snek_runner_link", "snek_runner::foreign::spawn" = "snek_runner_spawn", "snek_runner::foreign::spawn_at" = "snek_runner_spawn_at", "snek_runner::foreign::thaw" = "snek_runner_thaw", "snek_runner::foreign::wait" = "snek_runner_wait", "snek_runner::foreign::wait_at" = "snek_runner_wait_at" }
+signatures = { "snek_runner::foreign::link" = "fn(&[u8], &[u8]) -> i32", "snek_runner::foreign::spawn" = "fn(&[u8], i32, i32, i32) -> i32", "snek_runner::foreign::spawn_at" = "fn(&[u8], &[u8], i32, i32, i32) -> i32", "snek_runner::foreign::thaw" = "fn(&[u8]) -> i32", "snek_runner::foreign::wait" = "fn(i32) -> i32", "snek_runner::foreign::wait_at" = "fn(i32) -> i32" }
+axioms = "imports.axioms"
+c = ["rattle/snek_runner/process.c"]

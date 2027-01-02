@@ -17,6 +17,12 @@ if [ -z "${SNEK_BIN:-}" ]; then
 	export SNEK_BIN
 fi
 if [ "$(uname -m)" != x86_64 ]; then rattle/snek.sh prove snek_runner native_ffi >"$work/foreign"; fi
+# Exercise the same manifest-driven hosted runner that ARM64 uses. Neither
+# this tested binary nor its receipts replace the native bootstrap.
+nix/with-llvm.sh rattle/snek.sh prove --hosted --executable --out "$work" snek_runner
+cmp rattle/snek_runner/imports.axioms "$work/snek_runner-unproved.axioms"
+rattle/snek.sh status --runner "$work/snek_runner-unproved" --json snek_key >"$work/hosted-key.json"
+jq -e 'any(.[]; .crate == "rattle/snek_key" and .target == "mir")' "$work/hosted-key.json" >/dev/null
 # Compare like-for-like snapshots, on the file system of the cache, whose files are linked. The bootstrap must never write to the native store.
 mkdir -p "$compare/snek"
 cp -a --reflink=auto "${XDG_CACHE_HOME:-$HOME/.cache}/snek/steps" "$compare/snek/steps"

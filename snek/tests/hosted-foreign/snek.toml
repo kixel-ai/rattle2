@@ -1,0 +1,17 @@
+[foreign]
+image = "rattle/fixture/image.sh"
+sources = ["rattle/fixture/native.c"]
+axioms = "native.axioms"
+stack = 1048576
+
+[foreign.hosted]
+axioms = "imports.axioms"
+c = ["rattle/fixture/link.c"]
+
+[foreign.hosted.imports]
+"fixture::foreign::add" = "fixture_add"
+"fixture::foreign::double" = "fixture_double"
+
+[foreign.hosted.signatures]
+"fixture::foreign::add" = "fn(u32) -> u32"
+"fixture::foreign::double" = "fn(u32) -> u32"

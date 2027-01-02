@@ -109,7 +109,8 @@ use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, module_name};
 use snek::plan::{
-    Aim, Claim, Crate, HostedCodegen, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools,
+    Aim, Claim, Crate, HostedCodegen, HostedExecutable, Kind, Level, Logic, Mode, Plan, Printing,
+    StepId, Tools,
 };
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
@@ -552,6 +553,8 @@ impl std::error::Error for Undeclared {}
 struct HostedProof {
     keys: BTreeSet<snek::Digest>,
     older: Older,
+    /// Issued by the runner. The link may name its checked assumptions but cannot change a verdict.
+    lines: Vec<Line>,
 }
 
 /// Which crates a plan is about, by what runs it.
@@ -633,12 +636,13 @@ fn proof_program<'a>(plan: &'a Plan, aim: &'a Aim) -> Option<&'a str> {
         .then_some(bodies.crate_name.as_str())
 }
 
-/// Even a proof with no exports invalidates an earlier executable and MIR.
-fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
+/// Retire the executable, MIR and axiom list together. Even a failed run
+/// or a replacement without assumptions must leave no old claims beside it.
+fn take_outputs(plan: &Plan, out: &Path, group: &Group<'_>) -> Result<Older> {
     let exports = plan
         .exports()
         .iter()
-        .map(|it| it.name.trim_end_matches(".mir"));
+        .map(|it| it.name.trim_end_matches(".mir").trim_end_matches(".axioms"));
     let programs = plan
         .aims()
         .iter()
@@ -646,15 +650,20 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
     let mut older = Older::default();
     for program in exports.chain(programs).collect::<BTreeSet<_>>() {
         older.take(&out.join(program))?;
-        older.take(&out.join(format!("{program}.mir")))?;
+        if !program.contains('.') {
+            older.take(&out.join(format!("{program}.mir")))?;
+            older.take(&out.join(format!("{program}.axioms")))?;
+        }
     }
-    // Hosted foreign executables are explicitly unproved. The proof-only
-    // pass has no export yet, but a failure must retire the old build too.
+    // The proof pass must also retire the hosted pair before it can fail.
+    // A native image verdict has its own list even when it precedes a hosted build.
     for aim in plan.aims() {
-        if matches!(aim.claim, Claim::Conditional { axioms: None, .. })
+        if let Claim::Conditional { axioms, .. } = &aim.claim
+            && (axioms.is_none() || matches!(group, Group::ProofOfHosted(_)))
             && let Some(program) = proof_program(plan, aim)
         {
             older.take(&out.join(format!("{program}-unproved")))?;
+            older.take(&out.join(format!("{program}-unproved.axioms")))?;
         }
     }
     Ok(older)
@@ -827,21 +836,75 @@ impl Host {
         Some((folder, self.manifest.foreign(folder)?))
     }
 
-    /// How to prove these crates, which is with that foreign code, and what of that isn't there.
-    fn proving(
+    /// Only standalone executable requests change a foreign proof's backend on
+    /// x86. The native runner still checks images for status, MIR and bootstrap.
+    fn use_hosted(&self, chain: &Chain, mode: &Mode, answers: Answers) -> bool {
+        if self.hosted_by_default() {
+            return true;
+        }
+        if !self.hosted_chain(chain) {
+            return false;
+        }
+        match mode {
+            Mode::Prove { executable: None } => {
+                self.declared(chain).is_none()
+                    && chain.program.as_ref().is_some_and(|folder| {
+                        answers != Answers::Skip || self.has_contracts(folder)
+                    })
+            }
+            Mode::Foreign | Mode::Joined { .. } => false,
+            _ => true,
+        }
+    }
+
+    /// Resolve the requested operation once, against the backend of this batch.
+    /// A [foreign.hosted] declaration only supplies inputs to an explicit build.
+    fn mode_for(
         &self,
         chain: &Chain,
-        executable: Option<Level>,
+        request: &Mode,
+        hosted: bool,
         reader: Reader<'_>,
-    ) -> Result<(Mode, Vec<String>)> {
-        let Some((folder, it)) = self.declared(chain) else {
-            return Ok((Mode::Prove { executable }, Vec::new()));
+    ) -> Result<Mode> {
+        let Some((folder, foreign)) = self.declared(chain) else {
+            return Ok(request.clone());
         };
-        let (foreign, missing) = self.repo.foreign(folder, it, &self.store, reader)?;
-        if self.hosted_by_default() {
-            return Ok((Mode::HostedLinked { executable }, missing));
+        match request {
+            Mode::Prove { .. } if !hosted => {
+                let (image, missing) = self.repo.foreign(folder, foreign, &self.store, reader)?;
+                ensure!(
+                    matches!(reader, Reader::Look(_)) || missing.is_empty(),
+                    "{folder}/snek.toml names what isn't there: {}",
+                    missing.join(", ")
+                );
+                Ok(Mode::Linked(image))
+            }
+            Mode::Prove { executable: None } => Ok(Mode::HostedLinked { executable: None }),
+            Mode::Prove {
+                executable: Some(_),
+            }
+            | Mode::Unproved
+                if hosted =>
+            {
+                let declared = foreign.hosted.as_ref().with_context(|| format!(
+                    "{folder}/snek.toml: --hosted needs [foreign.hosted] to link a [foreign] program"
+                ))?;
+                let build = |level| HostedExecutable {
+                    entry: declared.entry.as_deref().unwrap_or("main").to_owned(),
+                    level,
+                };
+                Ok(match request {
+                    Mode::Prove { executable } => Mode::HostedLinked {
+                        executable: executable.map(build),
+                    },
+                    _ => Mode::HostedUnproved(build(Level::Default)),
+                })
+            }
+            Mode::Entry { .. } if hosted => {
+                bail!("{folder}: hosted foreign entry builds require the full main package")
+            }
+            _ => Ok(request.clone()),
         }
-        Ok((Mode::Linked(foreign), missing))
     }
 
     /// The same standing of this folder with the names of its axioms, if it has a list of them, or if C has functions in the place of
@@ -1049,7 +1112,12 @@ impl Host {
                     continue;
                 }
                 let mode = match target {
-                    Target::Mir => self.proving(chain, None, reader)?.0,
+                    Target::Mir => self.mode_for(
+                        chain,
+                        &Mode::Prove { executable: None },
+                        self.hosted_by_default(),
+                        reader,
+                    )?,
                     Target::Linux | Target::Hosted if last.files.contains_key("src/lib.rt") => {
                         Mode::Tests
                     }
@@ -1167,19 +1235,7 @@ impl Host {
         session: &mut Session<'_>,
         folders: &BTreeMap<String, String>,
     ) -> Result<drive::Printed> {
-        let (repo, store, sandbox) = (&self.repo, &self.store, &self.sandbox);
-        let is_isolated = session.plan().needs_hosted_driver();
-        drive::run(
-            session,
-            is_isolated,
-            repo,
-            store,
-            sandbox,
-            &self.library,
-            folders,
-            #[cfg(feature = "llvm")]
-            self.hosted.as_ref(),
-        )
+        drive::run(session, self, folders)
     }
 
     /// Runs these, and writes the crates among them that Git doesn't have whole.
@@ -1243,22 +1299,7 @@ impl Host {
         let mut native = Vec::new();
         let mut hosted = Vec::new();
         for chain in chains {
-            let mut use_hosted = self.hosted_chain(chain);
-            if self.tools.native_x64 && use_hosted {
-                if self.declared(chain).is_some() {
-                    ensure!(
-                        matches!(mode, Mode::Prove { executable: None }),
-                        "--hosted cannot link a [foreign] image on x86-64 Linux"
-                    );
-                    use_hosted = false;
-                } else if matches!(mode, Mode::Prove { executable: None }) {
-                    // Only what prints the MIR of a program would link its native `main`.
-                    use_hosted = chain.program.as_ref().is_some_and(|folder| {
-                        answers != Answers::Skip || self.has_contracts(folder)
-                    });
-                }
-            }
-            if use_hosted {
+            if self.use_hosted(chain, mode, answers) {
                 hosted.push(chain);
             } else {
                 native.push(chain);
@@ -1289,7 +1330,9 @@ impl Host {
             }
         ) {
             // The proofs can take long, so what the build would refuse anyway ends this first.
-            for folder in hosted.iter().filter_map(|it| it.folders.last()) {
+            for chain in &hosted {
+                self.mode_for(chain, mode, true, Reader::Run(&self.store))?;
+                let folder = chain.folders.last().context("a chain has no program")?;
                 ensure!(
                     self.repo.root.join(folder).join("src/main.rt").is_file(),
                     "{} is not a program",
@@ -1342,13 +1385,10 @@ impl Host {
         policy: Policy,
         answers: Answers,
         o3: O3Options,
-        group: Group<'_>,
+        mut group: Group<'_>,
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
-        let is_hosted = matches!(group, Group::Hosted(_));
-        let proved = match &group {
-            Group::Hosted(Some(proof)) => Some(&proof.keys),
-            _ => None,
-        };
+        let is_hosted = self.hosted_by_default() || matches!(group, Group::Hosted(_));
+        let has_proof = matches!(group, Group::Hosted(Some(_)));
         let codegen = hosted_codegen_config(is_hosted)?;
         let (mut known, mut folders) = (BTreeMap::new(), BTreeMap::new());
         // Only a run that checks or publishes translated MIR needs Git's full file listing.
@@ -1416,28 +1456,16 @@ impl Host {
                     it.name()
                 );
             }
-            let own = match mode {
-                Mode::Prove { executable } => {
-                    let (own, missing) =
-                        self.proving(chain, *executable, Reader::Run(&self.store))?;
-                    let named = crates.last().map_or("", |it| &it.folder);
-                    ensure!(
-                        missing.is_empty(),
-                        "{named}/snek.toml names what isn't there: {}",
-                        missing.join(", ")
-                    );
-                    own
-                }
-                _ => mode.clone(),
-            };
-            if let (Mode::HostedLinked { .. }, Some(last), None) = (&own, crates.last(), proved) {
+            let own = self.mode_for(chain, mode, is_hosted, Reader::Run(&self.store))?;
+            if matches!(own, Mode::HostedLinked { .. }) && !has_proof {
                 foreign_image_unchecked = true;
-                let why =
-                    "its axioms aren't checked here: that takes its executable, on x86-64 Linux\n";
-                notes.push(Note {
-                    step: last.name().to_owned(),
-                    text: why.to_owned(),
-                });
+                if let Some(last) = crates.last() {
+                    notes.push(Note {
+                        step: last.name().to_owned(),
+                        text: "its native image axioms require a verdict on x86-64 Linux\n"
+                            .to_owned(),
+                    });
+                }
             }
             if matches!(own, Mode::Prove { .. })
                 && self.declared(chain).is_none()
@@ -1464,7 +1492,7 @@ impl Host {
             .out
             .clone()
             .unwrap_or_else(|| self.repo.root.join(".tmp/proofs"));
-        let older = take_outputs(&plan, &out)?;
+        let older = take_outputs(&plan, &out, &group)?;
         // Retire every program's outputs before running even the first helper.
         // Replan from the same inputs with the built tools pinned by digest.
         if is_hosted && plan.needs_hosted_driver() && inputs.iter().any(|it| it.2.is_some()) {
@@ -1474,7 +1502,7 @@ impl Host {
 
         let toolchain = self.toolchain.clone();
         // A fresh run has made the proof afresh by now.
-        let is_fresh = policy == Policy::Afresh && proved.is_some();
+        let is_fresh = policy == Policy::Afresh && has_proof;
         let policy = if is_fresh { Policy::Reuse } else { policy };
         let mut session = Session::weighted(&plan, toolchain, policy, self.budget(), drive::weight);
         if is_fresh {
@@ -1493,7 +1521,7 @@ impl Host {
         }
         let is_isolated = plan.needs_hosted_driver();
         ensure!(
-            !is_isolated || !matches!(mode, Mode::Prove { .. }) || proved.is_some(),
+            !is_isolated || !matches!(mode, Mode::Prove { .. }) || has_proof,
             "a hosted build cannot decide a proof without the runner's keys"
         );
         let action = Action::of(mode);
@@ -1505,15 +1533,16 @@ impl Host {
         if let Some(it) = &verdicts {
             it.refuse_wrong(&plan)?;
         }
-        if let Some(proved) = proved {
-            only_reuses(&session, proved)?;
-        }
         let mut outcome = Outcome {
             foreign_image_unchecked,
             is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
             notes,
             ..Outcome::new()
         };
+        if let Group::Hosted(Some(proof)) = &mut group {
+            only_reuses(&session, &proof.keys)?;
+            outcome.crates.append(&mut proof.lines);
+        }
         for (id, step) in plan.steps() {
             // Both the Rust driver and native replay record the final keys and outputs here.
             if answers == Answers::Check
@@ -1527,10 +1556,41 @@ impl Host {
                 outcome.dependencies.steps.insert(key);
                 outcome.dependencies.objects.extend(outputs.values());
             }
+            if step.command.first().map(String::as_str) == Some(snek::plan::HOSTED_BUILD)
+                && let Some(list) = step.outputs.get(1)
+                && let Some(digest) = session.outputs(id).and_then(|it| it.get(list))
+            {
+                let folder = folders
+                    .get(&step.crate_name)
+                    .context("missing hosted crate folder")?;
+                let declaration = self
+                    .manifest
+                    .foreign(folder)
+                    .and_then(|it| it.hosted.as_ref())
+                    .context("missing [foreign.hosted] declaration")?;
+                let names: Vec<_> = declaration.imports.keys().cloned().collect();
+                outcome.notes.push(Note {
+                    step: step.name(),
+                    text: format!(
+                        "verified {folder}/{} ({digest}), conditional on {}\n",
+                        declaration.axioms,
+                        names.join(", ")
+                    ),
+                });
+                // A passing link (fresh or reused) checked exactly the exported list.
+                // Only name an existing conditional result from the runner, without replacing a native verdict.
+                if let Some(line) = outcome
+                    .crates
+                    .iter_mut()
+                    .find(|it| it.folder == *folder && it.target == Some(Target::Mir))
+                {
+                    line.standing.name_hosted(names, *digest);
+                }
+            }
             let text = printed.texts.get(&id).cloned().unwrap_or_default();
             let broken = match session.state(id) {
                 // The run before this one counted them.
-                State::Reused(_) if proved.is_some() && step.kind.proof().is_some() => continue,
+                State::Reused(_) if has_proof && step.kind.proof().is_some() => continue,
                 State::Reused(_) => {
                     outcome.reused = outcome.reused.saturating_add(1);
                     if step.command.first().map(String::as_str) == Some(snek::plan::HOSTED_BUILD) {
@@ -1688,6 +1748,9 @@ impl Host {
         if let Group::ProofOfHosted(proof) = group {
             proof.keys = proof_keys(&session);
             proof.older = older;
+            if outcome.ok {
+                proof.lines = std::mem::take(&mut outcome.crates);
+            }
             // The second pass owns all exports, including the MIR.
             return Ok((outcome, folders));
         }

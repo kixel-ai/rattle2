@@ -4,6 +4,7 @@
 //! else of a static one can clash with a program's own. LLVM then drops what nothing uses, and optimizes the rest as a whole.
 
 mod drivers;
+pub use drivers::{Drivers, compile_drivers};
 
 use crate::libcall::{self, Reach};
 use crate::python::Entry;
@@ -282,7 +283,7 @@ impl Library<'_> {
         self.check_names(names(&object, "--defined-only")?)?;
         let mut undefined = names(&object, "--undefined-only")?;
         if !self.drivers.is_empty() {
-            let drivers = self.compile_drivers(target)?;
+            let drivers = compile_drivers(self.root, &self.drivers, target, self.limit)?;
             let mut supplied = BTreeSet::new();
             for archive in &drivers.archives {
                 supplied.extend(names(archive, "--defined-only")?);

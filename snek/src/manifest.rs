@@ -12,8 +12,8 @@ use core::fmt;
 use rattle_ir::stdlib::LIBRARY;
 pub use snek_manifest::{
     Avx2, Bench, Binaries, Bundle, C, CratePattern, Entry, External, Ffi, Foreign, Generated, Glue,
-    Host, Js, Oracle, Rattle, Rs, Runner, Targets, ToolHost, Tools, Upstream, check_package_name,
-    crates, crates_dir, normalize_name,
+    Host, Hosted, Js, Oracle, Rattle, Rs, Runner, Targets, ToolHost, Tools, Upstream,
+    check_package_name, crates, crates_dir, normalize_name,
 };
 pub type Root = snek_manifest::Root<Rattle>;
 
@@ -147,6 +147,7 @@ pub enum Error {
     ForeignRs(String),
     /// A native foreign image cannot be linked into a hosted executable.
     HostedForeign(String),
+    BadHosted(String, String),
     /// This crate selects dispatch boundaries without leaf dispatch.
     BadAvx2(String, String),
     BadFfi(String, String),
@@ -232,9 +233,10 @@ impl fmt::Display for Error {
             Error::BadAliases(it, why) => write!(f, "the aliases of `{it}`: {why}"),
             Error::BadFfi(it, why) => write!(f, "the [ffi] of `{it}`: {why}"),
             Error::BadAvx2(it, why) => write!(f, "the [rs] of `{it}`: {why}"),
+            Error::BadHosted(it, why) => write!(f, "the [foreign.hosted] table of {it} {why}"),
             Error::HostedForeign(it) => write!(
                 f,
-                "`{it}` cannot combine hosted = true with [foreign], which needs a native image"
+                "`{it}` needs [foreign.hosted] to combine hosted = true with [foreign]"
             ),
             Error::ForeignRs(it) => {
                 write!(
@@ -382,8 +384,83 @@ trait CheckForeign {
 }
 impl CheckForeign for Foreign {
     fn check(&self, folder: &str) -> Result<(), Error> {
-        let mut paths = self.sources.iter().chain([&self.image, &self.axioms]);
-        paths.try_for_each(|it| check_path(folder, it))
+        let paths = self.sources.iter().chain([&self.image, &self.axioms]);
+        paths.clone().try_for_each(|it| check_path(folder, it))?;
+        if let Some(hosted) = &self.hosted {
+            hosted
+                .c
+                .iter()
+                .chain(&hosted.drivers)
+                .chain([&hosted.axioms])
+                .try_for_each(|it| check_path(folder, it))?;
+            let bad = |why: &str| Err(Error::BadHosted(folder.to_owned(), why.to_owned()));
+            if hosted.imports.is_empty() {
+                return bad("needs nonempty imports");
+            }
+            if !hosted.signatures.keys().eq(hosted.imports.keys())
+                || hosted
+                    .signatures
+                    .values()
+                    .any(|it| !it.starts_with("fn(") || it.contains(['\n', '\0']))
+            {
+                return bad("signatures must cover imports with valid fn(...) text");
+            }
+            if hosted.c.is_empty() && hosted.drivers.is_empty() {
+                return bad("needs c or drivers");
+            }
+            let valid_symbol = |symbol: &str| {
+                let mut chars = symbol.bytes();
+                chars
+                    .next()
+                    .is_some_and(|it| it == b'_' || it.is_ascii_alphabetic())
+                    && chars.all(|it| it == b'_' || it.is_ascii_alphanumeric())
+            };
+            if hosted
+                .entry
+                .as_deref()
+                .is_some_and(|entry| !valid_symbol(entry))
+            {
+                return bad("entry must be the name of a top-level function");
+            }
+            if hosted
+                .imports
+                .keys()
+                .any(|it| it.is_empty() || it.contains(['\n', '\0']))
+                || hosted.imports.values().any(|it| !valid_symbol(it))
+            {
+                return bad("has an invalid import or symbol");
+            }
+            let mut libraries = hosted.libraries.iter();
+            while let Some(arg) = libraries.next() {
+                let name = if arg == "-framework" {
+                    libraries.next().map(String::as_str)
+                } else {
+                    arg.strip_prefix("-l")
+                };
+                if !name.is_some_and(|name| {
+                    !name.is_empty()
+                        && name.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'+')
+                        })
+                }) {
+                    return bad("libraries must use -lNAME or -framework NAME");
+                }
+            }
+            for flag in &hosted.flags {
+                if !matches!(
+                    flag.as_str(),
+                    "-pthread"
+                        | "-Wl,--as-needed"
+                        | "-Wl,--no-as-needed"
+                        | "-Wl,--gc-sections"
+                        | "-Wl,-dead_strip"
+                        | "-rdynamic"
+                ) {
+                    return bad(&format!("does not support linker flag {flag:?}"));
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -560,7 +637,7 @@ impl Manifest {
             }
             if let Some(foreign) = &entry.foreign {
                 foreign.check(folder)?;
-                if entry.hosted {
+                if entry.hosted && foreign.hosted.is_none() {
                     return Err(Error::HostedForeign(folder.clone()));
                 }
                 if entry.rs.is_some() {

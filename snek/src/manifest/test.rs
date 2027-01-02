@@ -112,6 +112,70 @@ fn hosted_is_an_explicit_crate_setting() {
 }
 
 #[test]
+fn hosted_foreign_inputs_lift_the_native_image_conflict() {
+    let text = r#"
+hosted = true
+[foreign]
+image = "image.sh"
+sources = ["native.c"]
+axioms = "image.axioms"
+stack = 1
+[foreign.hosted]
+imports = { "crate::call" = "crate_call" }
+signatures = { "crate::call" = "fn() -> i32" }
+axioms = "imports.axioms"
+c = ["native.c"]
+"#;
+    let manifest = of(&[("a", text)]).unwrap();
+    assert!(manifest.foreign("a").unwrap().hosted.is_some());
+    let other = text.replace(
+        "[foreign.hosted]",
+        "[foreign.hosted]\nentry = \"other::main\"",
+    );
+    assert!(
+        matches!(of(&[("a", &other)]), Err(Error::BadHosted(_, reason)) if reason.contains("entry"))
+    );
+}
+
+#[test]
+fn hosted_foreign_inputs_need_code() {
+    let text = r#"
+[foreign]
+image = "image.sh"
+sources = ["native.c"]
+axioms = "image.axioms"
+stack = 1
+[foreign.hosted]
+imports = { "crate::call" = "crate_call" }
+signatures = { "crate::call" = "fn() -> i32" }
+axioms = "imports.axioms"
+"#;
+    assert!(matches!(
+        of(&[("a", text)]),
+        Err(Error::BadHosted(_, reason)) if reason.contains("needs c or drivers")
+    ));
+}
+
+#[test]
+fn hosted_foreign_inputs_need_committed_signatures() {
+    let text = r#"
+[foreign]
+image = "image.sh"
+sources = ["native.c"]
+axioms = "image.axioms"
+stack = 1
+[foreign.hosted]
+imports = { "crate::call" = "crate_call" }
+axioms = "imports.axioms"
+c = ["native.c"]
+"#;
+    assert!(matches!(
+        of(&[("a", text)]),
+        Err(Error::BadHosted(_, reason)) if reason.contains("signatures")
+    ));
+}
+
+#[test]
 fn a_library_for_c_is_kept_beside_the_packages() {
     let c = "[c]\nsources = [\"b.c\"]\nopaque = [\"a::T\"]\nhost = [\"g\"]\nexports = { \"b::f\" = \"b_f\" }\nimports = { \"a::g\" = \"g\" }";
     let below = "deps = [\"a\"]\n".to_owned() + c;
@@ -699,5 +763,25 @@ fn translations_cannot_have_empty_exports_targets_or_excuses() {
     ] {
         let error = of(&[("a", text)]).unwrap_err().to_string();
         assert!(error.contains(key), "{error}");
+    }
+}
+
+#[test]
+fn hosted_link_arguments_cannot_introduce_untracked_files() {
+    let fixture = include_str!("../../tests/hosted-foreign/snek.toml");
+    let with = |args: &str| {
+        let text = fixture.replace("[foreign.hosted]", &format!("[foreign.hosted]\n{args}"));
+        of(&[("fixture", &text)])
+    };
+    with("libraries = ['-lm', '-framework', 'Security']\nflags = ['-pthread']").unwrap();
+    for args in [
+        "libraries = ['-l../x']",
+        "libraries = ['-framework']",
+        "flags = ['-Llocal']",
+        "flags = ['@response']",
+        "flags = ['-Wl,-T,script']",
+        "flags = ['archive.a']",
+    ] {
+        assert!(matches!(with(args), Err(Error::BadHosted(..))), "{args}");
     }
 }

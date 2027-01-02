@@ -1,0 +1,7 @@
+the proof holds only if C keeps these contracts, none of these functions unwinds, and each leaves the thread rounding to the nearest, a half to even, without FTZ or DAZ, and nothing here is proven of C
+
+axiom fixture::foreign::add, of the symbol `fixture_add`
+    // Why: both drivers use wrapping unsigned addition and keep no state.
+
+axiom fixture::foreign::double, of the symbol `fixture_double`
+    // Why: both drivers use wrapping unsigned multiplication and keep no state.

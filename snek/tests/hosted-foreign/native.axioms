@@ -1,0 +1,16 @@
+this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold
+
+axiom fixture::foreign::add, of the symbol `fixture_add`
+    // Why: the native fixture adds one with unsigned arithmetic and keeps no state.
+    // Its type is `fn(u32) -> u32`.
+    #[link_name = "fixture_add"]
+    pub safe fn add(value: u32) -> u32;
+
+axiom fixture::foreign::double, of the symbol `fixture_double`
+    // Why: the native fixture doubles with unsigned arithmetic and keeps no state.
+    // Its type is `fn(u32) -> u32`.
+    #[link_name = "fixture_double"]
+    pub safe fn double(value: u32) -> u32;
+
+Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.
+No theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.

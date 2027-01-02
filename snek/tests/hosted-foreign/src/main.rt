@@ -1,0 +1,12 @@
+#![targets("x86_64-linux")]
+
+mod foreign;
+
+use std::io::{self, Write};
+
+#[unconfined]
+fn main() -> u8 {
+    let value = foreign::double(foreign::add(20));
+    if writeln!(io::stdout(), "{value}").is_err() { return 1; }
+    0
+}

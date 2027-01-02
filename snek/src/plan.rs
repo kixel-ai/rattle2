@@ -120,6 +120,15 @@ pub struct Foreign {
     pub stack: u32,
 }
 
+/// How to enter a tested executable linked with hosted foreign code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostedExecutable {
+    /// Top-level function in the program crate.
+    pub entry: String,
+    /// Requested code generation level.
+    pub level: Level,
+}
+
 /// What to do with some crates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -151,9 +160,11 @@ pub enum Mode {
     /// Prove a program with foreign code where its image can't be linked: the theorem and the types of each crate under the foreign
     /// contracts, and no verdict.
     HostedLinked {
-        /// How to compile it, if an executable was explicitly requested. Only `snek_runner` can be.
-        executable: Option<Level>,
+        /// How to compile it, if an executable was explicitly requested and its manifest has hosted foreign inputs.
+        executable: Option<HostedExecutable>,
     },
+    /// Build just the hosted foreign package and executable. No theorem, typing or verdict.
+    HostedUnproved(HostedExecutable),
     /// Add the last one to its image, which is the result of that link.
     Joined {
         /// That file.
@@ -300,6 +311,9 @@ impl Step {
             Kind::Verdict if self.command.iter().any(|it| it == "--mir") => "mir",
             Kind::Verdict => "executable",
             Kind::Trial => "trial",
+            Kind::Build if self.command.first().map(String::as_str) == Some(HOSTED_BUILD) => {
+                "build"
+            }
             Kind::Build => package.unwrap_or("build"),
             Kind::TestList => "test-list",
             Kind::Test => "test",
@@ -910,15 +924,21 @@ impl Plan {
         if let Some(it) = libraries.iter().find(|it| !it.has("src/lib.rt")) {
             return Err(Error::ProgramBelow(it.folder.clone()));
         }
-        let is_refused = match mode {
-            Mode::Foreign | Mode::Linked(_) | Mode::Joined { .. } => true,
-            // Only its process imports have a hosted C runtime.
-            Mode::HostedLinked { executable } => executable.is_some() && name != "snek_runner",
-            _ => false,
-        };
-        if self.hosted && is_refused {
+        if self.hosted && matches!(mode, Mode::Foreign | Mode::Linked(_) | Mode::Joined { .. }) {
             return Err(Error::Unsupported(
-                "hosted mir2llvm refuses foreign code and native images on this host".to_owned(),
+                "hosted mir2llvm refuses native images on this host".to_owned(),
+            ));
+        }
+        if !self.hosted
+            && matches!(
+                mode,
+                Mode::HostedLinked {
+                    executable: Some(_)
+                } | Mode::HostedUnproved(_)
+            )
+        {
+            return Err(Error::Unsupported(
+                "hosted foreign link needs the hosted backend".to_owned(),
             ));
         }
         match mode {
@@ -926,12 +946,21 @@ impl Plan {
                 return Err(Error::NotALibrary(last.folder.clone()));
             }
             Mode::Unproved
+            | Mode::HostedUnproved(_)
             | Mode::Entry { .. }
             | Mode::Marks { .. }
             | Mode::Prove {
                 executable: Some(_),
             } if !last.has("src/main.rt") => {
                 return Err(Error::NotAProgram(last.folder.clone()));
+            }
+            Mode::HostedUnproved(build) => {
+                let mut below = self.compiled(&crates, last);
+                let own = below
+                    .pop()
+                    .ok_or_else(|| Error::NotAProgram(last.folder.clone()))?;
+                self.hosted_linked(&crates, last, &own, &below, tools, build);
+                return Ok(());
             }
             Mode::Unproved if self.hosted => {
                 let output = format!("{}-unproved", last.name());
@@ -1016,8 +1045,22 @@ impl Plan {
             Mode::HostedLinked { executable } => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.typing(&mut own, &planned, logic);
-                self.hosted_linked(&crates, last, &own, &planned, tools, *executable);
+                // On x86 the native verdict already checked typing. Keep the theorem
+                // in this plan so only_reuses checks that the same sources were proved.
+                if executable.is_none() || !tools.native_x64 {
+                    self.typing(&mut own, &planned, logic);
+                    self.aim(
+                        &last.folder,
+                        Claim::Conditional {
+                            foreign: foreign_of(&planned, [&own]),
+                            axioms: None,
+                        },
+                        proof_of(&planned, &own),
+                    );
+                }
+                if let Some(build) = executable {
+                    self.hosted_linked(&crates, last, &own, &planned, tools, build);
+                }
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
@@ -1260,9 +1303,8 @@ impl Plan {
         (joined, list)
     }
 
-    /// A foreign verdict requires an x86 image. Check the crate theorem and typing
-    /// under its foreign contracts, as for a library. Only the unproved executable
-    /// uses the joined bodies, never a claim about a whole-program verdict.
+    /// The executable needs the full package for import checking. No foreign
+    /// image verdict covers these joined bodies, even after a native proof.
     fn hosted_linked(
         &mut self,
         crates: &[Crate],
@@ -1270,27 +1312,14 @@ impl Plan {
         own: &Planned,
         below: &[Planned],
         tools: &Tools,
-        executable_level: Option<Level>,
+        build: &HostedExecutable,
     ) {
-        let proof = proof_of(below, own);
-        self.aim(
-            &last.folder,
-            Claim::Conditional {
-                foreign: foreign_of(below, [own]),
-                axioms: None,
-            },
-            proof,
-        );
-        let Some(_level) = executable_level else {
-            return;
-        };
-
         let path = own.file("mir");
         let mir = self.joined(own, below, &path, tools);
         let expansion_step = self.expansion(last, own, below);
         let expansion = own.file("expansion");
         let package = format!("proofs/{}.hosted.json", own.stem);
-        let entry = format!("{}::hosted", own.name);
+        let entry = format!("{}::{}", own.name, build.entry);
         let mirtext = self.tool("mirtext", tools);
         let root = root_of(last, Role::Program);
         let mut command = words(["hosted-mirtext", "package"]);
@@ -1335,16 +1364,20 @@ impl Plan {
         });
 
         let executable = format!("proofs/{}", own.stem);
+        let axioms = format!("{executable}.axioms");
+        let mut command = self.hosted_build_command(&entry, Some(build.level), false, true);
+        command.push("--foreign".to_owned());
         let hosted = self.push(Step {
             kind: Kind::Build,
             crate_name: own.stem.clone(),
-            command: self.hosted_build_command(&entry, None, false, true),
+            command,
             inputs: [(package.clone(), From::Step(step))].into(),
-            outputs: vec![executable.clone()],
+            outputs: vec![executable.clone(), axioms.clone()],
             has_checkout: false,
             kept: None,
         });
         self.export(format!("{}-unproved", own.stem), hosted, executable);
+        self.export(format!("{}-unproved.axioms", own.stem), hosted, axioms);
         // The lowering and hosted C runtime are tested artifacts, so keep their build separate
         // from the conditional MIR proof.
         self.aim(&last.folder, Claim::Unproved, vec![step, hosted]);

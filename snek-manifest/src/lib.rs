@@ -501,6 +501,35 @@ pub struct Foreign {
     pub axioms: String,
     /// How many bytes of stack the foreign code can count on.
     pub stack: u32,
+    /// The sources and bindings for a hosted LLVM executable, if it can link this foreign code without a native image.
+    pub hosted: Option<Box<Hosted>>,
+}
+
+/// Foreign inputs that a hosted LLVM executable links directly.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Hosted {
+    /// A top-level entry for the tested hosted executable, defaulting to main.
+    pub entry: Option<String>,
+    /// MIR foreign declarations and their C symbols.
+    pub imports: BTreeMap<String, String>,
+    /// Committed ABI signatures, in `fn(type, ...) -> type` form, for those declarations.
+    #[serde(default)]
+    pub signatures: BTreeMap<String, String>,
+    /// The committed contracts for those imports, relative to the crate folder.
+    pub axioms: String,
+    /// C sources, relative to the repository root.
+    #[serde(default)]
+    pub c: Vec<String>,
+    /// Cargo manifests of Rust staticlib drivers, relative to the repository root.
+    #[serde(default)]
+    pub drivers: Vec<String>,
+    /// Extra libraries passed to the hosted linker.
+    #[serde(default)]
+    pub libraries: Vec<String>,
+    /// Extra flags passed to the hosted linker.
+    #[serde(default)]
+    pub flags: Vec<String>,
 }
 
 /// Where a generated package has tests.

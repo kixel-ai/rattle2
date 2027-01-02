@@ -10,7 +10,6 @@ use crate::repo::{Repo, place};
 use crate::sandbox::Done;
 use crate::sandbox::Sandbox;
 use crate::store::{Receipt, Store, Trust, copy};
-use crate::toolchain::Library;
 #[cfg(feature = "llvm")]
 use anyhow::{Context, ensure};
 use anyhow::{Result, bail};
@@ -81,22 +80,24 @@ struct ExecutionContext<'a> {
     trials: Digest,
     #[cfg(feature = "llvm")]
     hosted: Option<&'a Builder>,
+    #[cfg(feature = "llvm")]
+    foreign: Option<&'a hosted_llvm::HostedInputs>,
     heavy: Result<HeavySlots, String>,
 }
 
 /// Runs all that the session wants. Each step's progress goes to stderr. If the library isn't the pinned one, nothing starts that
 /// others may reuse, and this ends. An isolated run takes the native runner's receipts, and keeps its own where that runner finds none.
-#[allow(clippy::too_many_arguments)]
-pub fn run(
+pub(super) fn run(
     session: &mut Session<'_>,
-    is_isolated: bool,
-    repo: &Repo,
-    store: &Store,
-    sandbox: &Sandbox,
-    library: &Library,
+    host: &crate::Host,
     folders: &BTreeMap<String, String>,
-    #[cfg(feature = "llvm")] hosted: Option<&Builder>,
 ) -> Result<Printed> {
+    let (repo, store, sandbox, library) = (&host.repo, &host.store, &host.sandbox, &host.library);
+    let is_isolated = session.plan().needs_hosted_driver();
+    #[cfg(feature = "llvm")]
+    let hosted = host.hosted.as_ref();
+    #[cfg(feature = "llvm")]
+    let mut foreign = BTreeMap::new();
     let mut printed = Printed::default();
     let plan = session.plan();
     let (sender, events) = mpsc::channel();
@@ -123,7 +124,20 @@ pub fn run(
                     .windows(2)
                     .any(|pair| pair == ["--lto", "thin"]);
                 if thin == (mode == Lto::Thin) {
-                    versions.insert(id, builder.versions(mode)?);
+                    let version = builder.versions(mode)?;
+                    if step.command.iter().any(|arg| arg == "--foreign") {
+                        let folder = folders
+                            .get(&step.crate_name)
+                            .context("missing hosted crate folder")?;
+                        let declared = host
+                            .manifest
+                            .foreign(folder)
+                            .and_then(|it| it.hosted.as_ref())
+                            .with_context(|| format!("{folder} has no [foreign.hosted] inputs"))?;
+                        let inputs = builder.prepare(&repo.root, folder, declared)?;
+                        foreign.insert(id, inputs);
+                    }
+                    versions.insert(id, version);
                 }
             }
         }
@@ -131,7 +145,13 @@ pub fn run(
     } else {
         BTreeMap::new()
     };
-    let receipt = |_id: StepId, key| Receipt {
+    let receipt = |_id: StepId, key: Digest| Receipt {
+        #[cfg(feature = "llvm")]
+        key: match foreign.get(&_id) {
+            Some(inputs) => Digest::of_parts([key.as_bytes(), inputs.digest.as_bytes()]),
+            None => key,
+        },
+        #[cfg(not(feature = "llvm"))]
         key,
         #[cfg(feature = "llvm")]
         llvm: versions.get(&_id).copied(),
@@ -149,6 +169,8 @@ pub fn run(
         trials: session.toolchain().trials(),
         #[cfg(feature = "llvm")]
         hosted,
+        #[cfg(feature = "llvm")]
+        foreign: None,
         heavy: HeavySlots::new(store.cache_root(), JOBS).map_err(|it| format!("{it:#}")),
     };
     thread::scope(|scope| -> Result<()> {
@@ -193,6 +215,12 @@ pub fn run(
                     library.confirm()?;
                 }
                 let sender = sender.clone();
+                #[cfg(feature = "llvm")]
+                let context = ExecutionContext {
+                    foreign: foreign.get(&id),
+                    ..context.clone()
+                };
+                #[cfg(not(feature = "llvm"))]
                 let context = context.clone();
                 let is_fresh = session.policy() == Policy::Afresh || session.is_forced(id);
                 let stall = stall.clone();
@@ -371,6 +399,7 @@ fn try_execute(
             let mut count = std::num::NonZeroUsize::MIN;
             let mut allocator_digest = None;
             let mut features = "";
+            let mut foreign = None;
             let mut words = rest.iter();
             while let Some(word) = words.next() {
                 match word.as_str() {
@@ -404,6 +433,13 @@ fn try_execute(
                                 .next()
                                 .context("--allocator-digest needs a value")?
                                 .to_owned(),
+                        );
+                    }
+                    "--foreign" => {
+                        foreign = Some(
+                            context
+                                .foreign
+                                .context("hosted link has no prepared foreign inputs")?,
                         );
                     }
                     _ => bail!("a hosted build has an unknown option `{word}`"),
@@ -459,6 +495,7 @@ fn try_execute(
                 allocator,
                 count,
                 hosted.machine(features)?,
+                foreign,
             )?;
             let bytes = fs::read(executable)?;
             let digest = context.store.add_bytes(&bytes)?;
@@ -467,9 +504,20 @@ fn try_execute(
                 .first()
                 .cloned()
                 .context("a hosted build needs one executable output")?;
+            let mut outputs = Outputs::from([(output, digest)]);
+            if let Some(inputs) = foreign {
+                let list = step
+                    .outputs
+                    .get(1)
+                    .context("missing hosted axioms output")?;
+                outputs.insert(
+                    list.clone(),
+                    context.store.add_bytes(inputs.axioms.as_bytes())?,
+                );
+            }
             Done {
                 status: 0,
-                outputs: [(output, digest)].into(),
+                outputs,
                 text: HOSTED_NOTE.to_owned(),
                 kept: None,
             }

@@ -39,6 +39,9 @@ jobs:
       contents: read
       attestations: read # required for gh attestation verify against release.yml provenance
     steps:
+      # Keep shell scripts with LF line endings on Windows runners.
+      - run: git config --global core.autocrlf false
+        shell: bash
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -65,6 +68,9 @@ jobs:
       contents: read
       attestations: read # required for gh attestation verify against release.yml provenance
     steps:
+      # Keep shell scripts with LF line endings on Windows runners.
+      - run: git config --global core.autocrlf false
+        shell: bash
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

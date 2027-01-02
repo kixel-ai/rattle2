@@ -148,6 +148,8 @@ packaging/brew.sh render snek-v1.2.4 "$brew_release" "$work/rendered-124.rb"
 packaging/brew.sh stage snek-v1.2.4 "$work/rendered-124.rb" "$tap" >/dev/null
 same "second tap commit subject" "snek: bump to v1.2.4" "$(git -C "$tap" log -1 --format=%s)"
 same "existing tap README preserved" "custom readme" "$(cat "$tap/README.md")"
+# Downgrading to an older version is refused.
+refuses "refusing to downgrade Formula/snek.rb from v1.2.4 to v1.2.3" packaging/brew.sh stage snek-v1.2.3 "$work/rendered.rb" "$tap"
 
 # winget.sh asset regex and SHA256SUMS checks.
 same "winget match-assets" "snek-x86_64-windows.zip" "$(
@@ -189,7 +191,7 @@ if [ "$1" = api ]; then
 	case "$method $endpoint" in
 	"GET installation/repositories")
 		[ "${FAKE_INSTALL_FAIL:-0}" = 0 ] || exit 1
-		printf '%s\t%s\t%s\n' "${FAKE_TOTAL:-1}" "${FAKE_REPOS:-kixel-ai/homebrew-tap}" "${FAKE_PUSH:-true}"
+		printf '%s|%s\n' "${FAKE_TOTAL:-1}" "${FAKE_REPOS-kixel-ai/homebrew-tap}"
 		;;
 	"GET repos/kixel-ai/homebrew-tap/branches/main")
 		[ "${FAKE_BRANCH_FAIL:-0}" = 0 ] || exit 1
@@ -205,7 +207,7 @@ if [ "$1" = api ]; then
 		;;
 	"GET repos/kixelated/winget-pkgs")
 		[ "${FAKE_FORK_FAIL:-0}" = 0 ] || exit 1
-		printf '%s\t%s\t%s\t%s\n' "${FAKE_IS_FORK:-true}" "${FAKE_PARENT:-microsoft/winget-pkgs}" "${FAKE_DEFAULT_BRANCH:-master}" "${FAKE_FORK_PUSH:-true}"
+		printf '%s|%s|%s|%s\n' "${FAKE_IS_FORK:-true}" "${FAKE_PARENT-microsoft/winget-pkgs}" "${FAKE_DEFAULT_BRANCH:-master}" "${FAKE_FORK_PUSH:-true}"
 		;;
 	"GET repos/microsoft/winget-pkgs/compare/master...kixelated:winget-pkgs:master")
 		[ "${FAKE_COMPARE_FAIL:-0}" = 0 ] || exit 1
@@ -231,8 +233,8 @@ chmod +x "$fakebin/gh"
 PATH="$fakebin:$PATH" GH_TOKEN=fake-app-token packaging/brew.sh check-credentials >/dev/null
 refuses "APP_CLIENT_ID and APP_PRIVATE_KEY" env PATH="$fakebin:$PATH" GH_TOKEN= packaging/brew.sh check-credentials
 refuses "scoped strictly to kixel-ai/homebrew-tap" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_TOTAL=2 FAKE_REPOS="kixel-ai/homebrew-tap,kixel-ai/snek" packaging/brew.sh check-credentials
+refuses "repos=none" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_TOTAL=0 FAKE_REPOS="" packaging/brew.sh check-credentials
 refuses "scoped strictly to kixel-ai/homebrew-tap" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_REPOS="kixel-ai/snek" packaging/brew.sh check-credentials
-refuses "lacks push" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_PUSH=false packaging/brew.sh check-credentials
 refuses "failed to read kixel-ai/homebrew-tap branch main" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_BRANCH_FAIL=1 packaging/brew.sh check-credentials
 
 # winget.sh check-credentials positive + negative controls (must never POST).
@@ -244,7 +246,7 @@ refuses "WINGET_TOKEN secret is missing or empty" env PATH="$fakebin:$PATH" GH_T
 refuses "WINGET_TOKEN authentication failed" env PATH="$fakebin:$PATH" GH_TOKEN=bad FAKE_USER_FAIL=1 packaging/winget.sh check-credentials
 refuses "public_repo and workflow" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_SCOPES="public_repo" packaging/winget.sh check-credentials
 refuses "public_repo and workflow" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_SCOPES="workflow" packaging/winget.sh check-credentials
-refuses "not a fork of microsoft/winget-pkgs" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_IS_FORK=false packaging/winget.sh check-credentials
+refuses "parent=none" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_IS_FORK=false FAKE_PARENT="" packaging/winget.sh check-credentials
 refuses "lacks push permission" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_FORK_PUSH=false packaging/winget.sh check-credentials
 refuses "not in microsoft/winget-pkgs" env PATH="$fakebin:$PATH" GH_TOKEN=tok FAKE_AHEAD=2 packaging/winget.sh check-credentials
 

@@ -151,10 +151,10 @@ inspect_credentials() {
 	local fork="$user/winget-pkgs"
 	local repo_info is_fork parent default_branch push_ok
 	repo_info=$(gh api "repos/$fork" \
-		--jq '[(.fork // false), (.parent.full_name // ""), (.default_branch // ""), (.permissions.push // false)] | @tsv' |
+		--jq '"\(.fork // false)|\(.parent.full_name // "")|\(.default_branch // "")|\(.permissions.push // false)"' |
 		tr -d '\r') ||
 		fail_annotation "$title" "WINGET_TOKEN (owner $user) could not read $fork."
-	IFS=$'\t' read -r is_fork parent default_branch push_ok <<<"$repo_info"
+	IFS='|' read -r is_fork parent default_branch push_ok <<<"$repo_info"
 	if [ "$is_fork" != true ] || [ "$parent" != "$UPSTREAM" ]; then
 		fail_annotation "$title" "$fork is not a fork of $UPSTREAM (fork=${is_fork:-false}, parent=${parent:-none})."
 	fi

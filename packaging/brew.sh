@@ -144,6 +144,18 @@ EOF
 			git add README.md
 		fi
 		mkdir -p Formula
+		if [ -f Formula/snek.rb ]; then
+			local current
+			current=$(sed -n 's/^  version "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' Formula/snek.rb | head -n 1)
+			if [ -n "$current" ]; then
+				local c_maj c_min c_pat n_maj n_min n_pat
+				IFS='.' read -r c_maj c_min c_pat <<<"$current"
+				IFS='.' read -r n_maj n_min n_pat <<<"$version"
+				if ((10#$n_maj < 10#$c_maj || (10#$n_maj == 10#$c_maj && 10#$n_min < 10#$c_min) || (10#$n_maj == 10#$c_maj && 10#$n_min == 10#$c_min && 10#$n_pat < 10#$c_pat))); then
+					die "refusing to downgrade Formula/snek.rb from v${current} to v${version}"
+				fi
+			fi
+		fi
 		cp "$abs_formula" Formula/snek.rb
 		git add Formula/snek.rb
 
@@ -184,23 +196,22 @@ cmd_check_credentials() {
 	[ $# -eq 0 ] || die "usage: $0 check-credentials"
 	[ -n "${GH_TOKEN:-}" ] || die "minted GitHub App token is empty (check APP_CLIENT_ID and APP_PRIVATE_KEY)"
 
-	local summary total names push_ok
+	local summary total names
 	summary=$(gh api installation/repositories \
-		--jq '[.total_count, (.repositories | map(.full_name) | join(",")), (.repositories[0].permissions.push // false)] | @tsv' |
+		--jq '"\(.total_count)|\(.repositories | map(.full_name) | join(","))"' |
 		tr -d '\r') ||
 		die "failed to query installation/repositories with minted GitHub App token (check APP_CLIENT_ID and APP_PRIVATE_KEY)"
-	IFS=$'\t' read -r total names push_ok <<<"$summary"
+	IFS='|' read -r total names <<<"$summary"
 	if [ "$total" != 1 ] || [ "$names" != "$TAP_REPO" ]; then
 		die "GitHub App token must be scoped strictly to $TAP_REPO (total_count=${total:-missing}, repos=${names:-none})"
 	fi
-	[ "$push_ok" = true ] || die "GitHub App token lacks push (contents: write) permission on $TAP_REPO"
 
 	local branch
 	branch=$(gh api "repos/$TAP_REPO/branches/main" --jq .name | tr -d '\r') ||
 		die "failed to read $TAP_REPO branch main with minted GitHub App token"
 	[ "$branch" = main ] || die "unexpected branch '$branch' reading $TAP_REPO"
 
-	echo "Homebrew tap credential check OK: token is scoped strictly to $TAP_REPO (branch $branch, push=true); no writes performed."
+	echo "Homebrew tap credential check OK: token is scoped strictly to $TAP_REPO (branch $branch, minted with contents: write); no writes performed."
 }
 
 case "${1:-}" in

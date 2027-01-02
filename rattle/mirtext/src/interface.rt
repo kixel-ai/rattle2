@@ -27,7 +27,7 @@ use codegen::Unit;
 use std::fs;
 use syntax::{
     Expr, ExprKind, FieldKind, Fields, File, Function, Generic, GenericKind, Impl, Item, ItemKind, List, Literal, LiteralToken, Parameter, Pattern, PatternKind,
-    Visibility,
+    TypeKind, Visibility,
 };
 use types::Head;
 
@@ -38,7 +38,7 @@ pub struct Interface {
     pub targets: String,
 }
 
-/// `libraries` has the name, the root and the interface of each other crate, those that a crate uses before it. `functions` has
+/// `libraries` has the name, root, macro expansion and interface of each other crate, dependencies first. `functions` has
 /// the paths of what the crate exports, of which it can have some from these.
 pub fn read(
     units: &[Unit],
@@ -52,10 +52,10 @@ pub fn read(
 ) -> Result<Interface, String> {
     let mut crates = Crates { own: Checked::read(checked)?, libraries: Vec::new(), names: Names::new(units)? };
     let mut roots = Vec::new();
-    for it in libraries.chunks(3) {
-        let [name, root, checked] = it else { return Err(String::from("a crate needs a name, a root and an interface")) };
+    for it in libraries.chunks(4) {
+        let [name, root, expansion, checked] = it else { return Err(String::from("a crate needs a name, root, expansion and interface")) };
         crates.libraries.push(Checked::read(checked)?);
-        roots.push((name.clone(), root.clone()));
+        roots.push((name.clone(), root.clone(), expansion.clone()));
     }
     let mut reader = Reader {
         crates,
@@ -65,6 +65,7 @@ pub fn read(
         imports: Vec::new(),
         types: Vec::new(),
         type_ids: Vec::new(),
+        owns: Vec::new(),
         roots: Vec::new(),
         wide: Vec::new(),
         declared: Vec::new(),
@@ -77,10 +78,11 @@ pub fn read(
     // The root's mark is also on what its macros make: Rattle asks for a proof that each of those ends.
     reader.file(name, expansion, "", true)?;
     reader.exports = Some(functions.to_vec());
-    for (index, (name, root)) in roots.iter().enumerate() {
+    for (index, (name, root, expansion)) in roots.iter().enumerate() {
         reader.only = Some(index);
         reader.is_total = false;
         reader.file(name, root, folder_of(root), true)?;
+        reader.file(name, expansion, "", true)?;
     }
     reader.exports = None;
 
@@ -91,7 +93,7 @@ pub fn read(
         done += 1;
         reader.want_fields(&path);
     }
-    for (index, (name, root)) in roots.iter().enumerate() {
+    for (index, (name, root, _)) in roots.iter().enumerate() {
         reader.only = Some(index);
         reader.library_targets(name, root)?;
         reader.file(name, root, folder_of(root), true)?;
@@ -108,6 +110,9 @@ pub fn read(
         }
     }
     let trait_name = |path: &str| string(&reader.crates.names.get(id_of(path)));
+    reader.owns.retain(|path| !reader.type_ids.contains(&id_of(path)));
+    reader.owns.sort();
+    reader.owns.dedup();
     let json = object(&[
         field("declared", object(&declared)?),
         field("drop_trait", trait_name("core::ops::Drop")),
@@ -118,6 +123,7 @@ pub fn read(
         field("imports", object(&reader.imports)?),
         field("name", string(name)),
         field("needs_64bit", strings(&reader.wide)),
+        field("private_owns", strings(&reader.owns)),
         field("types", object(&reader.types)?),
     ])?;
     Ok(Interface { program, json, targets: object(&reader.targets)? })
@@ -232,6 +238,8 @@ struct Reader<'u> {
     types: Vec<(String, String)>,
     /// The id of each of those.
     type_ids: Vec<ItemId>,
+    /// Includes private types, which the compiler leaves out of its public interface.
+    owns: Vec<String>,
     roots: Vec<String>,
     wide: Vec<String>,
     /// What each function of another crate promises, by its path. A Rust function can stand in for any that is called.
@@ -393,6 +401,9 @@ impl Reader<'_> {
                     self.type_item(&path, item, it.generics(), !it.predicates().is_empty(), (docs, text), none, Some(list(&variants)))?;
                 }
                 ItemKind::Impl(it) if (is_public_module || self.declares()) && it.trait_path().is_none() => self.methods(module, it, is_public_module, text)?,
+                ItemKind::Impl(it) if reads_imports && item.is_unsafe() && it.trait_path().is_some() => {
+                    self.ownership(module, it)?;
+                }
                 ItemKind::Extern { abi, items } if reads_imports && is_rattle(abi) => self.imports(module, item, items, text)?,
                 ItemKind::Module { name, items } => {
                     let start = docs::end(name.span());
@@ -410,6 +421,44 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+        Ok(())
+    }
+
+    /// Private impls are absent from the public interface, and MIR erases Owns.
+    /// Even under an alias, a proved impl must supply all three ghost members
+    /// of core::marker::Owns. Conservatively count any such unsafe impl.
+    fn ownership(&mut self, module: &str, it: Impl<'_>) -> Result<(), String> {
+        let has = |wanted: &str| {
+            let mut at = 0;
+            while let Some(member) = it.members().get(at) {
+                if matches!(member.kind(), ItemKind::Ghost { name, .. } if name.as_str() == wanted) {
+                    return true;
+                }
+                at += 1;
+            }
+            false
+        };
+        if !has("Value") || !has("decode") || !has("definition") {
+            return Ok(());
+        }
+        let unknown = || format!("{module}: can't resolve the Owns target `{}`; use a local name or a self, super or crate path", it.self_type().written().as_str());
+        let TypeKind::Path(target) = it.self_type().kind() else { return Err(unknown()) };
+        let mut path = String::from(module);
+        let mut index = 0;
+        while let Some(segment) = target.segments().get(index) {
+            index += 1;
+            match segment.name().as_str() {
+                "crate" => path = String::from(module.split("::").next().ok_or_else(unknown)?),
+                "self" => {}
+                "super" => path.truncate(path.rfind("::").ok_or_else(unknown)?),
+                name => path.push_str(&format!("::{name}")),
+            }
+        }
+        let id = id_of(&path);
+        if !self.private.units.iter().any(|unit| unit.declaration(id).is_some_and(|it| matches!(it.item().get(), mir::Declaration::Type(_)))) {
+            return Err(unknown());
+        }
+        self.owns.push(self.crates.names.get(id));
         Ok(())
     }
 
@@ -573,7 +622,7 @@ impl Reader<'_> {
         if has_where {
             generics.others.push(String::from("where"));
         }
-        let (id, json, drop) = {
+        let (id, json, drop, eq) = {
             let checked = self.checked();
             // An export that names it then fails.
             let Some(ty) = checked.find(path) else { return Ok(()) };
@@ -588,6 +637,11 @@ impl Reader<'_> {
                 Some((path, derived)) => (Some(path), derived),
                 None => (None, false),
             };
+            let eq = checked.equality(ty).map(|(id, is_eq)| (self.crates.names.get(id), is_eq));
+            let equality = match &eq {
+                Some((path, is_eq)) => Some(object(&[field("method_path", string(path)), field("is_eq", format!("{is_eq}"))])?),
+                None => None,
+            };
             let variances = variance::of_lifetimes(&self.crates, self.private.units, ty, &generics.places);
             let order = if reprs.iter().any(|it| it == "C") { strings(&members.order) } else { String::from("[]") };
             let json = object(&[
@@ -595,6 +649,7 @@ impl Reader<'_> {
                 field("derives", strings(&derives)),
                 field("docs", strings(&docs)),
                 field("drop", optional(drop.as_ref().map(|it| string(it)))),
+                field("equality", optional(equality)),
                 field("exposed", strings(&members.exposed)),
                 field("fields", list(&members.fields)),
                 field("generics", strings(&generics.others)),
@@ -610,9 +665,10 @@ impl Reader<'_> {
                 field("variances", strings(&variances)),
                 field("variants", optional(variants)),
             ])?;
-            (ty.id(), json, drop)
+            (ty.id(), json, drop, eq)
         };
         self.roots.extend(drop);
+        self.roots.extend(eq.map(|(path, _)| path));
         self.types.push((String::from(path), json));
         self.type_ids.push(id);
         if self.only.is_none() {

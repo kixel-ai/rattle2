@@ -32,6 +32,42 @@ fn key(pins: &Pins, sandbox: &Sandbox) -> Digest {
     ])
 }
 
+/// Setup installs the replacement printing tools beside the ARM64 runner.
+/// The bytes checked here are the ones that enter the proof plan.
+pub(super) struct Installed {
+    pub digest: Digest,
+    pub hints: Vec<u8>,
+    pub printers: BTreeMap<&'static str, Vec<u8>>,
+}
+
+impl Installed {
+    fn read(dir: &Path, digest: Digest, hints: Vec<u8>) -> Result<Self> {
+        let mut printers = BTreeMap::new();
+        for name in bundle::PRINTING {
+            let path = dir.join(name);
+            if path.try_exists()? {
+                printers.insert(name, fs::read(path)?);
+            }
+        }
+        Ok(Self {
+            digest,
+            hints,
+            printers,
+        })
+    }
+
+    fn seal(&self) -> Digest {
+        let parts = [self.digest.as_bytes(), self.hints.as_slice()];
+        Digest::of_parts(
+            parts.into_iter().chain(
+                self.printers
+                    .iter()
+                    .flat_map(|(name, bytes)| [name.as_bytes(), bytes.as_slice()]),
+            ),
+        )
+    }
+}
+
 /// A manually named runner needs no cache. Without hints it checks the same hash in one thread.
 pub(super) fn find(
     store: &Store,
@@ -40,7 +76,7 @@ pub(super) fn find(
     to: &Path,
     selection: &crate::Selection,
     publish: bool,
-) -> Result<Option<(Digest, Vec<u8>)>> {
+) -> Result<Option<Installed>> {
     if selection.unsafe_rust_runner {
         return Ok(None);
     }
@@ -57,15 +93,19 @@ pub(super) fn find(
             let digest = hash(to)?;
             if publish {
                 let dir = store.runner(key(pins, sandbox))?;
-                let (pinned, hints) = loaded(&dir, None)
+                let pinned = loaded(&dir, None)
                     .context("--runner needs a pinned runner for --write or --upload")?;
                 ensure!(
-                    digest == pinned,
+                    digest == pinned.digest,
                     "--runner differs from the pinned runner, refusing --write and --upload"
                 );
-                return Ok(Some((pinned, hints)));
+                return Ok(Some(pinned));
             }
-            Ok(Some((digest, Vec::new())))
+            Ok(Some(Installed {
+                digest,
+                hints: Vec::new(),
+                printers: BTreeMap::new(),
+            }))
         }
         None => {
             let dir = store.runner(key(pins, sandbox))?;
@@ -76,14 +116,14 @@ pub(super) fn find(
     }
 }
 
-fn loaded(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
+fn loaded(dir: &Path, to: Option<&Path>) -> Result<Installed> {
     fs::create_dir_all(dir.parent().context("a runner lives in the cache")?)?;
     let lock = crate::store::open_lock(dir.with_extension("lock"))?;
     lock.lock_shared()?;
     loaded_locked(dir, to)
 }
 
-fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
+fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<Installed> {
     let program = dir.join("snek_runner");
     // Verify the copy that will actually run. A concurrent setup may replace the one in the cache.
     if let Some(to) = to {
@@ -104,14 +144,14 @@ fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
         hints.len() == (READERS - 1) * 32,
         "wrong number of saved states"
     );
-    let seal = Digest::of_parts([digest.as_bytes(), &hints]);
+    let installed = Installed::read(dir, digest, hints)?;
     ensure!(
-        fs::read(dir.join("sha256"))? == seal.as_bytes(),
-        "the runner or its states changed"
+        fs::read(dir.join("sha256"))? == installed.seal().as_bytes(),
+        "the runner or its states changed, or a printing helper changed"
     );
     // A successful setup check or a run keeps the installed toolchain current.
     let _ = File::open(dir).and_then(|it| it.set_modified(SystemTime::now()));
-    Ok((digest, hints))
+    Ok(installed)
 }
 
 /// These are hints, never authority for a proof. The runner hashes every block and checks the entire chain, including the pin.
@@ -211,11 +251,21 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     let program = root.join(".tmp/proofs").join(output);
     crate::repo::ensure_host_arch("bootstrapped snek_runner", &program)?;
     let hints = states(pins)?;
-    let seal = Digest::of_parts([hash(&program)?.as_bytes(), &hints]);
     let installed = tempfile::Builder::new()
         .prefix(".install.")
         .tempdir_in(parent)?;
+    // A proof after setup must work without LLVM, even when the bundle
+    // predates this writer. Never use our own tools for a different pin.
+    if !crate::is_native() && own.stdlib == pins.stdlib {
+        let mut stage = command(exe.as_os_str());
+        stage.args(["stage-printers", "--unsafe-rust-runner"]);
+        for name in bundle::PRINTING {
+            stage.arg(crate::repo::helper_source_hash(name)?.to_string());
+        }
+        crate::repo::output(stage.arg(installed.path()))?;
+    }
     crate::repo::write(&installed.path().join("states"), &hints)?;
+    let seal = Installed::read(installed.path(), hash(&program)?, hints)?.seal();
     fs::rename(program, installed.path().join("snek_runner"))?;
     crate::repo::write(&installed.path().join("sha256"), seal.as_bytes())?;
     publish(installed, &dir)

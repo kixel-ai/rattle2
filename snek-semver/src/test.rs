@@ -1,6 +1,7 @@
 use super::*;
 use rattle_ir::interface::{self, Field, Form, Impl, Shape, Signature, Variant};
 use rattle_ir::syntax::{Definition, Program, Repr};
+use serde_json::Value;
 
 /// Compare them for Rust callers.
 fn diff_lists(
@@ -53,6 +54,7 @@ fn shape() -> Shape {
         derives: vec![],
         docs: vec![],
         drop: None,
+        equality: None,
         is_derived_drop: false,
         is_non_exhaustive: false,
         c_order: vec![],
@@ -94,15 +96,24 @@ fn committed_package_self_diff_smoke() {
     assert!(scoped.breaks.is_empty() && scoped.additions.is_empty());
 }
 
+fn prior(json: &[u8], expected: u32) -> Package {
+    let Baseline::Historical { version, package } = Baseline::read(json).expect("a baseline")
+    else {
+        panic!("expected a historical package")
+    };
+    assert_eq!(version, expected);
+    *package
+}
+
 #[test]
-fn v1_baseline_adapter_compares_with_v2() {
+fn v1_baseline_adapter_compares_with_current() {
     let mut root = std::env::current_dir().expect("current directory");
     while !root.join("rattle/boundary/mir/rpkg.sha256").is_file() {
         let Some(parent) = root.parent() else { return };
         root = parent.to_owned();
     }
     let bytes = rattle_ir::proof::json(&root.join("rattle/boundary")).expect("package");
-    let current = Package::read(&bytes).expect("v2 package");
+    let current = Package::read(&bytes).expect("current package");
     let mut old: Value = serde_json::from_slice(&bytes).expect("package JSON");
     old["schema_version"] = Value::from(1);
     let interface = old["interface"].as_object_mut().expect("interface");
@@ -138,7 +149,7 @@ fn v1_baseline_adapter_compares_with_v2() {
             definition.insert("discriminants".into(), Value::Array(Vec::new()));
         }
     }
-    let old = read_v1(&serde_json::to_vec(&old).expect("v1 JSON")).expect("v1 baseline");
+    let old = prior(&serde_json::to_vec(&old).expect("v1 JSON"), 1);
     let same = diff(&old, &current);
     assert!(same.breaks.is_empty(), "{same:?}");
     // What v1 took for invariant.
@@ -179,17 +190,17 @@ fn v1_baseline_keeps_explicit_discriminants_and_deep_bodies() {
             {{"type":{{"align":1,"discriminants":[4,9],"generics":{{"parameters":0,"terms":[]}},"hides_niche":false,"name":"demo::E","orders":[],"tag":null,"valid":null,"variants":[[],[]]}}}},
             {{"type":{{"align":1,"discriminants":[],"generics":{{"parameters":0,"terms":[]}},"hides_niche":false,"name":"demo::I","orders":[],"tag":null,"valid":null,"variants":[[],[]]}}}}]}}"#
     );
-    let old = read_v1(json.as_bytes()).expect("v1 baseline");
+    let old = prior(json.as_bytes(), 1);
     let numbers = |name: &str| &old.program.definitions[name].repr.discriminants;
     assert_eq!(numbers("demo::E"), &[4, 9]);
     assert_eq!(numbers("demo::I"), &[0, 1]);
     assert!(old.program.functions["demo::f"].body.is_ok());
     assert!(old.interface.types["demo::S"].is_derived_drop);
-    read_v1(
+    Baseline::read(
         json.replace(r#""schema_version":1"#, r#""schema_version":2"#)
             .as_bytes(),
     )
-    .expect_err("only v1");
+    .expect_err("v2 must have the v2 fields");
 }
 
 #[test]
@@ -225,7 +236,7 @@ fn v2_baseline_accepts_deep_bodies() {
         .expect("a body item");
     let deep = (0..500).fold(first, |body, _| serde_json::json!({"block": [body]}));
     function["body"] = Value::Array(vec![deep]);
-    read_v2(&serde_json::to_vec(&old).expect("schema 2 JSON")).expect("v2 baseline");
+    prior(&serde_json::to_vec(&old).expect("schema 2 JSON"), 2);
 }
 
 #[test]
@@ -1865,5 +1876,121 @@ fn rust_debug_and_non_exhaustive_use_the_same_value_surface() {
         a.interface.types.insert("T".into(), old);
         let report = diff(&a, &b);
         assert!(report.breaks.is_empty(), "{report:?}");
+    }
+}
+
+#[test]
+fn v3_predates_comparisons_but_preserves_non_exhaustive() {
+    let bytes = rattle_ir::proof::json(std::path::Path::new("../rattle/mir2rs_portability"))
+        .expect("package");
+    let mut old: Value = serde_json::from_slice(&bytes).expect("JSON");
+    let current = Package::read(&bytes).expect("current");
+    let scope = "mir2rs_portability::equality::Scope";
+    let level = "mir2rs_portability::equality::Level";
+    let query = "mir2rs_portability::equality::Query";
+    old["schema_version"] = 3.into();
+    let interface = old["interface"].as_object_mut().unwrap();
+    interface.remove("private_owns");
+    for shape in interface["types"].as_object_mut().unwrap().values_mut() {
+        shape.as_object_mut().unwrap().remove("equality");
+    }
+    interface["types"][scope]["is_non_exhaustive"] = true.into();
+    let json = serde_json::to_vec(&old).unwrap();
+    assert!(Package::read(&json).unwrap_err().contains("only reads"));
+    let mut old = prior(&json, 3);
+    assert!(old.interface.private_owns.is_empty());
+    assert!(old.interface.types[scope].is_non_exhaustive);
+    old.interface
+        .types
+        .get_mut(scope)
+        .unwrap()
+        .is_non_exhaustive = false;
+    let gains = diff(&old, &current);
+    assert_eq!(gains.level, Level::Additive, "{gains:?}");
+    let gained = |path, name| {
+        gains.additions.contains(&Finding::new(
+            format!("type {path}"),
+            format!("implemented {name}"),
+        ))
+    };
+    assert!(gained(scope, "PartialEq") && gained(scope, "Eq"));
+    assert!(gained(query, "PartialEq") && gained(query, "Eq"));
+    assert!(gained(level, "PartialEq") && !gained(level, "Eq"));
+    assert!(!gained(scope, "Hash"));
+    let loss = diff(&current, &old);
+    assert!(
+        loss.breaks
+            .contains(&Finding::new(format!("type {scope}"), "lost PartialEq"))
+    );
+    let foreign = compare_for(
+        Callers::Foreign(Arguments::Positional),
+        &old,
+        &current,
+        None,
+        Some(3),
+    );
+    assert_eq!(foreign.level, Level::None, "{foreign:?}");
+
+    let mut partial = current.clone();
+    let shape = partial.interface.types.get_mut(scope).unwrap();
+    shape.equality.as_mut().unwrap().is_eq = false;
+    shape.implements.retain(|it| it != "Eq");
+    shape.derives.retain(|it| it != "Eq");
+    let report = diff(&current, &partial);
+    assert_eq!(
+        report.breaks,
+        [
+            Finding::new(format!("type {query}"), "lost Eq"),
+            Finding::new(format!("type {scope}"), "lost Eq")
+        ]
+    );
+}
+
+#[test]
+fn replacing_a_derive_can_change_equality_and_cost_an_opaque_handle_its_hash() {
+    let old =
+        rattle_ir::proof::package(std::path::Path::new("../rattle/boundary")).expect("boundary");
+    let path = "boundary::crossing::Acked";
+    let mut new = old.clone();
+    let shape = new.interface.types.get_mut(path).unwrap();
+    shape.derives.retain(|it| it != "PartialEq");
+    let report = diff(&old, &new);
+    assert_eq!(
+        report.breaks,
+        [
+            Finding::new(format!("type {path}"), "derived PartialEq became manual"),
+            Finding::new(format!("type {path}"), "lost Hash"),
+            Finding::new("type boundary::crossing::Part", "lost Hash"),
+        ],
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_manual_comparison_is_translated_only_while_the_type_is_opaque() {
+    let old = rattle_ir::proof::package(std::path::Path::new("../rattle/moq_priority"))
+        .expect("priority");
+    let path = "moq_priority::priority::Priority";
+    let mut new = old.clone();
+    let shape = new.interface.types.get_mut(path).unwrap();
+    assert!(!shape.is_rust_value() && shape.has_own("PartialEq"));
+    for field in &mut shape.fields {
+        field.is_public = true;
+    }
+    assert!(shape.is_rust_value());
+    let loss = diff(&old, &new);
+    let gain = diff(&new, &old);
+    for name in ["PartialEq", "Eq"] {
+        let ty = format!("type {path}");
+        assert!(
+            loss.breaks
+                .contains(&Finding::new(&ty, format!("lost {name}"))),
+            "{loss:?}"
+        );
+        assert!(
+            gain.additions
+                .contains(&Finding::new(&ty, format!("implemented {name}"))),
+            "{gain:?}"
+        );
     }
 }

@@ -1,0 +1,49 @@
+//! Compare a copy, an owner and a borrow without exposing their representations.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TimeRange(u64, Option<u64>);
+
+#[derive(Drop, PartialEq, Eq)]
+pub struct Scope(String, u8);
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Level(f64);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Label<'a>(&'a [u8]);
+
+#[derive(Drop)]
+pub struct Query {
+    pub range: TimeRange,
+    pub scope: Scope,
+}
+
+pub fn query(start: u64, end: Option<u64>, name: String, tag: u8) -> Query {
+    Query { range: TimeRange(start, end), scope: Scope(name, tag) }
+}
+
+pub fn level(value: f64) -> Level {
+    Level(value)
+}
+
+pub fn label(bytes: &[u8]) -> Label<'_> {
+    Label(bytes)
+}
+
+/// Each bit tests a different comparison, including an aliased owner and a NaN.
+pub fn equality_cases(input: &[u8]) -> u64 {
+    let x = input.first().copied().unwrap_or(0);
+    let end = if x == 0 { None } else { Some(x as u64) };
+    let a = query(1, end, String::from("ab"), x);
+    let b = query(1, Some(1), String::from("ab"), 1);
+    let c = query(2, end, String::from("ac"), x);
+    let real = level(if x == 0 { -0.0 } else { f64::from_bits(0x7ff8000000000000) });
+    (a.range == b.range) as u64
+        | ((a.range == c.range) as u64) << 1
+        | ((a.scope == b.scope) as u64) << 2
+        | ((a.scope == c.scope) as u64) << 3
+        | ((a.scope == a.scope) as u64) << 4
+        | ((real == level(0.0)) as u64) << 5
+        | ((real == real) as u64) << 6
+        | ((label(input) == label(&[1])) as u64) << 7
+}

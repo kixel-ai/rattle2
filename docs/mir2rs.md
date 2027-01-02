@@ -270,6 +270,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | The name of a parameter, and each doc comment | [The same](#names-and-docs) |
 | `TryFrom` and `From` for a type of the crate | The same. For a type of another crate, export a function that calls it |
 | `From` and `TryFrom` for a type of the crate, from one of another crate that no export has | Not written, as Rust has no such type |
+| `PartialEq` and `Eq` on an opaque handle | [Numeric or translated equality](#plain-structs) when eligible |
 | Any other `impl` of a trait, such as `Display` | Not written, but for the derives of a [plain struct](#plain-structs) or an enum |
 | A generic function or a trait whose laws a proof uses | Refused |
 
@@ -337,6 +338,7 @@ assert_eq!(shared.number(), number);
 
 - **It has nothing to hide**, so anyone can make one, and each binding can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
+- **An opaque handle can implement `PartialEq`.** For a `Copy` handle of integers and booleans with derived equality, Rust compares the fields individually and hashes them if no part has a custom `Hash`. Otherwise it calls the [recorded](proving.md#the-package-of-a-crate) Rattle comparison on two shared addresses, which may be the same. Rust adds `Eq` only if Rattle implements it for all lifetimes. This lets a record of handles derive equality while a handle around a float can still compare unequal to itself. Translated comparisons supply no `Hash` and add nothing to [foreign bindings](snek-ffi.md).
 - **An opaque handle implements `Debug` by its exported Rust type name alone.** Its private fields never appear in the formatting, and this Rust-only trait does not add an FFI `debug` method.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct is converted field by field.
 
@@ -478,6 +480,7 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), with threads, and for leaks and double frees |
 | A lifetime of an opaque type varies as [the package](proving.md#the-package-of-a-crate) says | Rattle's logic has that variance **proven**, for 64-bit MIR. That Rust's type varies no more is **tested**: [rustc takes or refuses each kind](../mir2rs/tests/variance.rs) |
+| Opaque comparisons agree with Rattle, including aliased borrows and NaNs | **Tested** by [interpreter replay](../generated/mir2rs_portability/tests/equality.rs) and [Rust trait bounds](../mir2rs/tests/equality.rs) |
 | An opaque handle's `Debug` output contains only its exported Rust type name | **Tested**: [mir2rs's boundary tests](../mir2rs/tests/refuse.rs) cover aliases, lifetimes and values containing opaque fields. [snek-ffi's collector test](../snek-ffi/src/collect/test.rs) checks that its API is unchanged |
 | An opaque type is `RefUnwindSafe` only if nothing that it owns can change through a `&` | **Tested**: [a walk of its MIR](../rattle-ir/src/unwind.rs), and [rustc takes or refuses each kind](../mir2rs/tests/unwind.rs) |
 
@@ -485,7 +488,7 @@ A panic of Rust's own between two calls can leave a value half changed only if a
 
 - An `UnsafeCell`, which `Cell`, `RefCell`, `Mutex`, `RwLock`, `OnceLock` and the atomics have, or an `Rc`, an `Arc` or a `dyn`.
 - A pointer, a function or a reference to one value. MIR has the same address for a `&u32` and a `&Cell<u32>`, so it refuses both. `&[T]` and `&str` are fine, and so are the library's `Box`, `Vec`, `String`, `VecDeque`, maps and sets, if their elements, allocators and hashers are.
-- A public type with an `Owns` of its own, or a type that holds itself.
+- A public or private type with an `Owns` of its own, or a type that holds itself.
 
 A private field can take it away, so `snek-semver` calls that `lost RefUnwindSafe`, which is breaking for `snek release`. `snek ffi` ignores it, as no other language can see it.
 

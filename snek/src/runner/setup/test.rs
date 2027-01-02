@@ -40,6 +40,41 @@ fn loading_a_runner_during_replacement_sees_the_complete_install() {
         started.recv().unwrap();
         publish(installed, dir).unwrap();
         lock.unlock().unwrap();
-        assert_eq!(read.join().unwrap(), (digest, hints));
+        let checked = read.join().unwrap();
+        assert_eq!((checked.digest, checked.hints), (digest, hints));
     });
+}
+
+#[test]
+fn setup_rejects_replaced_or_missing_printing_helpers() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let program = dir.join("snek_runner");
+    fs::write(&program, "runner").unwrap();
+    crate::store::set_mode(&program, 0o755).unwrap();
+    let hints = vec![7; (READERS - 1) * 32];
+    fs::write(dir.join("states"), &hints).unwrap();
+    let helper = dir.join("mirtext");
+    fs::write(&helper, "original").unwrap();
+    let seal = Installed::read(dir, hash(&program).unwrap(), hints)
+        .unwrap()
+        .seal();
+    fs::write(dir.join("sha256"), seal.as_bytes()).unwrap();
+    assert_eq!(
+        loaded_locked(dir, None).unwrap().printers["mirtext"],
+        b"original"
+    );
+    fs::write(&helper, "modified").unwrap();
+    let refused = || {
+        assert!(
+            loaded_locked(dir, None)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("printing helper changed")
+        )
+    };
+    refused();
+    fs::remove_file(helper).unwrap();
+    refused();
 }

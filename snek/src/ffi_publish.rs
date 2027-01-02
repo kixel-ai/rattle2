@@ -1108,20 +1108,11 @@ fn check_baseline(
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         let loaded = baseline::load(folder, &cache, url.as_deref());
         match loaded.map_err(|error| format!("{error:#}"))? {
-            Baseline::Loaded(package) => Ok(package),
-            Baseline::First(package) => {
-                baseline_schema.set(Some(1));
-                println!(
-                    "{name}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error, a Drop by derive_where or #[non_exhaustive], so those aren't compared"
-                );
-                Ok(package)
-            }
-            Baseline::Second(package) => {
-                baseline_schema.set(Some(2));
-                println!(
-                    "{name}: its baseline has schema 2, which predates #[non_exhaustive] metadata, so gains are not compared"
-                );
-                Ok(package)
+            Baseline::Loaded(package) => Ok(*package),
+            Baseline::Historical { version, package } => {
+                baseline_schema.set(Some(version));
+                println!("{}", Baseline::note(&name, version));
+                Ok(*package)
             }
             Baseline::OlderSchema { version } => {
                 is_older.set(true);

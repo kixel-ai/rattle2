@@ -34,6 +34,7 @@ pub(super) fn package(
         cmd.args([
             &lib,
             &format!("ours/{library}/src/lib.rt"),
+            &format!("proofs/{lib}.expansion"),
             &format!("proofs/{lib}.rti"),
         ]);
     }

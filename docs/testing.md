@@ -108,7 +108,7 @@ Miri runs those with `miri` at the end of their line, and **all other targets ru
 
 ## Rattle's own tests
 
-`just first-programs` and `just mir2rs-corpus` run on x86-64 and ARM64 Linux. On x86-64, Rattle builds the helpers. On ARM64, [staging](../rattle/corpus/stage.sh) checks the source hashes and ELF architecture of the bundle's `mirtext` and `join` before copying them. Only the random generator needs LLVM. The sandbox prints its MIR from the pinned Rattle checkout, the host builds it with `mir2llvm` in the LLVM dev shell, and the sandbox runs it. These helpers and the harness are **tested only**. Rattle's proofs end at MIR.
+`just first-programs` and `just mir2rs-corpus` run on x86-64 and ARM64 Linux. On x86-64, Rattle builds the helpers. On ARM64, [staging](../rattle/corpus/stage.sh) checks source hashes and ELF architecture. It gets `mirtext` and `interpret` from the same plan as `snek prove`. Toolchain setup rebuilds stale helpers with LLVM. The random generator also needs LLVM. The sandbox prints its MIR from the pinned Rattle checkout, the host builds it with `mir2llvm` in the LLVM dev shell, and the sandbox runs it. These helpers and the harness are **tested only**. Rattle's proofs end at MIR.
 
 `just mir2rs-corpus` runs Rattle's `language`, `library` and `programs` tests through `mir2rs`, and random programs from its generator, 15 for each of 21 topics. `rustc` compiles each with debug assertions. Its status and all it writes have to be what [Rattle's interpreter](../rattle/corpus/answers.py) gives with three seeds. This is **tested**, and proves nothing: the programs are compiled without their proofs.
 

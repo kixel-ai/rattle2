@@ -77,6 +77,7 @@ impl Interface {
             return Err("the programs have other names for Drop, Fn or FnMut".into());
         }
         self.needs_64bit.extend(more.needs_64bit);
+        self.private_owns.extend(more.private_owns);
         self.needs_64bit.sort();
         self.needs_64bit.dedup();
         add(&mut self.declared, more.declared, |_, a, b| a == b)?;

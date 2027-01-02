@@ -1478,7 +1478,7 @@ fn matches_executable(bytes: &[u8], os: &str, arch: &str) -> bool {
 }
 
 /// Hashes helper source files by path and bytes, in sorted order.
-fn helper_source_hash(name: &str) -> Result<Digest> {
+pub(crate) fn helper_source_hash(name: &str) -> Result<Digest> {
     let mut files = Vec::new();
     let source = match name {
         "join" => "corpus/join/src",

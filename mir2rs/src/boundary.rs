@@ -538,18 +538,15 @@ impl Emitter<'_, '_> {
                  impl{generics} core::panic::RefUnwindSafe for {name}{generics} {{}}\n\n"
             );
         }
-        if self.unit.exports.named_type(id)?.is_eq {
-            text += &self.equal_text(name, &generics, id)?;
-        }
+        text += &self.equal_text(name, &generics, id)?;
         Ok(text + &self.conversions(id)?)
     }
 
-    /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones unless the crate has its own.
+    /// Compare numeric fields directly or call the type's own translated comparison.
     fn equal_text(&mut self, name: &str, generics: &str, id: Id) -> Result<String> {
-        let all: Vec<_> = self
-            .unit
-            .exports
-            .named_type(id)?
+        let named = self.unit.exports.named_type(id)?;
+        let (is_copy, is_hash) = (named.is_copy, named.is_hash);
+        let all: Vec<_> = named
             .compared
             .iter()
             .map(|path| {
@@ -557,19 +554,43 @@ impl Emitter<'_, '_> {
                     .fold("self.0".to_string(), |s, i| format!("{s}.f{i}"))
             })
             .collect();
-        let equal: Vec<String> = all
-            .iter()
-            .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
-            .collect();
-        let equal = match equal.is_empty() {
-            true => "{ let _ = other; true }".to_string(),
-            false => equal.join(" && "),
+        let (equal, is_eq) = if named.is_eq {
+            let fields: Vec<_> = all
+                .iter()
+                .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
+                .collect();
+            let equal = if fields.is_empty() {
+                "{ let _ = other; true }".into()
+            } else {
+                fields.join(" && ")
+            };
+            (equal, true)
+        } else if let Some(eq) = &named.shape.equality {
+            let function = self.function(&eq.method_path, &[])?;
+            let address = |it: &str| {
+                if is_copy {
+                    format!("(&raw const {it}.0).cast_mut().cast()")
+                } else {
+                    format!("{it}.0.get().cast()")
+                }
+            };
+            let call = format!("mir::{function}({}, {})", address("self"), address("other"));
+            (
+                format!(
+                    "// SAFETY: the two live handles supply shared borrows, which may alias.\n        unsafe {{ {call} }}"
+                ),
+                eq.is_eq,
+            )
+        } else {
+            return Ok(String::new());
         };
         let mut text = format!(
-            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n\
-             impl{generics} Eq for {name}{generics} {{}}\n\n"
+            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n"
         );
-        if !self.unit.exports.named_type(id)?.is_hash {
+        if is_eq {
+            text += &format!("impl{generics} Eq for {name}{generics} {{}}\n\n");
+        }
+        if !is_hash {
             return Ok(text);
         }
         let mut hash: Vec<String> = (all.iter())
@@ -666,16 +687,14 @@ impl Emitter<'_, '_> {
         let generics = lifetimes(&shape.lifetimes);
         let mut derived = Vec::new();
         let is_copy = self.unit.is_copy(id)?;
+        let [partial_eq, eq, hash] = value.traits.comparisons();
         for (is_there, name) in [
             (is_copy || value.traits.clone, "Clone"),
             (is_copy, "Copy"),
             (value.traits.rust_debug, "Debug"),
-            (value.traits.partial_eq, "PartialEq"),
-            (value.traits.partial_eq && value.traits.eq, "Eq"),
-            (
-                value.traits.partial_eq && value.traits.eq && value.traits.hash,
-                "Hash",
-            ),
+            (partial_eq, "PartialEq"),
+            (eq, "Eq"),
+            (hash, "Hash"),
         ] {
             if is_there {
                 derived.push(name);

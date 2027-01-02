@@ -48,7 +48,7 @@ fn only_standalone_programs_take_the_hosted_choices() {
 fn hosted_runner_uses_the_unified_builder() {
     let mut runner = program("snek_runner");
     runner.is_foreign = true;
-    let crates = stacked(&[runner]);
+    let crates = stacked(&[library("ledger"), runner]);
     let mut plan = Plan::new().for_hosted(true);
     plan.add(
         &crates,
@@ -81,6 +81,14 @@ fn hosted_runner_uses_the_unified_builder() {
         .steps()
         .find(|(_, step)| step.outputs == ["proofs/snek_runner.hosted.json"])
         .expect("hosted runner package");
+    assert!(package.1.inputs.contains_key("proofs/ledger.expansion"));
+    assert!(
+        package
+            .1
+            .command
+            .iter()
+            .any(|it| it == "proofs/ledger.expansion")
+    );
     assert!(
         package
             .1
@@ -94,7 +102,11 @@ fn hosted_runner_uses_the_unified_builder() {
             .windows(2)
             .any(|it| { it[0] == "proofs/snek_runner.mir" && it[1] == "snek_runner" })
     );
-    let proof = &plan.aims()[0];
+    let proof = plan
+        .aims()
+        .iter()
+        .find(|aim| aim.folder == "rattle/snek_runner")
+        .unwrap();
     assert!(matches!(
         proof.claim,
         Claim::Conditional { axioms: None, .. }
@@ -692,6 +704,17 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
     let print = plan.steps().find(|it| it.1.kind == Kind::Print).unwrap().0;
+    assert!(
+        plan.step(print)
+            .unwrap()
+            .inputs
+            .contains_key("proofs/a.expansion")
+    );
+    assert!(
+        step(&plan, "a.expand")
+            .command
+            .ends_with(&words(["crates/a/src/lib.rt"]))
+    );
     let steps: Vec<_> = plan
         .steps()
         .filter(|it| it.1.kind == Kind::Answers)

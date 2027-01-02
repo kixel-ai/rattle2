@@ -5,6 +5,9 @@ no-interp-reason = "The typed API needs a byte-input driver such as exercise for
 targets = ["host", "asan", "wasm32", "armv7"]
 test-32bit = true
 exports = [
+  "mir2rs_portability::equality::query",
+  "mir2rs_portability::equality::level",
+  "mir2rs_portability::equality::label",
   "mir2rs_portability::arenas",
   "mir2rs_portability::replace",
   "mir2rs_portability::tagged",
@@ -26,6 +29,7 @@ exports = [
 zeroed = ["mir2rs_portability::Bulk"]
 # Rust makes the calls of `bulk_cases` itself, as a value of that size is too much for its stack.
 interpreted = [
+  "mir2rs_portability::equality::equality_cases",
   "mir2rs_portability::arenas",
   "mir2rs_portability::exercise",
   "mir2rs_portability::bulk_cases",

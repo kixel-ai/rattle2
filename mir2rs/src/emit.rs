@@ -197,6 +197,16 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
             "no export that could use AVX2 or FMA, so `avx2 = {mode}` does nothing. Vector users without an eligible export: {names}"
         ));
     }
+    for (item, written) in &mut items {
+        if let Item::Function(id) = *item
+            && emitter.clones.contains(item)
+            && written.attributes.starts_with(fold::INLINE_ALWAYS)
+        {
+            let name = emitter.function_name(id);
+            let text = emitter.forward(id, &name, &format!("super::{name}"))?;
+            written.forward = Some(text);
+        }
+    }
     let check = emitter.target_check()?;
     let library = emitter.modules_text();
     let (mir, map) = fold::write(
@@ -478,25 +488,29 @@ impl Emitter<'_, '_> {
     }
 
     fn addressed_text(&mut self, id: MonoFuncId) -> Result<Written> {
-        let it = &self.unit.program[id];
-        let (path, own) = (it.path, &it.arguments);
+        let name = self.numbered(format!("ptr{}", id.index()));
         let function = self.function_name(id);
-        let (types, result) = self.signature(path, own)?;
+        Ok(Written {
+            text: format!("#[inline(never)]\n{}", self.forward(id, &name, &function)?),
+            ..Written::default()
+        })
+    }
+
+    /// A function of this name with the signature of `id`, which only calls `target`.
+    fn forward(&mut self, id: MonoFuncId, name: &str, target: &str) -> Result<String> {
+        let it = &self.unit.program[id];
+        let (types, result) = self.signature(it.path, &it.arguments)?;
         let (mut parameters, mut arguments) = (Vec::new(), Vec::new());
         for (index, ty) in types.into_iter().enumerate() {
             parameters.push(format!("a{index}: {}", self.ty(ty)?));
             arguments.push(format!("a{index}"));
         }
-        let name = self.numbered(format!("ptr{}", id.index()));
-        Ok(Written {
-            text: format!(
-                "#[inline(never)]\npub unsafe fn {name}({}) -> {} {{\n{function}({})\n}}\n",
-                parameters.join(", "),
-                self.ty(result)?,
-                arguments.join(", ")
-            ),
-            ..Written::default()
-        })
+        Ok(format!(
+            "pub unsafe fn {name}({}) -> {} {{\n{target}({})\n}}\n",
+            parameters.join(", "),
+            self.ty(result)?,
+            arguments.join(", ")
+        ))
     }
 
     pub fn signature(&self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {

@@ -1,0 +1,231 @@
+-- The shuffles of each way, and a tile that is read and written a row at a time.
+from RattleGenerated.Prelude use ThisTarget
+mod Turns ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.simd_tiles.crate.needs use
+    tiles-turn-returns-goal, tiles-turned-returns-clause-is-goal, tiles-woven-returns-clause-is-goal
+from Rattle.simd_tiles.specs use AreRows, joined, picks, turned, woven
+from native.List use
+    drop, drop-drop, drop_left, get_or, length, length-append, length-drop, length-take_of_le, take,
+    take-add, take-append-drop, take_left
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Shuffles
+
+listed : (xs : List ℕ)
+    → length xs ≡ 8
+    → xs ≡ [ get_or xs 0 0, get_or xs 1 0, get_or xs 2 0, get_or xs 3 0, get_or xs 4 0,
+        get_or xs 5 0, get_or xs 6 0, get_or xs 7 0 ]
+listed xs is = grind
+
+-- What holds of a function of eight rows holds if it does where each row is its eight bytes.
+mod _ (F G : (a b c d e f g h : List ℕ) → List ℕ) {a b c d e f g h : List ℕ}
+    (rows : AreRows a b c d e f g h) where
+  abbrev by-bytes-type : Type 0
+  by-bytes-type =
+      let at : List ℕ → List ℕ = λ xs. [ get_or xs 0 0, get_or xs 1 0, get_or xs 2 0, get_or xs 3 0,
+        get_or xs 4 0, get_or xs 5 0, get_or xs 6 0, get_or xs 7 0 ] in
+      F (at a) (at b) (at c) (at d) (at e) (at f) (at g) (at h)
+      ≡ G (at a) (at b) (at c) (at d) (at e) (at f) (at g) (at h)
+
+  by-bytes : by-bytes-type → F a b c d e f g h ≡ G a b c d e f g h
+  by-bytes same =
+      let (a8, b8, c8, d8, e8, f8, g8, h8) = rows in
+      (λ i.
+        F (listed a a8 i) (listed b b8 i) (listed c c8 i) (listed d d8 i) (listed e e8 i)
+          (listed f f8 i) (listed g g8 i) (listed h h8 i))
+      ∙ same
+      ∙ sym λ i.
+        G (listed a a8 i) (listed b b8 i) (listed c c8 i) (listed d d8 i) (listed e e8 i)
+          (listed f f8 i) (listed g g8 i) (listed h h8 i)
+
+abbrev low : (a b : List ℕ) → List ℕ
+low a b = picks [ 0, 8, 1, 9, 2, 10, 3, 11 ] (a ++ b)
+
+abbrev high : (a b : List ℕ) → List ℕ
+high a b = picks [ 4, 12, 5, 13, 6, 14, 7, 15 ] (a ++ b)
+
+pub tiles-woven-returns-clause-is {𝓁} : tiles-woven-returns-clause-is-goal {𝓁}
+tiles-woven-returns-clause-is known =
+    (λ i.
+      joined (known.a.is i) (known.b.is i) (known.c.is i) (known.d.is i) (known.e.is i)
+        (known.f.is i) (known.g.is i) (known.h.is i))
+    ∙ by-bytes
+        (λ a b c d e f g h.
+          joined (low a e) (high a e) (low b f) (high b f) (low c g) (high c g) (low d h)
+            (high d h))
+        (λ a b c d e f g h. woven (joined a b c d e f g h)) known.requires refl
+
+clockwise : {a b c d e f g h : List ℕ}
+    → AreRows a b c d e f g h
+    → woven (woven (woven (joined h g f e d c b a))) ≡ turned true (joined a b c d e f g h)
+clockwise rows =
+    by-bytes (λ a b c d e f g h. woven (woven (woven (joined h g f e d c b a))))
+      (λ a b c d e f g h. turned true (joined a b c d e f g h)) rows refl
+
+abbrev upturned : List ℕ → List ℕ
+upturned = picks [ 56, 57, 58, 59, 60, 61, 62, 63, 48, 49, 50, 51, 52, 53, 54, 55, 40, 41, 42, 43,
+    44, 45, 46, 47, 32, 33, 34, 35, 36, 37, 38, 39, 24, 25, 26, 27, 28, 29, 30, 31, 16, 17, 18, 19,
+    20, 21, 22, 23, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7 ]
+
+last-first : {a b c d e f g h : List ℕ}
+    → AreRows a b c d e f g h
+    → joined h g f e d c b a ≡ upturned (joined a b c d e f g h)
+last-first rows =
+    by-bytes (λ a b c d e f g h. joined h g f e d c b a)
+      (λ a b c d e f g h. upturned (joined a b c d e f g h)) rows refl
+
+counterclockwise : {a b c d e f g h : List ℕ}
+    → AreRows a b c d e f g h
+    → upturned (woven (woven (woven (joined a b c d e f g h))))
+      ≡ turned false (joined a b c d e f g h)
+counterclockwise rows =
+    by-bytes (λ a b c d e f g h. upturned (woven (woven (woven (joined a b c d e f g h)))))
+      (λ a b c d e f g h. turned false (joined a b c d e f g h)) rows refl
+
+pub tiles-turned-returns-clause-is {𝓁} : tiles-turned-returns-clause-is-goal {𝓁}
+tiles-turned-returns-clause-is known =
+    let rows = known.args.rows in
+    let all = λ (r : _). joined r.0 r.1 r.2 r.3 r.4 r.5 r.6 r.7 in
+    elim known.if-is_clockwise.branch [
+      | inl way ↦
+          let thrice =
+            way.woven-then-is_clockwise-2.ensures.is
+            ∙ ap woven (way.woven-then-is_clockwise.ensures.is ∙ ap woven way.woven.ensures.is) in
+          ap all way.value-is
+          ∙ thrice
+          ∙ clockwise known.requires
+          ∙ ap (λ it. turned it (all rows)) (sym way.if-is_clockwise.is)
+      | inr way ↦
+          let thrice =
+            way.woven-turned.ensures.is
+            ∙ ap woven (
+                way.woven-else-is_clockwise-2.ensures.is
+                ∙ ap woven way.woven-else-is_clockwise.ensures.is) in
+          ap all way.value-is
+          ∙ last-first way.woven-turned.ensures.sizes
+          ∙ ap upturned thrice
+          ∙ counterclockwise known.requires
+          ∙ ap (λ it. turned it (all rows)) (sym way.if-is_clockwise.is)
+    ]
+
+-- ---- Rows in a slice
+
+-- `new` is `old` with this block at `at`, up to `end`.
+unfoldable pub Replaced : (old new block : List ℕ) (at end : ℕ) → Type 0
+Replaced old new block at end =
+    (end ≤ length new) × (take end new ≡ take at old ++ block) × (drop end new ≡ drop end old)
+
+pub nothing : (old : List ℕ) (at : ℕ) → at ≤ length old → Replaced old old [] at at
+unfolding Replaced
+nothing old at within = (within, sym (append-nil (take at old)), refl)
+
+-- `count` more bytes after the block.
+pub more : {old mid next block row written : List ℕ} {at from : ℕ} (count end : ℕ)
+    → Replaced old mid block at from
+    → written ≡ row
+    → length row ≡ count
+    → from + count ≡ end
+    → end ≤ length mid
+    → (length written ≡ count → next ≡ take from mid ++ written ++ drop (from + count) mid)
+    → Replaced old next (block ++ row) at end
+unfolding Replaced
+more {old} {mid} {next} {block} {row} {written} {at} {from} count end (_, front, rest) same size
+      ends within after =
+    let start = take from mid ++ row in
+    let is : next ≡ start ++ drop end mid =
+      after (ap length same ∙ size) ∙ ap₂ (λ it n. take from mid ++ it ++ drop n mid) same ends in
+    let long : length start ≡ end = omega (length-append (take from mid) row,
+      length-take_of_le from mid (omega (ends, within)), size, ends) in
+    (omega (ap length is, length-append start (drop end mid), long),
+      ap (take end) is
+        ∙ ap (λ n. take n (start ++ drop end mid)) (sym long)
+        ∙ take_left start (drop end mid)
+        ∙ ap (λ it. it ++ row) front
+        ∙ append_assoc (take at old) block row,
+      ap (drop end) is
+        ∙ ap (λ n. drop n (start ++ drop end mid)) (sym long)
+        ∙ drop_left start (drop end mid)
+        ∙ ap (λ n. drop n mid) (sym ends)
+        ∙ sym (drop-drop count from mid)
+        ∙ ap (drop count) rest
+        ∙ drop-drop count from old
+        ∙ ap (λ n. drop n old) ends)
+
+pub replaced-is : {old new block : List ℕ} {at end : ℕ}
+    → Replaced old new block at end
+    → new ≡ take at old ++ block ++ drop end old
+unfolding Replaced
+replaced-is {old} {new} {block} {at} {end} (_, front, rest) =
+    sym (take-append-drop end new) ∙ ap₂ ◌++◌ front rest
+
+-- The rows that are read of a tile are the tile.
+read : (at from : ℕ) (bytes : List ℕ) {front row : List ℕ}
+    → front ≡ take from (drop at bytes)
+    → row ≡ take 8 (drop (at + from) bytes)
+    → front ++ row ≡ take (from + 8) (drop at bytes)
+read at from bytes front-is row-is =
+    ap₂ ◌++◌ front-is (row-is ∙ ap (take 8) (sym (drop-drop from at bytes)))
+    ∙ sym (take-add from 8 (drop at bytes))
+
+pub tiles-turn-returns {𝓁} : tiles-turn-returns-goal {𝓁}
+tiles-turn-returns known =
+    let at = known.args.at in
+    let old = known.args.bytes.old in
+    let within : at + 64 ≤ length old = known.requires in
+    let (a8, b8, c8, d8, e8, f8, g8, h8) = known.turned-rows.ensures.sizes in
+    let l1 = known.borrow-chunk_at_mut.length in
+    let l2 = known.borrow-chunk_at_mut-2.length ∙ l1 in
+    let l3 = known.borrow-chunk_at_mut-3.length ∙ l2 in
+    let l4 = known.borrow-chunk_at_mut-4.length ∙ l3 in
+    let l5 = known.borrow-chunk_at_mut-5.length ∙ l4 in
+    let l6 = known.borrow-chunk_at_mut-6.length ∙ l5 in
+    let l7 = known.borrow-chunk_at_mut-7.length ∙ l6 in
+    let r1 =
+      more 8 (at + 8) (nothing old at (omega within))
+        (known.end-value ∙ known.to_array-chunk_at_mut.ensures.value) a8 refl (omega within)
+        known.chunk_at_mut.ensures.after in
+    let r2 =
+      more 8 (at + 16) r1 (known.end-value-2 ∙ known.to_array-chunk_at_mut-2.ensures.value) b8 omega
+        (omega (within, l1)) known.chunk_at_mut-2.ensures.after in
+    let r3 =
+      more 8 (at + 24) r2 (known.end-value-3 ∙ known.to_array-chunk_at_mut-3.ensures.value) c8 omega
+        (omega (within, l2)) known.chunk_at_mut-3.ensures.after in
+    let r4 =
+      more 8 (at + 32) r3 (known.end-value-4 ∙ known.to_array-chunk_at_mut-4.ensures.value) d8 omega
+        (omega (within, l3)) known.chunk_at_mut-4.ensures.after in
+    let r5 =
+      more 8 (at + 40) r4 (known.end-value-5 ∙ known.to_array-chunk_at_mut-5.ensures.value) e8 omega
+        (omega (within, l4)) known.chunk_at_mut-5.ensures.after in
+    let r6 =
+      more 8 (at + 48) r5 (known.end-value-6 ∙ known.to_array-chunk_at_mut-6.ensures.value) f8 omega
+        (omega (within, l5)) known.chunk_at_mut-6.ensures.after in
+    let r7 =
+      more 8 (at + 56) r6 (known.end-value-7 ∙ known.to_array-chunk_at_mut-7.ensures.value) g8 omega
+        (omega (within, l6)) known.chunk_at_mut-7.ensures.after in
+    let r8 =
+      more 8 (at + 64) r7 (known.end-value-8 ∙ known.to_array-chunk_at_mut-8.ensures.value) h8 omega
+        (omega (within, l7)) known.chunk_at_mut-8.ensures.after in
+    let tile =
+      read at 56 old
+        (read at 48 old
+          (read at 40 old
+            (read at 32 old
+              (read at 24 old
+                (read at 16 old
+                  (read at 8 old
+                    (known.from_array-a.ensures.value ∙ known.copy_chunk_at.ensures.value)
+                    (known.from_array-b.ensures.value ∙ known.copy_chunk_at-2.ensures.value))
+                  (known.from_array-c.ensures.value ∙ known.copy_chunk_at-3.ensures.value))
+                (known.from_array-d.ensures.value ∙ known.copy_chunk_at-4.ensures.value))
+              (known.from_array-e.ensures.value ∙ known.copy_chunk_at-5.ensures.value))
+            (known.from_array-f.ensures.value ∙ known.copy_chunk_at-6.ensures.value))
+          (known.from_array-g.ensures.value ∙ known.copy_chunk_at-7.ensures.value))
+        (known.from_array-h.ensures.value ∙ known.copy_chunk_at-8.ensures.value) in
+    known.end-bytes
+    ∙ replaced-is r8
+    ∙ ap (λ it. take at old ++ it ++ drop (at + 64) old)
+        (known.turned-rows.ensures.is ∙ ap (turned known.args.is_clockwise) tile)

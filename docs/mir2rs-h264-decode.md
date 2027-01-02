@@ -6,9 +6,9 @@ and 6.1% on 720p**. At 1080p the median fell 1.6%, within the observed
 variation. I couldn't reproduce the magnitude in
 [#846](https://github.com/kixel-ai/snek/issues/846) or a clear 1080p
 regression. Keep whole-export dispatch for speed on this workload.
-Test fixed coefficient permutations in kodecs. In mir2rs, fix the
-[shared AVX2 leaf](#3-generated-code)
-before recommending leaf dispatch for decode.
+Test fixed coefficient permutations in kodecs. mir2rs has since fixed the
+[shared AVX2 leaf](#3-generated-code). Measure decode again
+before recommending leaf dispatch for it.
 
 ## Reproduction
 
@@ -174,17 +174,18 @@ Wall medians moved +2.3%, +0.04% (inconclusive), +4.1% and +8.3%.
 **A dispatch entry can also be an internal helper.** In leaf mode
 `filter_edge` needs a checked entry to the AVX2 copy of its always-inline
 `tile`. The explicit deblock root already runs inside AVX2.
-[fold.rs](../mir2rs/src/fold.rs#L110-L121) drops `inline(always)`
+[fold.rs](https://github.com/kixel-ai/snek/blob/42dcef6a459dcd30bf13bc69b34c60e420e044da/mir2rs/src/fold.rs#L110-L121) dropped `inline(always)`
 for the shared entry because rustc forbids combining it with
-`target_feature`. The inner caller loses specialization too.
+`target_feature`. The inner caller lost specialization too.
 On BA1 the standalone tile took 21.70% of samples.
 
 In the split experiment I kept the qualified entry for dispatch and
 gave its body `inline(always)` for direct calls within AVX2. The three
 tile calls in AVX2 deblock disappeared. Linked `.text` grew to 931,347
 bytes. Against leaves, instructions changed −7.42%, about 0%, −6.94%
-and −6.60%. BA1 time fell 4.5%. Other time ranges overlap. A synthetic loop
-with a shared helper can exercise the same call graph.
+and −6.60%. BA1 time fell 4.5%. Other time ranges overlap. mir2rs now
+[writes this split](simd.md#avx2-and-fma-in-a-build-for-any-x86-64), which
+the synthetic loop of `simd_tiles` exercises. Decode has not been measured with it.
 
 Could a plain `#[inline]` on the qualified tile do the same? In a
 separate run comparing leaves, that hint and the split under the same

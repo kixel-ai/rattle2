@@ -1,0 +1,53 @@
+-- The loop over the tiles.
+from RattleGenerated.Prelude use ThisTarget
+mod Loop ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.simd_tiles.crate.invariants use Turning
+from Rattle.simd_tiles.crate.needs use
+    tiles-turn_all-returns-goal, tiles-turn_all-tiles-preserved-goal
+from Rattle.simd_tiles.crate.proofs.Turns use Replaced, more, nothing
+from Rattle.simd_tiles.specs use turned, turned_tiles
+from native.List use drop, drop-drop, length, take, take-append-drop
+from std.Bool use true
+from std.List use List, [], append_assoc, ◌++◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- One more tile is turned.
+turns-one : {old mid next : List ℕ} {at end : ℕ}
+    → Turning old mid at
+    → at + 64 ≡ end
+    → end ≤ length mid
+    → length next ≡ length mid
+    → next ≡ take at mid ++ turned true (take 64 (drop at mid)) ++ drop (at + 64) mid
+    → Turning old next end
+unfolding Replaced
+turns-one {old} {mid} {next} {at} {end} (_, same, so_far) ends within long is =
+    let tile = turned true (take 64 (drop at mid)) in
+    let (_, front, rest) =
+      more {block = []} {at = at} 64 end (nothing mid at (omega (ends, within))) refl refl ends
+        within λ _. is in
+    let left = (length next - end) / 64 in
+    let counts : suc left ≡ (length mid - at) / 64 = omega (ends, within, long) in
+    (omega (within, long), long ∙ same,
+      ap₂ (λ front rest. front ++ turned_tiles left rest) front
+          (rest ∙ ap (λ n. drop n mid) (sym ends) ∙ sym (drop-drop 64 at mid))
+        ∙ append_assoc (take at mid) tile (turned_tiles left (drop 64 (drop at mid)))
+        ∙ ap (λ count. take at mid ++ turned_tiles count (drop at mid)) counts
+        ∙ so_far)
+
+pub tiles-turn_all-tiles-preserved {𝓁} : tiles-turn_all-tiles-preserved-goal {𝓁}
+tiles-turn_all-tiles-preserved known =
+    turns-one known.tiles.invariant (sym known.at.is)
+      (omega (known.at.is, known.tiles-test.is, known.len.ensures.value)) known.borrow-turn.length
+      known.turn.ensures.value
+
+pub tiles-turn_all-returns {𝓁} : tiles-turn_all-returns-goal {𝓁}
+tiles-turn_all-returns known =
+    let bytes = known.tiles.bytes in
+    let at = known.tiles.at in
+    let none : 0 ≡ (length bytes - at) / 64 =
+      omega (known.tiles-test.is, known.len.ensures.value) in
+    known.end-bytes
+    ∙ sym (take-append-drop at bytes)
+    ∙ ap (λ count. take at bytes ++ turned_tiles count (drop at bytes)) none
+    ∙ known.tiles.invariant.2

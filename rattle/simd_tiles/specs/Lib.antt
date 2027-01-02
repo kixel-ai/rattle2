@@ -1,0 +1,46 @@
+-- What a quarter turn does to a tile of 8 by 8 bytes, and to each tile of some bytes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The bytes at these places.
+abbrev pub picks : (places bytes : List ℕ) → List ℕ
+picks places bytes = map (λ i. get_or bytes i 0) places
+
+-- What `f` has for the row and column of each place in a tile.
+abbrev pub grid : (ℕ → ℕ → ℕ) → List ℕ
+grid f =
+    let row : ℕ → List ℕ = λ r. [ f r 0, f r 1, f r 2, f r 3, f r 4, f r 5, f r 6, f r 7 ] in
+    row 0 ++ row 1 ++ row 2 ++ row 3 ++ row 4 ++ row 5 ++ row 6 ++ row 7
+
+-- Clockwise, the last row becomes the first column. The other way, the first row becomes the first column from its last byte on.
+abbrev pub turned : (is_clockwise : Bool) → List ℕ → List ℕ
+turned is_clockwise = picks (grid λ r c. cond is_clockwise ((7 - c) * 8 + r) (c * 8 + (7 - r)))
+
+-- The first `count` tiles turned clockwise, and the bytes after them as they were.
+abbrev pub turned_tiles : (count : ℕ) → List ℕ → List ℕ
+turned_tiles zero bytes = bytes
+turned_tiles (suc count) bytes = turned true (take 64 bytes) ++ turned_tiles count (drop 64 bytes)
+
+-- Eight rows, one after another.
+abbrev pub joined : (a b c d e f g h : List ℕ) → List ℕ
+joined a b c d e f g h = ((((((a ++ b) ++ c) ++ d) ++ e) ++ f) ++ g) ++ h
+
+-- The first 32 bytes and the last 32 in turn. Three times this is a transposition.
+abbrev pub woven : List ℕ → List ℕ
+woven = picks (grid λ r c. (r * 4 + c / 2) + 32 * (c % 2))
+
+-- Each has eight bytes.
+abbrev pub AreRows : (a b c d e f g h : List ℕ) → Type 0
+AreRows a b c d e f g h =
+    (length a ≡ 8)
+    × (length b ≡ 8)
+    × (length c ≡ 8)
+    × (length d ≡ 8)
+    × (length e ≡ 8)
+    × (length f ≡ 8)
+    × (length g ≡ 8)
+    × (length h ≡ 8)

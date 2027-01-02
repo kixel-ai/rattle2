@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.simd_tiles.crate.given use tiles-turn_all-given
+from Rattle.simd_tiles.specs use turned_tiles
+from native.List use drop, length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- What is before place `at` is turned, and the tiles after it are still to be.
+abbrev pub Turning : (old new : List ℕ) (at : ℕ) → Type 0
+Turning old new at =
+    (at ≤ length new)
+    × (length new ≡ length old)
+    × (take at new ++ turned_tiles ((length new - at) / 64) (drop at new)
+        ≡ turned_tiles (length old / 64) old)
+
+abbrev pub tiles-turn_all {𝓁} : tiles-turn_all-given {𝓁, _}
+tiles-turn_all = record {
+  tiles = λ now. Turning now.args.bytes.old now.bytes.old now.at;
+  tiles-measure = λ now. length now.bytes - now.at;
+}

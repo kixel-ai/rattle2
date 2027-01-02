@@ -28,7 +28,7 @@ const PICK: &str = concat!(
 macro_rules! pick {
 ($function:ident($($argument:expr),*)) => {
 // The copy also asks that the CPU has both.
-if $crate::simd::choice::has_avx2() { $crate::mir::avx2::$function($($argument),*) } else { $crate::mir::$function($($argument),*) }
+if $crate::simd::choice::has_avx2() { $crate::mir::avx2::entry::$function($($argument),*) } else { $crate::mir::$function($($argument),*) }
 };
 }
 #[cfg(not(",
@@ -48,12 +48,21 @@ const SET: simd::Avx2 = unsafe { simd::Avx2::new() };
 "
 );
 
+/// By which `pick!` enters the copies: each copy, or for one that other copies inline, a function that only calls it. What it has of
+/// its own hides the one that it would get of them.
+const ENTRY: &str = "\
+pub mod entry {
+pub use super::*;
+";
+
 #[derive(Default)]
 pub struct Written {
     pub text: String,
     /// Where the ordinary body calls through `pick!` but a copy calls directly.
     pub picked: Option<(String, Vec<Option<usize>>)>,
     pub attributes: String,
+    /// For a dispatch entry that is always inlined: a function of the same name that only calls it, from a module below.
+    pub forward: Option<String>,
     pub alias: Option<(Item, String, String)>,
     pub paths: Vec<String>,
     pub lines: Vec<Option<usize>>,
@@ -96,6 +105,8 @@ pub fn write(
         let chosen = reachable(&found, &entries, false)?;
         let recursive = recursive(&found, &chosen);
         output.push(PICK);
+        let called: BTreeSet<_> = chosen.iter().flat_map(|id| &found[id].calls).collect();
+        let mut split = Vec::new();
         for (id, it) in &items {
             if !chosen.contains(id) {
                 continue;
@@ -107,11 +118,25 @@ pub fn write(
                     format!("{AVX2}#[inline]\n{rest}")
                 }
                 Some(_) if !entries.contains(id) => it.attributes.clone(),
+                // The copies that call it inline its body, and `pick!` enters by a function with the features.
+                Some(rest) if called.contains(id) => {
+                    let text = it
+                        .forward
+                        .as_ref()
+                        .ok_or_else(|| format!("no way into the AVX2 copy of {id:?}"))?;
+                    split.push((it, format!("{AVX2}{rest}"), text));
+                    it.attributes.clone()
+                }
                 Some(rest) => format!("{AVX2}{rest}"),
                 None => format!("{AVX2}{}", it.attributes),
             };
             output.add(it, &attr, &it.text, &it.lines);
         }
+        output.push(ENTRY);
+        for (it, attributes, text) in split {
+            output.add(it, &attributes, text, &[]);
+        }
+        output.push("}\n");
         output.push("}\n");
     }
     Ok((output.text, output.map))

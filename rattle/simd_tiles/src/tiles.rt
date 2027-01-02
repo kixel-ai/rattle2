@@ -1,0 +1,84 @@
+//! The tiles, a vector for each row.
+
+use std::simd::prelude::*;
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+type Rows = (u8x8, u8x8, u8x8, u8x8, u8x8, u8x8, u8x8, u8x8);
+
+/// Takes a byte of the first four rows and one of the last four in turn. Three times this transposes a tile.
+#[inline(always)]
+fn woven(rows: Rows) -> Rows
+    requires { specs.AreRows rows.0 rows.1 rows.2 rows.3 rows.4 rows.5 rows.6 rows.7 }
+    ensures sizes { specs.AreRows result.0 result.1 result.2 result.3 result.4 result.5 result.6 result.7 }
+    ensures is {
+        specs.joined result.0 result.1 result.2 result.3 result.4 result.5 result.6 result.7
+        ≡ specs.woven (specs.joined rows.0 rows.1 rows.2 rows.3 rows.4 rows.5 rows.6 rows.7)
+    }
+{
+    let a = rows.0.shuffle(rows.4, [0, 8, 1, 9, 2, 10, 3, 11]);
+    let b = rows.0.shuffle(rows.4, [4, 12, 5, 13, 6, 14, 7, 15]);
+    let c = rows.1.shuffle(rows.5, [0, 8, 1, 9, 2, 10, 3, 11]);
+    let d = rows.1.shuffle(rows.5, [4, 12, 5, 13, 6, 14, 7, 15]);
+    let e = rows.2.shuffle(rows.6, [0, 8, 1, 9, 2, 10, 3, 11]);
+    let f = rows.2.shuffle(rows.6, [4, 12, 5, 13, 6, 14, 7, 15]);
+    let g = rows.3.shuffle(rows.7, [0, 8, 1, 9, 2, 10, 3, 11]);
+    let h = rows.3.shuffle(rows.7, [4, 12, 5, 13, 6, 14, 7, 15]);
+    (a, b, c, d, e, f, g, h)
+}
+
+/// Each way is another permutation of the lanes, so a caller that knows which one needs only its shuffles.
+#[inline(always)]
+fn turned(rows: Rows, is_clockwise: bool) -> Rows
+    requires { specs.AreRows rows.0 rows.1 rows.2 rows.3 rows.4 rows.5 rows.6 rows.7 }
+    ensures sizes { specs.AreRows result.0 result.1 result.2 result.3 result.4 result.5 result.6 result.7 }
+    ensures is {
+        specs.joined result.0 result.1 result.2 result.3 result.4 result.5 result.6 result.7
+        ≡ specs.turned is_clockwise (specs.joined rows.0 rows.1 rows.2 rows.3 rows.4 rows.5 rows.6 rows.7)
+    }
+{
+    if is_clockwise {
+        woven(woven(woven((
+            rows.7, rows.6, rows.5, rows.4, rows.3, rows.2, rows.1, rows.0,
+        ))))
+    } else {
+        let turned = woven(woven(woven(rows)));
+        (
+            turned.7, turned.6, turned.5, turned.4, turned.3, turned.2, turned.1, turned.0,
+        )
+    }
+}
+
+/// Turns the tile that starts at `at`.
+#[inline(always)]
+pub fn turn(bytes: &mut [u8], at: usize, is_clockwise: bool)
+    requires { at + 64 ≤ length bytes.old }
+    ensures { bytes.new ≡ take at bytes.old ++ specs.turned is_clockwise (take 64 (drop at bytes.old)) ++ drop (at + 64) bytes.old }
+{
+    let a = u8x8::from_array(copy_chunk_at(bytes, at));
+    let b = u8x8::from_array(copy_chunk_at(bytes, at + 8));
+    let c = u8x8::from_array(copy_chunk_at(bytes, at + 16));
+    let d = u8x8::from_array(copy_chunk_at(bytes, at + 24));
+    let e = u8x8::from_array(copy_chunk_at(bytes, at + 32));
+    let f = u8x8::from_array(copy_chunk_at(bytes, at + 40));
+    let g = u8x8::from_array(copy_chunk_at(bytes, at + 48));
+    let h = u8x8::from_array(copy_chunk_at(bytes, at + 56));
+    let rows = turned((a, b, c, d, e, f, g, h), is_clockwise);
+    *chunk_at_mut(bytes, at) = rows.0.to_array();
+    *chunk_at_mut(bytes, at + 8) = rows.1.to_array();
+    *chunk_at_mut(bytes, at + 16) = rows.2.to_array();
+    *chunk_at_mut(bytes, at + 24) = rows.3.to_array();
+    *chunk_at_mut(bytes, at + 32) = rows.4.to_array();
+    *chunk_at_mut(bytes, at + 40) = rows.5.to_array();
+    *chunk_at_mut(bytes, at + 48) = rows.6.to_array();
+    *chunk_at_mut(bytes, at + 56) = rows.7.to_array();
+}
+
+pub fn turn_all(bytes: &mut [u8])
+    ensures { bytes.new ≡ specs.turned_tiles (length bytes.old / 64) bytes.old }
+{
+    let mut at = 0;
+    'tiles: while bytes.len() - at >= 64 {
+        turn(bytes, at, true);
+        at += 64;
+    }
+}

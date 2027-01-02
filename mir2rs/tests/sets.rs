@@ -235,6 +235,184 @@ fn a_copy_has_all_that_it_calls() {
     }
 }
 
+/// `f` calls the helper `g` itself, and `looped` is a root that does too.
+const SHARED: &str = "\
+fn c::f(_0: f64) -> f64 { let _1: f64 _1 = call c::g(_0) _1 = call c::looped(_1) return _1 }
+fn c::looped(_0: f64) -> f64 { let _1: f64 block { loop { _1 = call c::g(_0) exit 1 } } return _1 }
+fn c::g(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = mul_add.any_nan f64 _0, _0, _0 return _1 }
+";
+const SHARED_ROOT: &str = "\"leaves\"\navx2-roots = [\"c::looped\"]";
+const FEATURES: &str = "#[target_feature(enable = \"avx2,fma\")]\n";
+
+/// The ordinary functions, the copies and what `pick!` calls.
+fn sets(mir: &str) -> [&str; 3] {
+    let (own, copies) = mir.split_once("pub mod avx2 {").expect("two copies");
+    let (copies, entries) = copies.split_once("pub mod entry {").expect("entries");
+    [own, copies, entries]
+}
+
+/// rustc takes no function with both attributes, so each way to call the helper has its own.
+#[test]
+fn a_shared_helper_has_an_entry_with_the_features_and_a_body_to_inline() {
+    let files = crate_of_goal(FLOATS, SHARED, SHARED_ROOT, mir2rs::Goal::Speed).unwrap();
+    let mir = file(&files, "mir.rs");
+    let [own, copies, entries] = sets(mir);
+    for name in ["f1_g", "f2_looped"] {
+        assert!(own.contains(&format!("pick!({name}(")), "{name}: {own}");
+    }
+    assert!(
+        own.contains("$crate::mir::avx2::entry::$function("),
+        "{own}"
+    );
+    assert!(
+        copies.contains("#[inline(always)]\npub unsafe fn f1_g("),
+        "{copies}"
+    );
+    assert!(copies.contains(" = f1_g("), "{copies}");
+    assert_eq!(
+        entries.matches("pub unsafe fn ").count(),
+        1,
+        "only the helper needs another: {entries}"
+    );
+    let entry = format!("{FEATURES}pub unsafe fn f1_g(a0: f64) -> f64 {{\nsuper::f1_g(a0)\n}}\n");
+    assert!(entries.contains(&entry), "{entries}");
+    // All three are the same function of Rattle's, and the entry has none of its statements.
+    let map = mir2rs::Map::parse(file(&files, mir2rs::MAP)).unwrap();
+    for (part, statement, count) in [
+        ("fn f1_g(", None, 3),
+        ("mul_add", Some(0), 2),
+        ("super::f1_g(", None, 1),
+    ] {
+        let lines: Vec<_> = mir
+            .lines()
+            .enumerate()
+            .filter(|it| it.1.contains(part))
+            .collect();
+        assert_eq!(lines.len(), count, "{part}: {lines:?}");
+        for (index, line) in lines {
+            assert_eq!(map.at(index + 1), [("c::g", statement)], "{line}");
+        }
+    }
+}
+
+/// Another body would only be more to compile for these, or wouldn't be sound to inline.
+#[test]
+fn no_other_helper_gets_a_second_body() {
+    let only_entered = "fn c::f(_0: f64) -> f64 { let _1: f64 _1 = call c::g(_0) return _1 }
+        fn c::g(_0: f64) -> f64 { hint inline_always let _1: f64 _1 = mul_add.any_nan f64 _0, _0, _0 return _1 }";
+    let not_always = SHARED.replace("hint inline_always", "hint inline");
+    let recursive = SHARED.replace(
+        "_1 = mul_add.any_nan f64 _0, _0, _0 return",
+        "_1 = mul_add.any_nan f64 _0, _0, _0 _1 = call c::g(_1) return",
+    );
+    let addressed = SHARED.replacen(
+        "let _1: f64 _1 = call c::g(_0)",
+        "let _1: f64 let _2: raw_pointer _2 = function_pointer c::g _1 = call c::g(_0)",
+        1,
+    );
+    let speed = mir2rs::Goal::Speed;
+    for (case, mir, roots, goal, attributes) in [
+        ("only entered", only_entered, "\"leaves\"", speed, ""),
+        (
+            "not always inline",
+            &not_always,
+            SHARED_ROOT,
+            speed,
+            "#[inline]\n",
+        ),
+        ("recursive", &recursive, SHARED_ROOT, speed, "#[inline]\n"),
+        (
+            "address taken",
+            &addressed,
+            SHARED_ROOT,
+            speed,
+            "#[inline]\n",
+        ),
+        (
+            "for size",
+            SHARED,
+            SHARED_ROOT,
+            mir2rs::Goal::Size,
+            "#[inline]\n",
+        ),
+    ] {
+        let files = crate_of_goal(FLOATS, mir, roots, goal).unwrap();
+        let [own, copies, entries] = sets(file(&files, "mir.rs"));
+        assert!(!entries.contains("fn "), "{case}: {entries}");
+        let helper = own
+            .lines()
+            .find_map(|it| {
+                it.strip_prefix("pub unsafe fn ")
+                    .filter(|it| it.contains("_g("))
+            })
+            .and_then(|it| it.split('(').next())
+            .expect(case);
+        assert!(own.contains(&format!("pick!({helper}(")), "{case}: {own}");
+        let expected = format!("{FEATURES}{attributes}pub unsafe fn {helper}(");
+        assert!(copies.contains(&expected), "{case}: {copies}");
+    }
+}
+
+/// A call from the loop would test again at each tile which way to turn it, and keep LLVM from turning several at once.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn a_loop_specializes_a_helper_that_another_caller_enters() {
+    let path = std::path::Path::new("../rattle/simd_tiles");
+    let files = mir2rs::generate(mir2rs::load(path).unwrap(), mir2rs::Goal::Speed, None).unwrap();
+    let [_, copies, entries] = sets(file(&files, "mir.rs"));
+    let (_, entry) = entries.split_once("pub unsafe fn ").unwrap();
+    let (helper, _) = entry.split_once('(').unwrap();
+    assert!(helper.ends_with("_turn"), "{helper}");
+    let calls = |own: &[String]| -> Vec<String> {
+        let calls = own.iter().filter(|it| it.starts_with("call"));
+        calls.cloned().collect()
+    };
+    // Each function of this module, by the end of its symbol.
+    let of = |all: &[(String, Vec<String>)], module: &str, name: &str| {
+        let found: Vec<_> = all
+            .iter()
+            .filter(|it| it.0.contains(module) && it.0.ends_with(name))
+            .collect();
+        assert_eq!(found.len(), 1, "{module} {name}: {found:?}");
+        found[0].1.clone()
+    };
+    let all = instructions("simd_tiles");
+    let looped = of(&all, "4avx2", "_turn_all");
+    assert_eq!(calls(&looped), [""; 0], "{looped:#?}");
+    assert!(looped.iter().any(|it| it.contains("%ymm")), "{looped:#?}");
+    let entry = of(&all, "5entry", helper);
+    assert_eq!(calls(&entry), [""; 0], "{entry:#?}");
+    let other = of(&all, "3mir", "_turned");
+    assert!(
+        calls(&other)
+            .iter()
+            .any(|it| it.contains("5entry") && it.ends_with(helper)),
+        "{other:#?}"
+    );
+
+    // What `mir2rs` wrote before, with and without a hint, still calls it from the loop.
+    let body = format!("#[inline(always)]\npub unsafe fn {helper}(");
+    assert_eq!(copies.matches(&body).count(), 1);
+    for hint in ["", "#[inline]\n"] {
+        let mut files = files.clone();
+        let mir = files.iter_mut().find(|it| it.0 == "mir.rs").unwrap();
+        let (own, avx2) = mir.1.split_once("pub mod avx2 {").unwrap();
+        let avx2 = avx2.replacen(
+            &body,
+            &format!("{FEATURES}{hint}pub unsafe fn {helper}("),
+            1,
+        );
+        mir.1 = format!("{own}pub mod avx2 {{{avx2}");
+        let looped = of(&assembly(&files), "4avx2", "_turn_all");
+        assert!(
+            calls(&looped)
+                .iter()
+                .any(|it| it.contains("4avx2") && it.ends_with(helper)),
+            "{hint:?}: {looped:#?}"
+        );
+    }
+}
+
 #[test]
 fn recursive_and_address_taken_helpers_need_their_own_features() {
     let mir = "
@@ -413,15 +591,31 @@ fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
     let folder = tempfile::tempdir().expect("a folder");
     let crate_folder = std::path::Path::new("../rattle").join(name);
     mir2rs::write(&crate_folder, folder.path(), mir2rs::Goal::Speed, None).expect("a translation");
+    compiled(folder.path())
+}
+
+/// The same of the files of a crate.
+#[cfg(target_arch = "x86_64")]
+fn assembly(files: &[(&'static str, String); 6]) -> Vec<(String, Vec<String>)> {
+    let folder = tempfile::tempdir().expect("a folder");
+    for (name, text) in files {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    }
+    compiled(folder.path())
+}
+
+/// The same of the crate in a folder.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn compiled(folder: &std::path::Path) -> Vec<(String, Vec<String>)> {
     let output = std::process::Command::new("rustc")
         .args(["--edition", "2024", "-O", "--crate-type", "lib", "--emit"])
         .args(["asm=lib.s", "lib.rs"])
-        .current_dir(folder.path())
+        .current_dir(folder)
         .output()
         .expect("it starts");
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{errors}");
-    functions(&std::fs::read_to_string(folder.path().join("lib.s")).expect("its text"))
+    functions(&std::fs::read_to_string(folder.join("lib.s")).expect("its text"))
 }
 
 /// Each function of an assembly file, with its instructions.

@@ -29,7 +29,7 @@ Non-goals: a formally verified non-x86-64 processor/weak-memory model or backend
 4. **Fork roadmap tracked in [`kixel-ai/rattle`](https://github.com/kixel-ai/rattle) (filed 2026-12-27):**
    - [`kixel-ai/rattle#10`](https://github.com/kixel-ai/rattle/issues/10) — add Linux `io_uring`, batched UDP (`sendmmsg`/`recvmmsg`), and UDP offload/metadata socket options (`UDP_SEGMENT`/GSO, `UDP_GRO`, `IP_RECVTOS`, `IP_PKTINFO`, `IP_MTU_DISCOVER`) to `std::os::linux` for native Rattle QUIC relays.
    - [`kixel-ai/rattle#11`](https://github.com/kixel-ai/rattle/issues/11) — unblock 32-bit `core`/`alloc`/`std` proofs (`AtomicTypes::wide`, `InnerIsize::MIN`, target-width `usize::BITS`) for `wasm32`/`armv7`.
-   - [`kixel-ai/rattle#12`](https://github.com/kixel-ai/rattle/issues/12) — raise/mitigate AnTT's ~3,000-function crate proof ceiling and improve prover throughput.
+   - [`kixel-ai/rattle#12`](https://github.com/kixel-ai/rattle/issues/12) — *(closed by `kixel-ai/rattle#20`)* resolved AnTT's `asm fn` crate ceiling (ordinary crates with 6,000–20,000 functions already prove at the default limit).
 
 **What is proven vs tested:** Rattle's MIR proofs remain proven by AnTT identically on `x86_64-linux` and `aarch64-linux`. The `mir2llvm`-compiled `aarch64-linux` `rattle` executable is **tested** (matching upstream's own unverified x86-64 `build/rattle`, which links unverified Rust `antt` + musl without proofs), backed by differential byte-for-byte MIR parity against `x86_64-linux`.
 

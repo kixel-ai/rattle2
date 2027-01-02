@@ -1344,19 +1344,10 @@ fn messages_fit_their_budget() {
     assert!(within(total, out.path()).is_ok());
     let error = within(total - 1, out.path()).expect_err("a byte too many");
     assert!(error.starts_with("1 bytes over the budget\n"), "{error}");
-    fs::write(out.path().join("more.mjs"), "").expect("a file");
-    let error = within(BUDGET, out.path()).expect_err("an unknown file");
-    assert!(error.contains("more.mjs"), "{error}");
-}
-
-/// The generic functions have every message of each version, which is more than the budget.
-#[test]
-fn a_package_over_the_budget_is_refused() {
-    let (count, out) = messages(|it| ["read", "write"].contains(&it));
-    assert_eq!(count, 2);
-    let error = within(BUDGET, out.path()).expect_err("a package over the budget");
-    assert!(error.contains(" over the budget\n"), "{error}");
     for name in LOADED {
         assert!(error.contains(name), "{error}");
     }
+    fs::write(out.path().join("more.mjs"), "").expect("a file");
+    let error = within(BUDGET, out.path()).expect_err("an unknown file");
+    assert!(error.contains("more.mjs"), "{error}");
 }

@@ -363,8 +363,23 @@ fn what_spans_lines_is_not_stripped() {
     for (source, why) in [
         ("f(`a\n  b`);", "line 1: a string of several lines"),
         ("f('a\\\n  b');", "line 1: a string of several lines"),
+        ("f(\"a\\\n  b\");", "line 1: a string of several lines"),
+        ("f('unclosed", "line 1: a string of several lines"),
+        ("f(`a ${1 +\n 2}`);", "line 1: a string of several lines"),
+        (
+            "f(`a ${1 // comment\n}`);",
+            "line 1: a string of several lines",
+        ),
+        (
+            "f(`a ${1 /* unclosed\n */}`);",
+            "line 1: a comment of several lines after code",
+        ),
         (
             "f(1); /* a\n  b */",
+            "line 1: a comment of several lines after code",
+        ),
+        (
+            "/* a */ f(1); /* b\n  c */",
             "line 1: a comment of several lines after code",
         ),
         (
@@ -372,8 +387,38 @@ fn what_spans_lines_is_not_stripped() {
             "line 2: code after a comment of several lines",
         ),
         ("/* a\n  b", "a comment without an end"),
+        ("/*/\n  still comment", "a comment without an end"),
+        ("const r = /unclosed", "line 1: a regex of several lines"),
+        ("const r = /[a/b", "line 1: a regex of several lines"),
     ] {
         let error = stripped(source).unwrap_err();
-        assert!(error.starts_with(why), "{error}");
+        assert!(error.starts_with(why), "{source:?}: {error}");
     }
+}
+
+#[test]
+fn stripped_handles_nested_quotes_escapes_templates_regexes_and_comments() {
+    let lines = [
+        r#"const a = "/* ` // ' \" \\";"#,
+        r#"const b = '/* ` // " \' \\';"#,
+        r#"const c = `/* ' " // \` ${"/* `"} ${`inner ${/* ` */ 1}`} end`;"#,
+        r#"const d = { x: 1 }; const e = `brace ${{ a: "/*" }.a}`; // don't use `foo` or /* or \"#,
+        r#"const r1 = /`\/\*'["/]/g;"#,
+        r#"if (ok) /foo`/*bar/.test(a);"#,
+        r#"const div = (a + b) / c; // `/*"#,
+        r#"const prop = obj.return / 2 + x++ / 3;"#,
+        r#"const half = of / 2;"#,
+        r#"const wrapped = total"#,
+        r#"/ stride;"#,
+        r#"return /['"`/*]/i;"#,
+        r#"export default /foo`/*bar/g;"#,
+        r#"f(1); /* ` ' " // */"#,
+    ];
+    let source = lines
+        .iter()
+        .map(|it| format!("\t{it}\n"))
+        .collect::<String>();
+    let expected = lines.iter().map(|it| format!("{it}\n")).collect::<String>();
+    assert_eq!(stripped(&source).unwrap(), expected);
+    assert!(stripped(SHARED).is_ok());
 }

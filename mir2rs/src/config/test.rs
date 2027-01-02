@@ -1,5 +1,5 @@
-use super::{check_new_sources, find, local_chain};
-use std::collections::BTreeSet;
+use super::{check_new_sources, find, local_chain, write_crate_cached};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 fn write(root: &Path, path: &str, text: &str) {
@@ -133,7 +133,12 @@ fn an_unlisted_source_must_match_its_folder() {
     let root = tempfile::tempdir().unwrap();
     for part in ["src", "specs", "lemmas", "proofs"] {
         let dir = root.path().join(part);
-        let check = || check_new_sources(&dir, part, &[], &BTreeSet::new());
+        let listed = HashSet::new();
+        let read_files = HashMap::new();
+        let check = || {
+            let mut of_program = Some(BTreeSet::new());
+            check_new_sources(root.path(), &dir, part, &listed, &read_files, &mut of_program)
+        };
         let (source, other) = if part == "src" {
             ("lib.rt", "Lib.antt")
         } else {
@@ -166,7 +171,19 @@ fn only_unlisted_test_proofs_are_fresh() {
     let root = tempfile::tempdir().unwrap();
     // Only the path in the crate's folder counts.
     let proofs = root.path().join("ForTests/proofs");
-    let check = || check_new_sources(&proofs, "proofs", &[], &BTreeSet::new());
+    let listed = HashSet::new();
+    let read_files = HashMap::new();
+    let check = || {
+        let mut of_program = Some(BTreeSet::new());
+        check_new_sources(
+            &root.path().join("ForTests"),
+            &proofs,
+            "proofs",
+            &listed,
+            &read_files,
+            &mut of_program,
+        )
+    };
     write(&proofs, "ForTests.antt", "");
     write(&proofs, "ForTests/Helper.antt", "");
     write(&proofs, "Impls/ForTests.antt", "");
@@ -209,4 +226,80 @@ fn library_and_models_ignore_overlapping_glob_ends() {
     let path = root.path();
     assert_eq!(config::named(path, "foo").unwrap(), path.join("other/foo"));
     assert_eq!(config::model_only_in(path).unwrap(), ["foofoo"]);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "it reads real MIR packages and writes temp dirs")]
+fn write_crate_cached_reuses_and_rebuilds_tampered_cache() {
+    let crate_dir = Path::new("../rattle/slab");
+    let tmp = tempfile::tempdir().unwrap();
+    let rs_cache = tmp.path().join("rs");
+    let out_cold = tmp.path().join("out_cold");
+    let out_warm = tmp.path().join("out_warm");
+    let out_rebuilt = tmp.path().join("out_rebuilt");
+    for dir in [&out_cold, &out_warm, &out_rebuilt] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+
+    assert!(!crate::TRANSLATOR_DIGEST.is_empty());
+    let committed = rattle_ir::proof::commit(crate_dir).unwrap();
+    write_crate_cached(
+        crate_dir,
+        committed,
+        &out_cold,
+        crate::Goal::Speed,
+        None,
+        Some(&rs_cache),
+    )
+    .unwrap();
+
+    // Cache directory must now hold exactly one entry.
+    let entries: Vec<_> = std::fs::read_dir(&rs_cache)
+        .unwrap()
+        .map(|it| it.unwrap().path())
+        .collect();
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+
+    // Warm hit writes byte-identical files.
+    let committed = rattle_ir::proof::commit(crate_dir).unwrap();
+    write_crate_cached(
+        crate_dir,
+        committed,
+        &out_warm,
+        crate::Goal::Speed,
+        None,
+        Some(&rs_cache),
+    )
+    .unwrap();
+    for name in crate::cache::EXPECTED_FILES {
+        assert_eq!(
+            std::fs::read(out_cold.join(name)).unwrap(),
+            std::fs::read(out_warm.join(name)).unwrap(),
+            "{name} differed between cold and warm cache"
+        );
+    }
+
+    // Tamper with cached mir.rs: must count as a miss, rebuild from MIR, and repair cache.
+    std::fs::write(entry.join("mir.rs"), "// tampered").unwrap();
+    let committed = rattle_ir::proof::commit(crate_dir).unwrap();
+    write_crate_cached(
+        crate_dir,
+        committed,
+        &out_rebuilt,
+        crate::Goal::Speed,
+        None,
+        Some(&rs_cache),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(out_cold.join("mir.rs")).unwrap(),
+        std::fs::read(out_rebuilt.join("mir.rs")).unwrap(),
+        "tampered cache entry must rebuild exact mir.rs"
+    );
+    assert_eq!(
+        std::fs::read(out_cold.join("mir.rs")).unwrap(),
+        std::fs::read(entry.join("mir.rs")).unwrap(),
+        "tampered cache entry must be repaired on disk"
+    );
 }

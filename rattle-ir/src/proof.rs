@@ -221,6 +221,41 @@ fn unpacked_ruzstd(packed: &[u8]) -> Option<Vec<u8>> {
     Some(json)
 }
 
+/// A crate folder whose `mir/rpkg.sha256` and sibling files have been verified once.
+/// Only [`commit`] constructs this, preserving [`VerifiedPackage`] provenance without
+/// re-hashing the `mir/` directory when callers need the digest before loading the package.
+#[derive(Clone, Debug)]
+pub struct Committed {
+    folder: PathBuf,
+    digest: String,
+}
+
+impl Committed {
+    pub fn digest(&self) -> &str {
+        &self.digest
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Loads and verifies the `.rpkg.zst` package matching this committed digest.
+    pub fn load(self) -> Result<VerifiedPackage> {
+        let bytes = json_from_digest(&store()?, &self.digest)?;
+        let package = Package::read(&bytes)?;
+        Ok(VerifiedPackage::new(package, self.digest, self.folder))
+    }
+}
+
+/// Canonicalizes `folder` and verifies its committed `mir/rpkg.sha256` and sibling files once.
+pub fn commit(folder: &Path) -> Result<Committed> {
+    let folder = folder
+        .canonicalize()
+        .map_err(|error| format!("can't canonicalize {}: {error}", folder.display()))?;
+    let digest = committed(&folder)?;
+    Ok(Committed { folder, digest })
+}
+
 /// The package of the crate in this folder.
 pub fn package(folder: &Path) -> Result<Package> {
     Ok(load(folder)?.into_package())
@@ -230,13 +265,7 @@ pub fn package(folder: &Path) -> Result<Package> {
 /// committed hash record. This is the only production constructor for the
 /// verified-package typestate.
 pub fn load(folder: &Path) -> Result<VerifiedPackage> {
-    let folder = folder
-        .canonicalize()
-        .map_err(|error| format!("can't canonicalize {}: {error}", folder.display()))?;
-    let digest = committed(&folder)?;
-    let bytes = json_from_digest(&store()?, &digest)?;
-    let package = Package::read(&bytes)?;
-    Ok(VerifiedPackage::new(package, digest, folder))
+    commit(folder)?.load()
 }
 
 /// The text of a file, or why there is none.

@@ -771,6 +771,7 @@ dependencies = [
  "rattle-ir",
  "rattle-lower",
  "serde",
+ "sha2",
  "snek-manifest",
  "tempfile",
  "toml",

@@ -1,10 +1,11 @@
 # Kernels on vectors
 
-<!-- proven: h264_transform wire_simd -->
+<!-- proven: h264_transform simd_tiles wire_simd -->
 | Claim | How we know |
 |---|---|
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [in detail](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [in detail](#kernels-on-vectors) |
+| [`simd_tiles`](#avx2-and-fma-in-a-build-for-any-x86-64), which only exists to test and measure leaf dispatch, turns each whole tile of 8 by 8 bytes as its contract says and leaves the rest | **Proven** by Rattle, about its MIR. Its Rust is only tested |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [in detail](#kernels-on-vectors) |
 <!-- /proven -->
 
@@ -97,7 +98,47 @@ For parsers, use `avx2 = "leaves"`. The call to the first function with a SIMD l
 
 To move the check outside a loop, add `avx2-roots = ["crate_name::path::to_loop"]` beside `avx2 = "leaves"`. Each path must name a function reached from an eligible export that itself reaches SIMD or a `mul_add`. Other paths still pick at their first SIMD use. In a library of several crates, each module keeps its crate's mode.
 
-Check for [shared leaves](mir2rs-h264-decode.md#3-generated-code) when measuring a root. If another path dispatches directly to an always-inline helper, the AVX2 root can end up calling that helper on every iteration.
+**A root still inlines an `#[inline(always)]` helper that other paths pick directly.** rustc refuses `inline(always)` on a function with features of its own, so in a speed build `mir2rs` writes such a helper as two functions: a body, which its AVX2 callers inline, and an entry with the features, which the choice calls and which only forwards to the body. With one function the root called the helper on every iteration, [as H.264's deblocking did](mir2rs-h264-decode.md#3-generated-code). A helper stays one function if it is recursive, its address is taken or no AVX2 code calls it directly.
+
+[`simd_tiles`](../rattle/simd_tiles/src/main.rt) measures this. It turns tiles of 8 by 8 bytes, in a loop that is a root and always turns clockwise, and by an export that takes the direction:
+
+| AVX2 picked as it runs, on a Core Ultra 7 270K Plus | One function | Body and entry | By hand |
+|---|---:|---:|---:|
+| Loop over 1 tile, instructions | 130 | 122 | 620 |
+| Loop over 3 tiles | 278 | 240 | 1,808 |
+| Loop over 64 tiles | 4,792 | 3,423 | 38,042 |
+| One tile, clockwise | 154 | 153 | 623 |
+| One tile, the other way | 172 | 171 | 558 |
+| Loop over 1 tile, ns | 8.9 | 6.0 | 16.9 |
+| Loop over 3 tiles | 11.3 | 8.7 | 48 |
+| Loop over 64 tiles | 212 | 156 | 1,016 |
+
+The loop over 64 tiles took 26% less time. The other export took between 11 and 17 ns with both translators, too noisy to tell a difference. The split cost 1,888 bytes in the x86-64 speed build. The size goal never splits, and only x86-64 has a choice of registers.
+
+Here and below, before → after compares the same MIR translated without and with the split. A single figure holds for both. The linked size is the `.text` of a program that calls both exports, or the whole module on wasm32.
+
+| Build | Loop over 1, 3 and 64 tiles | One tile, clockwise and the other way | Linked bytes, before → after |
+|---|---:|---:|---:|
+| x86-64, AVX2 | above | above | 247,267 → 249,155 |
+| x86-64, AVX2, size goal, instructions | 307, 783, 15,301 | 348, 339 | 243,203 → 243,203 |
+| x86-64, SSE2 as it runs, instructions | 334, 657, 10,109 | 386, 384 | the same program |
+| x86-64, SSE2 as it runs, size goal, instructions | 658, 1,870, 38,836 | 695, 686 | the same program |
+| ARM64, NEON, Neoverse-V3, ns | 20.8, 55.6, 1,111 | 10.3, 9.6–9.8 | 217,328 → 217,328 |
+| ARM64, NEON, size goal, ns | 35.10 → 35.12, 99.25 → 99.30, 2,073 → 2,074 | 37.85 → 37.87, 37.39 → 37.38 | 215,248 → 215,248 |
+| wasm32, `simd128`, host instructions | 430, 1,208, 24,937 | 375, 384 | 30,094 → 30,094 |
+| wasm32, `simd128`, size goal, host instructions | 1,260, 3,704, 78,246 | 1,285, 1,278 | 28,925 → 28,925 |
+
+For the NEON size goal and both wasm32 goals we alternated the two builds five times on shared hosts. We kept rustc at `-Copt-level=3` even when asking `mir2rs` for size. Swole timed [`tiles`](../generated/simd_tiles/benches/tiles.rs) on the Neoverse-V3. On a Ryzen 9 9950X, [as for the other kernels](https://github.com/kixel-ai/snek/blob/e3bb05c4e5231b0ebcc2fb7fb08e004793a52370/mir2rs/tests/simd_bench.sh), we precompiled the same benchmarks for `wasm32-wasip1` with Wasmtime 51.0.1. We used `perf stat` to count the extra user cycles and instructions when doubling the calls from 2 million to 4 million, or 100,000 to 200,000 for 64 tiles, on one CPU.
+
+| Median per call (range), before → after | NEON, size, ns | `simd128`, speed, cycles | `simd128`, size, cycles |
+|---|---:|---:|---:|
+| Loop over 1 tile | 35.10 (35.08–35.14) → 35.12 (35.10–35.15) | 72 (61–82) → 65 (61–92) | 325 (261–373) → 306 (229–345) |
+| Loop over 3 tiles | 99.25 (99.23–99.31) → 99.30 (99.28–99.44) | 207 (175–218) → 194 (176–195) | 864 (781–1,001) → 838 (799–908) |
+| Loop over 64 tiles | 2,073 (2,071–2,075) → 2,074 (2,072–2,077) | 3,806 (3,649–4,158) → 3,739 (3,653–3,918) | 17,995 (16,086–26,879) → 18,663 (14,193–22,284) |
+| One tile, clockwise | 37.85 (37.84–37.86) → 37.87 (37.83–37.87) | 72 (65–87) → 76 (65–91) | 304 (243–359) → 262 (256–374) |
+| One tile, counterclockwise | 37.39 (37.33–37.40) → 37.38 (37.35–37.92) | 72 (64–96) → 71 (64–83) | 296 (238–343) → 339 (185–355) |
+
+Every pair of ranges overlaps. The NEON medians moved by less than 0.1%. Even the 14% swings in the wasm32 medians are consistent with noise. The NEON benchmark executable and each precompiled wasm32 module were byte-identical before and after.
 
 An x86-64 build with SSSE3 can look up bytes in a register. SSE4.1 adds 32-bit integer multiplication, signed byte and unsigned 16-bit min/max, signed and unsigned 32-bit min/max and 64-bit equality. The compiler's target features select these instructions without any more runtime copies.
 

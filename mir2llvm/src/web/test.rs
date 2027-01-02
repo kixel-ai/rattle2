@@ -51,6 +51,7 @@ fn a_ghost_does_not_hide_public_fields() {
         derives: Vec::new(),
         docs: Vec::new(),
         drop: None,
+        equality: None,
         is_derived_drop: false,
         is_non_exhaustive: false,
         c_order: Vec::new(),
@@ -81,6 +82,7 @@ fn a_non_exhaustive_value_is_refused_but_an_opaque_handle_is_allowed() {
         derives: Vec::new(),
         docs: Vec::new(),
         drop: None,
+        equality: None,
         is_derived_drop: false,
         is_non_exhaustive: true,
         c_order: Vec::new(),
@@ -195,6 +197,8 @@ fn only_an_llc_that_gets_simd128_right_may_be_used() {
     unknown(asks(fixed, ""));
     unknown(ask(&|| foreign("false"), "", folder.path()));
     unknown(ask(&|| foreign("/there/is/none"), "", folder.path()));
+    // Only the two assembly fixtures survive success, refusal and probe errors.
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
 }
 
 /// Another `llc` behind the same name or link is another one.

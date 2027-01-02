@@ -48,6 +48,8 @@ pub struct Tester<'a> {
     pub is_arm_linux: bool,
     /// Tests that run at once on a target. Most have threads of their own.
     pub lanes: usize,
+    /// Miri's interpreters that run at once on a target. Only one target of Miri runs at a time.
+    pub interpreters: usize,
 }
 
 /// How Cargo builds, besides what the target says.

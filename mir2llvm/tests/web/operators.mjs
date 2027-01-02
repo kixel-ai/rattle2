@@ -1,4 +1,5 @@
 // Calls each function of a module that has one for each operator of each type, and compares it with `BigInt`. What doesn't fit has to trap.
+import { describe } from "../shared.mjs";
 
 const bitsOf = (type) => (/size$/.test(type) ? 32 : Number(type.slice(1)));
 const isSigned = (type) => type.startsWith("i");
@@ -52,8 +53,9 @@ function wanted(op, type, [a, b], from) {
 
 export async function operators({ folder }, host) {
 	// The binding gives up on a module that trapped, so this calls the exports themselves.
-	const { instance } = await WebAssembly.instantiate(await host.bytes(folder + "/index.wasm"));
-	const { functions } = JSON.parse(await host.text(folder + "/index.json"));
+	const wasm = await host.bytes(folder + "/index.wasm");
+	const { instance } = await WebAssembly.instantiate(wasm);
+	const { functions } = await describe(wasm);
 	const { memory, allocate, ...own } = instance.exports;
 	const [result, ...places] = [0, 1, 2].map(() => allocate(16, 16));
 	const wide = (at) => new BigUint64Array(memory.buffer, at, 2);

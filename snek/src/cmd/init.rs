@@ -20,11 +20,6 @@ const KEYWORDS: [&str; 56] = [
     "while", "yield", "yeet",
 ];
 
-/// The crates in Rattle's own `library/`.
-const LIBRARY: [&str; 9] = [
-    "access", "alloc", "arena", "bump", "core", "global", "heap", "os", "std",
-];
-
 /// The crate's name if the folder's own gives none.
 const FALLBACK: &str = "hello";
 
@@ -222,14 +217,7 @@ fn settle(words: &Init, name: &str) -> Result<(String, bool)> {
                 {
                     return true;
                 }
-                let mut candidate = Some(inside);
-                while let Some(path) = candidate {
-                    if pattern.matches(path) {
-                        return true;
-                    }
-                    candidate = path.rsplit_once('/').map(|(parent, _)| parent);
-                }
-                false
+                pattern.contains(inside)
             })
         });
         ensure!(
@@ -266,7 +254,7 @@ fn check_new(name: &str) -> Result<()> {
         "a crate's name starts with a letter, unlike `{name}`"
     );
     ensure!(
-        !KEYWORDS.contains(&name) && !LIBRARY.contains(&name) && !bundle::is_taken(name),
+        !KEYWORDS.contains(&name) && !bundle::is_taken(name),
         "`{name}` is a word or a crate of Rattle or snek, so no new crate can have that name"
     );
     Ok(())

@@ -2,12 +2,12 @@
 
 ## Goal
 
-Once `moq-dev/moq` owns `moq_jitter` and `jitter_{clock,engine,steer,store}` as native Rattle for `rs/moq-mux` ([`moq-dev/moq#14983`](https://github.com/moq-dev/moq/issues/14983), narrowed in `moq-dev/moq#14990` to `quest/0.23.x/rattle-moq-jitter.md`; `js/hang` decoupled behind [the web backend cutover](/docs/mir2llvm.md#for-the-web)), delete `rattle/moq_jitter`, `rattle/jitter_{clock,engine,steer,store}`, `generated/moq_jitter`, and the jitter half of [`parity/mux`](/parity/mux) + `just/parity.just` (`mux-tests`) from `snek`. (`rangemap` is already owned on `moq-dev/moq` `main` and handled in [`/quest/m14/retire-graduated-moq-foundations.md`](/quest/m14/retire-graduated-moq-foundations.md); `moq_mux_core`, `moq_mux_fmp4`, `mux_*`, `av1_sequence`, `mux/` (`rattle-mux`), `parity/av1`, `[upstream.moq.pins].mux`, and the fMP4 half of `parity/mux` stay in `snek` until Wave 2 graduation.)
+Once `moq-dev/moq` owns `moq_jitter` and `jitter_{clock,engine,steer,store}` as native Rattle for `rs/moq-mux` ([`moq-dev/moq#14983`](https://github.com/moq-dev/moq/issues/14983), narrowed in `moq-dev/moq#14990` to `quest/0.23.x/rattle-moq-jitter.md`; `js/hang` decoupled behind [the web backend cutover](/docs/mir2llvm.md#for-the-web)), delete `rattle/moq_jitter`, `rattle/jitter_{clock,engine,steer,store}`, `generated/moq_jitter`, and the jitter half of [`parity/mux`](/parity/mux) + `just/parity.just` (`mux-tests`) from `snek`. (`rangemap` is already owned on `moq-dev/moq` `main` and handled in [foundation audit in PR #917](https://github.com/kixel-ai/snek/pull/917); `moq_mux_core`, `moq_mux_fmp4`, `mux_*`, `av1_sequence`, `mux/` (`rattle-mux`), `parity/av1`, `[upstream.moq.pins].mux`, and the fMP4 half of `parity/mux` stay in `snek` until Wave 2 graduation.)
 
 ## Plan
 
 Decided 2027-01-01 (maintainer, `/quest-plan` vision backlog audit):
-- ✅ Narrow this quest from `moq_mux_core` + `rangemap` + `moq_jitter` to `moq_jitter` + `jitter_*` alone to match [`moq-dev/moq#14983`](https://github.com/moq-dev/moq/issues/14983)'s narrowed `rattle-moq-jitter.md` scope (moving `rangemap` to [`/quest/m14/retire-graduated-moq-foundations.md`](/quest/m14/retire-graduated-moq-foundations.md) since `moq-dev/moq` already owns it on `main`).
+- ✅ Narrow this quest from `moq_mux_core` + `rangemap` + `moq_jitter` to `moq_jitter` + `jitter_*` alone to match [`moq-dev/moq#14983`](https://github.com/moq-dev/moq/issues/14983)'s narrowed `rattle-moq-jitter.md` scope (moving `rangemap` to [foundation audit in PR #917](https://github.com/kixel-ai/snek/pull/917) since `moq-dev/moq` already owns it on `main`).
 
 Steps once native-Rattle `moq_jitter` lands on `moq-dev/moq` `main`:
 

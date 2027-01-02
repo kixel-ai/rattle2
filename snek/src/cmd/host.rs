@@ -3,8 +3,15 @@
 use super::super::*;
 use snek::manifest::RootExt as _;
 
-pub(crate) fn list(program: Option<String>) -> Result<ExitCode> {
-    let manifest = Repo::find()?.manifest()?;
+pub(crate) fn list(program: Option<String>, stale: bool) -> Result<ExitCode> {
+    let repo = Repo::find()?;
+    let manifest = repo.manifest()?;
+    if stale {
+        for (name, _) in affected::stale_programs(&repo, &manifest)? {
+            println!("{name}");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let lines: Vec<_> = match program {
         Some(it) => manifest
             .chain(manifest.folder(&it)?)
@@ -31,7 +38,7 @@ pub(crate) fn toolchain(selection: Selection) -> Result<ExitCode> {
     if is_installing {
         runner::install(&pins, &store)?;
     }
-    if let Some(warning) = selection.unverified(is_native()) {
+    if let Some(warning) = selection.unverified() {
         eprintln!("{warning}");
     }
     if cfg!(target_os = "macos") && !has_sdk("xcrun") {
@@ -66,6 +73,34 @@ fn has_sdk(xcrun: &str) -> bool {
         .arg("--show-sdk-path")
         .output();
     found.is_ok_and(|it| it.status.success())
+}
+
+/// The checkout can be newer than either the ARM64 bundle or SNEK_BIN.
+/// Require the embedded sources to match the checkout before using the normal
+/// helper plan, which checks the bundle and builds a native tool when stale.
+pub(crate) fn stage_printers(
+    selection: &Selection,
+    expected: [snek::Digest; 2],
+    out: &Path,
+) -> Result<ExitCode> {
+    for (name, hash) in bundle::PRINTING.into_iter().zip(expected) {
+        ensure!(
+            repo::helper_source_hash(name)? == hash,
+            "snek was built from different {name} sources"
+        );
+    }
+    let host = Host::with(Repo::find()?, Policy::Reuse, selection, false, false)?;
+    let tools = host.printing_tools(Policy::Reuse)?;
+    for name in bundle::PRINTING {
+        let digest = tools
+            .hosted_helpers
+            .get(name)
+            .with_context(|| format!("host has no native {name} helper"))?;
+        let path = out.join(name);
+        host.copy_out(&Older::default(), *digest, &path, true)?;
+        repo::ensure_host_arch(name, &path)?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 pub(crate) fn pins(name: Option<String>) -> Result<ExitCode> {

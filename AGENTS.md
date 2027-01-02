@@ -12,7 +12,8 @@
 
 # Architecture
 
-`mirtext` → `rattle-ir` → `rattle-lower` → `mir2llvm`/`mir2rs`; Rattle's `x86-model` compiles verified x86-64.
+`mirtext` → `rattle-ir` → `rattle-lower` → `mir2llvm`/`mir2rs`; Rattle's built-in `x86-model` backend compiles verified x86-64 Linux executables.
+- **Platforms (do not treat Rattle as x86-64-only):** `snek prove`/`check` run natively on x86-64 Linux, ARM64 Linux, and ARM64 macOS over 64-bit MIR. `mir2llvm` compiles portable 64-bit MIR to native FFI libraries (64-bit Linux/Apple/Android/Windows x64 & ARM64), `wasm32` (`snek js`, using runtime 32-bit overflow checks since Rattle's proof covers 64-bit MIR), and hosted executables (x86-64/ARM64 Linux, ARM64 macOS; Windows hosted executables tracked in `#940`); `mir2rs` targets Rust crates. Rattle's built-in `x86-model` backend (`asm fn`, native `[foreign]` image verdicts, x86-64 default executables), `std`'s Linux syscall layer, and whole-program verdicts/MIR attestations (`x86_64-linux`/`sysv`) remain tied to the 64-bit Linux model.
 `snek_runner` checks certificates; `mir2llvm-tv`, `mir2llvm-fuzz`, and `snek-ffi-fuzz` check translation; `snek-release`/`snek-semver` gate releases. Run `just` for recipes.
 
 # Writing Rattle & AnTT
@@ -22,7 +23,7 @@ Lock permanent runtime/kernel crates with `specs/Allows.antt` and `proofs/Guaran
 
 # Development
 
-- Before pushing: `just fix`, then `nix develop --command quest gate just ci` (diff-scoped; `--all` for shared toolchain/infra).
+- Before pushing: `just fix`, then `nix develop --command just ci` (diff-scoped; `--all` for shared toolchain/infra).
 - After editing `rattle/`: `just mir --upload CRATE` proves it, updates `rattle/CRATE/mir/`, and uploads to `mir-url`.
 - `rattle/` holds only permanent toolchain/runtime/fixture crates, no new shadow ports. Put `**Proven**` claims between `<!-- proven -->` marks and run `just docs`.
 - Quests: before any work, run and follow `quest context` (without `quest`, read https://github.com/kixel-ai/quest/blob/main/docs/context.md), unless this session already holds its rules.

@@ -1093,21 +1093,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rangemap"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
- "rangemap 1.10.0",
- "record",
-]
-
-[[package]]
-name = "rangemap"
-version = "1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
-
-[[package]]
 name = "rattle-fixtures"
 version = "0.0.0"
 dependencies = [
@@ -1545,6 +1530,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
+name = "simd_tiles"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "swole",
+]
+
+[[package]]
 name = "siphasher"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1633,6 +1627,7 @@ dependencies = [
 name = "snek-manifest"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
  "sha2",
  "toml",
@@ -1679,6 +1674,7 @@ name = "snek-semver"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "serde_json",
 ]
@@ -1689,6 +1685,32 @@ version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "snek_archive"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "flate2",
+ "mir2rs",
+ "record",
+ "roxmltree",
+ "semver",
+ "sha1",
+ "tar",
+ "zip",
+]
+
+[[package]]
+name = "snek_json"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "serde",
+ "serde_json",
+ "swole",
 ]
 
 [[package]]
@@ -1721,6 +1743,27 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "record",
+]
+
+[[package]]
+name = "snek_toml"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "toml",
+ "toml_edit",
+]
+
+[[package]]
+name = "snek_zstd"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "ruzstd",
+ "swole",
+ "zstd",
 ]
 
 [[package]]

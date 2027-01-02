@@ -71,7 +71,7 @@ def main():
         print(f"{asked.crates} crates, {steps} steps in the cache")
         seen = set()
         for snek in asked.snek:
-            for kept in [root / "cache/snek/seen", root / "checkout/.tmp/snek/seen"]:
+            for kept in [store / "seen", root / "checkout/.tmp/snek/seen"]:
                 kept.unlink(missing_ok=True)
             first, said = run(snek, "status")
             times = [run(snek, "status")[0] for _ in range(asked.runs if first < 10 else 0)] or [first]

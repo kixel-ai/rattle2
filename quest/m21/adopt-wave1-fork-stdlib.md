@@ -4,7 +4,7 @@
 
 ## Goal
 
-Make the default runner paths hardware-enabled, adopt `core`'s exact `sha256_rounds` / `sha256_schedule` operations in [`rattle/sha256`](/rattle/sha256), prove their FIPS 180-4 equivalence, and measure a faster compiler check on `x86_64` and `aarch64`. x86-64 currently decides with the Rattle-native runner, so its fork backend must gain SHA-NI lowering or the default must deliberately switch to a hardware-enabled `mir2llvm` runner. ARM64 currently decides with the Rust bootstrap, while its `mir2llvm` runner is comparison-only, so a SHA2-enabled hosted runner must become the default before claiming an ARM64 end-to-end gain.
+Make the default runner paths hardware-enabled, adopt `core`'s exact `sha256_rounds` / `sha256_schedule` operations in [`rattle/sha256`](/rattle/sha256), prove their FIPS 180-4 equivalence, and measure a faster compiler check on `x86_64` and `aarch64`. x86-64 currently decides with the Rattle-native runner, so its fork backend must gain SHA-NI lowering or the default must deliberately switch to a hardware-enabled `mir2llvm` runner. ARM64 uses the hosted runner by default. Measure the SHA2 change on that path.
 
 The fork pin from [`kixel-ai/rattle#2`](https://github.com/kixel-ai/rattle/issues/2), its `x86_64-linux` and `aarch64-linux` bundles, and their `mir/sources.sha256` entries are already landed by this branch.
 
@@ -13,16 +13,15 @@ Non-goals: lowering or adopting uncalled ops (`carryless_mul`, bit ops), a 32-bi
 ## Plan
 
 Decided 2026-12-31 (maintainer, `/quest-back` for draft PR [#824](https://github.com/kixel-ai/snek/pull/824)):
-- ✅ Close draft PR `#824` and gate this quest behind [`unify-snek-runner-and-retire-rust-decider.md`](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) and [`authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) so ARM64 hosted `snek_runner` default claims and 5-trial hardware-path speedup measurements are achievable cleanly (rejected: splitting out unmeasured `rattle/sha256` fork-op proofs ahead of the runner cutover; continuing to iterate `#824` before hosted/foreign runner claims exist).
+- ✅ Close draft PR `#824` and gate this quest behind [the three-host runner](https://github.com/kixel-ai/snek/pull/913) and [`authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) so ARM64 hosted `snek_runner` default claims and 5-trial hardware-path speedup measurements are achievable cleanly (rejected: splitting out unmeasured `rattle/sha256` fork-op proofs ahead of the runner cutover; continuing to iterate `#824` before hosted/foreign runner claims exist).
 
-- **Backend paths:** update the x86-64 Rattle-native default or explicitly switch it to a SHA-NI-enabled `mir2llvm` runner. Make the ARM64 SHA2-enabled hosted runner the default decision path instead of leaving it comparison-only. Use explicit target selection and refuse unsupported features.
+- **Backend paths:** update the x86-64 Rattle-native default or explicitly switch it to a SHA-NI-enabled `mir2llvm` runner. Enable SHA2 in the default ARM64 hosted runner. Use explicit target selection and refuse unsupported features.
 - **SHA-256:** replace the scalar `rattle/sha256` loops with the fork operations once the backend is available, prove equivalence against FIPS 180-4, and regenerate all dependent MIR packages.
 - **Measurement:** run five alternating A/B trials with matched compiler bytes and split states on both Linux architectures. Report medians, ranges, hardware evidence, and the runner's end-to-end contribution.
 - **Verification:** Rattle proves the 64-bit MIR. Differential parity of `rattle/sha256`, the `mir2rs` / `mir2llvm` SHA-NI/SHA2 paths, and the runner is tested against Rattle's MIR interpreter. Full `just ci` is tested on `azure-arm` and `azure-x64`.
 
 ## Required
 
-- [Unify snek_runner across all proving hosts and retire duplicate Rust planning](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - makes hosted `snek_runner` the unified default path on ARM64 Linux
 - [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - enables conditional `verdict --mir` hosted/foreign claims on ARM64 without x86-64 `--image`
 
 ## Related

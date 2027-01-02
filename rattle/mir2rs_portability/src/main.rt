@@ -2,6 +2,7 @@
 
 #![total]
 
+pub mod equality;
 pub mod lent;
 
 use arena::{Arena, Bump, local};

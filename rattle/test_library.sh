@@ -32,7 +32,7 @@ mkdir -p "${library%/*}" "$work/one/rattle/corpus"
 for shared in roots "$RATTLE_COMMIT/src"; do ln -s "$real/rattle/$shared" "$work/cache/snek/rattle/$shared"; done
 cp -a --reflink=auto "$STDLIB" "$library"
 chmod -R u+w "$library"
-if [ "$(uname -m)" = x86_64 ]; then cp -r "$real/runners" "$work/cache/snek/"; fi
+cp -r "$real/runners" "$work/cache/snek/"
 cp snek.toml "$work/one"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
 cd "$work/one"

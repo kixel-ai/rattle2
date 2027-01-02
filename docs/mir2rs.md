@@ -225,20 +225,21 @@ Rattle's proof covers the 64-bit MIR. The translation, the 32-bit layouts and bi
 
 ### Size
 
-What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, by `just size`:
+Private `mir.rs` keeps one statement per line for `snek rs inspect`. It omits indentation and the list of every generic instance that shares a body. `mir.map` records the MIR paths. Unit locals carry no data, so calls that produce them run as statements. Size and alignment queries use constants selected for the [target layout](#target-layouts).
 
-| | Before, and gzipped | Now, and gzipped | What it ports, and gzipped |
-|---|---|---|---|
-| [`moq_wire`](../rattle/moq_wire/README.md#wire-codecs) | 449,104 and 157,326 | 411,603 and 145,351 | 1,099,175 and 278,737 |
-| [`moq_route`](../rattle/moq_route/README.md#routes) | 1,192,263 and 369,617 | 831,062 and 249,822 | 941,583 and 344,548 |
-| [`rangemap`](../rattle/rangemap/README.md#ranges) | 88,794 and 23,336 | 47,095 and 15,836 | 68,955 and 19,337 |
-| [`wait`](../rattle/wait/README.md#waiting-in-rust), with a channel | 7,936 and 3,616 | 7,876 and 3,597 | 15,989 and 6,042 |
-| [`slab`](../rattle/slab/README.md#slabs), its store | 6,647 and 3,016 | 6,639 and 3,023 | 2,909 and 1,286 |
+What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes, measured by `just size` with rustc 1.100.1.
 
-At `"s"`, `moq_wire` went from 501,300 to 466,063, `moq_route` from 1,310,905 to 1,001,784, and `rangemap` from 67,225 to 51,846. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes. What `moq_route` was before is a port of an older `kixel-net`, which these two changes took to 763,378.
+| | Translated | Gzipped | Original | Gzipped |
+|---|---:|---:|---:|---:|
+| [`moq_wire`](../rattle/moq_wire/README.md#wire-codecs) | 437,378 | 153,659 | 1,095,234 | 277,630 |
+| [`moq_route`](../rattle/moq_route/README.md#routes) | 835,290 | 256,713 | 941,460 | 344,662 |
+| [`wait`](../rattle/wait/README.md#waiting-in-rust), with a channel | 8,004 | 3,630 | 15,989 | 6,038 |
+| [`slab`](../rattle/slab/README.md#slabs), its store | 7,268 | 3,315 | 2,909 | 1,286 |
+
+At `"s"`, the translations of `moq_wire`, `moq_route` and `rangemap` add 483,832, 1,001,521 and 53,746 bytes. moq's side of `moq_wire` also describes each message for its fuzzer, so it is larger than it has to be. Both sides of `moq_route` run the scripts that test it, which are part of these sizes.
 
 - **Instances can share storage types and functions at any optimization level.** [`rattle-lower`](../rattle-lower/src/mono/share.rs) compares storage fields, resolved operations and all three layouts before emitting Rust. It splits groups with different callees until the groups stop changing, including recursive calls. Bodies that take function or table addresses, compare types, dispatch through tables or open witnesses stay separate. Each addressed instance keeps its own out-of-line entry, which both the ordinary and AVX2 sets use.
-- **Functions that ask for the size or alignment of different types with equal layouts are written once for 32-bit targets only.** There the others are aliases of the first. 64-bit targets keep one for each type, as sharing them made two of `moq_route`'s ARM64 benchmarks up to 1.2% slower.
+- **32-bit builds can alias functions that ask about different types when the answer varies by ABI but matches across the two types on every ABI.** Queries that give one constant on every target keep their separate type keys. [Sharing those too](https://github.com/kixel-ai/snek/pull/966) saved 2,394 bytes in `moq_route` at `"z"` but added 179 in `wait`, 54 in `slab` and 79 in `moq_wire`. On 64-bit targets, sharing them slowed `moq_route`'s `moved` benchmark by 1.6% on ARM64, so these targets keep one function per type.
 - **At `"s"` and `"z"`, `#[inline(always)]` becomes `#[inline]`.** Rattle's `BTreeMap` has it on what each caller would then have a copy of. In wasmtime, moq's codecs then take 18% longer. Level 3 keeps it, also for one crate by `[profile.release.package.NAME]`, and there `swole` counts the same instructions as before, within 0.3%.
 
 A `BTreeMap` still has code of its own for each size of key and value. Checking arithmetic, which Rattle proved only for 64 bits, is another sixth of `moq_wire`.
@@ -269,6 +270,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | The name of a parameter, and each doc comment | [The same](#names-and-docs) |
 | `TryFrom` and `From` for a type of the crate | The same. For a type of another crate, export a function that calls it |
 | `From` and `TryFrom` for a type of the crate, from one of another crate that no export has | Not written, as Rust has no such type |
+| `PartialEq` and `Eq` on an opaque handle | [Numeric or translated equality](#plain-structs) when eligible |
 | Any other `impl` of a trait, such as `Display` | Not written, but for the derives of a [plain struct](#plain-structs) or an enum |
 | A generic function or a trait whose laws a proof uses | Refused |
 
@@ -329,10 +331,14 @@ let mut message = boundary::Message::new("track", [1, 2, 3, 4]);
 message.body = vec![5, 6]; // Rust's block
 message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
+let number = message.number();
+let shared = std::sync::Arc::new(message);
+assert_eq!(shared.number(), number);
 ```
 
 - **It has nothing to hide**, so anyone can make one, and each binding can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
+- **An opaque handle can implement `PartialEq`.** For a `Copy` handle of integers and booleans with derived equality, Rust compares the fields individually and hashes them if no part has a custom `Hash`. Otherwise it calls the [recorded](proving.md#the-package-of-a-crate) Rattle comparison on two shared addresses, which may be the same. Rust adds `Eq` only if Rattle implements it for all lifetimes. This lets a record of handles derive equality while a handle around a float can still compare unequal to itself. Translated comparisons supply no `Hash` and add nothing to [foreign bindings](snek-ffi.md).
 - **An opaque handle implements `Debug` by its exported Rust type name alone.** Its private fields never appear in the formatting, and this Rust-only trait does not add an FFI `debug` method.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct is converted field by field.
 
@@ -397,7 +403,8 @@ let own: views::Entry = entry.try_to_owned()?;    // fallible copy, with partial
 - **Each field is a method** with the field's name, or `field0` and so on for those without one. It gives a number, an `Option` or a tuple by value, and the rest where it is: `&[E]`, `&str`, `&F` of what has [one layout](#one-layout), and an `FRef` of any other struct. An enum without a block is a copy.
 - **A list whose items Rust has in another way**, such as a `Vec<String>` or a `[Option<u16>; 3]`, is an iterator that also has `len` and `get`, and reads an item when you ask for it.
 - **The view of an enum with a `Vec` or a `String` is an enum**, whose variants have views of their fields.
-- **A `&self` method of a struct is there on its view**, with nothing to convert. `T` itself has it too if that takes [a few words](#what-lasts-for-one-call) and its result borrows nothing.
+- **A `&self` method on a view can also be called on an owned `T` or `Arc<T>`** when the receiver can be [lent for one call](#what-lasts-for-one-call) and its result borrows nothing. For example, `Message::number` borrows the buffers of both `Vec<u8>` and `Vec<Sample>`. The wrapper builds temporary MIR headers on the stack. It neither clones the buffers nor converts their elements.
+- **Every vector element must have [one layout](#one-layout) for that loan.** In `Entry.items: Vec<Item>`, an `Item` contains a Rust `String`, so `EntryRef::number` stays on the view. Exporting the method alone fails with the field name and vector type. For a bounded collection, an inline array such as `[Option<Item>; 7]` lets the wrapper borrow each string buffer.
 - **`to_owned` copies it all.** It is there if Rust's `T` is `Clone`. `try_to_owned` performs the
   same copy with `try_reserve_exact` for every `Vec` and `String`, returning
   `std::collections::TryReserveError` while dropping any elements already built.
@@ -473,6 +480,7 @@ std::thread::scope(|scope| {
 | A type is `Send` or `Sync` where Rust says so | By Rattle's compiler, from the type's fields. An `unsafe impl` of it is **proven**. A type that gets neither from there has neither in Rust |
 | `mirtext` copies that, and what each reference leads to, from [the compiler's file](../rattle/mirtext/src/checked.rt), and `mir2rs` writes the right wrapper | **Tested**: the same operations [from safe Rust](../generated/boundary/tests/owned.rs) and in Rattle's interpreter agree on [its inputs](../rattle/boundary/mir/cases.txt), with threads, and for leaks and double frees |
 | A lifetime of an opaque type varies as [the package](proving.md#the-package-of-a-crate) says | Rattle's logic has that variance **proven**, for 64-bit MIR. That Rust's type varies no more is **tested**: [rustc takes or refuses each kind](../mir2rs/tests/variance.rs) |
+| Opaque comparisons agree with Rattle, including aliased borrows and NaNs | **Tested** by [interpreter replay](../generated/mir2rs_portability/tests/equality.rs) and [Rust trait bounds](../mir2rs/tests/equality.rs) |
 | An opaque handle's `Debug` output contains only its exported Rust type name | **Tested**: [mir2rs's boundary tests](../mir2rs/tests/refuse.rs) cover aliases, lifetimes and values containing opaque fields. [snek-ffi's collector test](../snek-ffi/src/collect/test.rs) checks that its API is unchanged |
 | An opaque type is `RefUnwindSafe` only if nothing that it owns can change through a `&` | **Tested**: [a walk of its MIR](../rattle-ir/src/unwind.rs), and [rustc takes or refuses each kind](../mir2rs/tests/unwind.rs) |
 
@@ -480,7 +488,7 @@ A panic of Rust's own between two calls can leave a value half changed only if a
 
 - An `UnsafeCell`, which `Cell`, `RefCell`, `Mutex`, `RwLock`, `OnceLock` and the atomics have, or an `Rc`, an `Arc` or a `dyn`.
 - A pointer, a function or a reference to one value. MIR has the same address for a `&u32` and a `&Cell<u32>`, so it refuses both. `&[T]` and `&str` are fine, and so are the library's `Box`, `Vec`, `String`, `VecDeque`, maps and sets, if their elements, allocators and hashers are.
-- A public type with an `Owns` of its own, or a type that holds itself.
+- A public or private type with an `Owns` of its own, or a type that holds itself.
 
 A private field can take it away, so `snek-semver` calls that `lost RefUnwindSafe`, which is breaking for `snek release`. `snek ffi` ignores it, as no other language can see it.
 

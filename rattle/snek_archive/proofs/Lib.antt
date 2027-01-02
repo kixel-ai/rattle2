@@ -1,0 +1,4 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Guarantee
+pub from Guarantee use default_tactic

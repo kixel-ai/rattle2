@@ -54,6 +54,11 @@ impl<F: Feature> Features<F> {
             .map_or(0, |at| 1 << at)
     }
 
+    /// The place of each in [`Feature::ALL`], as a bit.
+    pub(crate) fn bits(self) -> u32 {
+        self.bits
+    }
+
     pub fn has(self, it: F) -> bool {
         self.bits & Self::bit(it) != 0
     }
@@ -292,6 +297,24 @@ impl Processor {
         match self {
             Processor::X64(cpu, own) => own.text(cpu.features()),
             Processor::Arm64(cpu, own) => own.text(cpu.features()),
+        }
+    }
+
+    /// The least processor of the architecture, with the same features on our lists. LLVM takes a named one to have more than those,
+    /// such as AVX-512 or LSE, which no test at a program's start could know of.
+    #[must_use]
+    pub fn over_baseline(self) -> Self {
+        match self {
+            Processor::X64(_, own) => Processor::X64(X64Cpu::Baseline, own),
+            Processor::Arm64(_, own) => Processor::Arm64(Arm64Cpu::Baseline, own),
+        }
+    }
+
+    /// The features as bits, each at its place in [`Feature::ALL`].
+    pub(crate) fn bits(self) -> u32 {
+        match self {
+            Processor::X64(_, own) => own.bits(),
+            Processor::Arm64(_, own) => own.bits(),
         }
     }
 }

@@ -1,0 +1,77 @@
+//! Types that an export only borrows and never reads, so its MIR has an address and no name for what is there. The package still
+//! has each type, as the wrappers need its layout.
+
+/// It has no size.
+#[derive(Clone, Copy)]
+pub enum Sole {
+    Here,
+}
+
+pub fn sole_number(it: &Sole) -> u64 {
+    4
+}
+
+#[derive(Clone, Copy)]
+pub struct Pane {
+    pub width: u16,
+    pub height: u32,
+}
+
+/// What is in it is in no MIR but that of this type.
+#[derive(Clone, Copy)]
+pub struct Sash {
+    pub left: Option<Pane>,
+    pub right: Pane,
+}
+
+pub fn sash_number(it: &Sash) -> u64 {
+    5
+}
+
+/// It owns memory.
+#[derive(Drop)]
+pub struct Drawer {
+    pub label: Option<String>,
+    pub pages: Vec<u32>,
+    pub sash: Option<Sash>,
+}
+
+pub fn drawer_number(it: &Drawer) -> u64 {
+    6
+}
+
+pub trait Wire {
+    type Raw: Copy;
+
+    fn first(&self) -> u8;
+}
+
+#[derive(Clone, Copy)]
+pub struct Word {
+    pub size: usize,
+}
+
+/// Nothing that Rust calls gets here, so neither its width nor what it asks of `codec` counts.
+impl Wire for Word {
+    type Raw = u32;
+
+    fn first(&self) -> u8 {
+        codec::inverted(self.size.to_le_bytes()[0])
+    }
+}
+
+/// MIR gets the type of its field from the impl.
+#[derive(Clone, Copy)]
+pub struct Framed<T: Wire> {
+    raw: T::Raw,
+}
+
+#[derive(Clone, Copy)]
+pub struct Letter {
+    framed: Framed<Word>,
+}
+
+/// No export makes one, since that would reach the impl.
+pub fn letter_number(it: Option<&Letter>) -> u64 {
+    7
+}

@@ -271,12 +271,12 @@ struct Built {
 
 /// Compiles each program with our `main`, and gives the MIR of what that runs too.
 fn build(host: &Host, wanted: &Wanted, has_mir: bool, o3: O3Options) -> Result<Vec<Built>> {
-    let (allocator, allocator_digest, cgus) =
+    let codegen =
         crate::hosted_codegen_config(wanted.iter().any(|(folder, _)| host.hosted_for(folder)))?;
     let (mut known, mut plan, mut names) = (
         BTreeMap::new(),
         Plan::new()
-            .hosted_codegen(allocator, allocator_digest, cgus)
+            .hosted_codegen(codegen)
             .o3_options(o3.notes, o3.no_fallback),
         BTreeMap::new(),
     );
@@ -312,7 +312,7 @@ fn build(host: &Host, wanted: &Wanted, has_mir: bool, o3: O3Options) -> Result<V
             })?;
         }
     }
-    let made = go(host, &plan, host.budget(), &names, o3.notes)?;
+    let made = go(host, &plan, Policy::Reuse, host.budget(), &names, o3.notes)?;
     let find = |folder: &str, kind: Kind| {
         let is_it = |it: &(StepId, &snek::plan::Step)| {
             it.1.kind == kind
@@ -508,7 +508,7 @@ fn measure(
     }
     // While one program is timed, no other of ours takes the processor.
     let jobs = if valgrind.is_some() { host.budget() } else { 1 };
-    let made = go(host, &plan, jobs, &BTreeMap::new(), false)?;
+    let made = go(host, &plan, Policy::Reuse, jobs, &BTreeMap::new(), false)?;
     let read = |steps: &Vec<StepId>| {
         let mut all = Vec::new();
         for (index, step) in steps.iter().enumerate() {

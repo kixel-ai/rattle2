@@ -1,0 +1,240 @@
+use crate::document::{Document, Error, Origin, Table, Value};
+use crate::scalar::scalar;
+
+#[derive(Drop)]
+pub(crate) struct Parser<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) at: usize,
+}
+
+pub(crate) fn parse(bytes: &[u8]) -> Result<Document, Error> {
+    let mut p = Parser { bytes, at: 0 };
+    if bytes.starts_with(b"\xef\xbb\xbf") {
+        p.at = 3;
+    }
+    let mut doc = Document {
+        entries: Vec::new(),
+    };
+    let mut current = doc.add(Value::Table(Table::new(Origin::Header)), 0, 0);
+    loop {
+        p.trivia()?;
+        if p.peek().is_none() {
+            return Ok(doc);
+        }
+        if p.eat(b'[') {
+            let array = p.eat(b'[');
+            let (parent, key) = p.path(&mut doc, 0, true)?;
+            p.expect(b']')?;
+            if array {
+                p.expect(b']')?;
+            }
+            current = doc.header(parent, key, array)?;
+        } else {
+            let (owner, key) = p.path(&mut doc, current, false)?;
+            p.expect(b'=')?;
+            let id = p.value(&mut doc)?;
+            doc.insert(owner, key, id)?;
+        }
+        p.horizontal();
+        p.comment()?;
+        if p.peek().is_some() && !p.newline()? {
+            return Err(Error::Syntax);
+        }
+    }
+}
+
+impl<'a> Parser<'a> {
+    pub(crate) fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.at).copied()
+    }
+
+    pub(crate) fn byte(&mut self) -> Result<u8, Error> {
+        if self.at >= self.bytes.len() {
+            return Err(Error::Syntax);
+        }
+        let b = self.bytes[self.at];
+        self.at += 1;
+        Ok(b)
+    }
+
+    pub(crate) fn eat(&mut self, b: u8) -> bool {
+        if self.at < self.bytes.len() && self.bytes[self.at] == b {
+            self.at += 1;
+            return true;
+        }
+        false
+    }
+
+    fn expect(&mut self, b: u8) -> Result<(), Error> {
+        if self.eat(b) {
+            Ok(())
+        } else {
+            Err(Error::Syntax)
+        }
+    }
+
+    pub(crate) fn horizontal(&mut self) {
+        while self.eat(b' ') || self.eat(b'\t') {}
+    }
+
+    pub(crate) fn newline(&mut self) -> Result<bool, Error> {
+        if self.eat(b'\r') {
+            self.expect(b'\n')?;
+            return Ok(true);
+        }
+        Ok(self.eat(b'\n'))
+    }
+
+    fn comment(&mut self) -> Result<(), Error> {
+        if self.eat(b'#') {
+            while let Some(c) = self.peek() {
+                if c == b'\n' || c == b'\r' {
+                    break;
+                }
+                if (c < 32 && c != b'\t') || c == 127 {
+                    return Err(Error::Syntax);
+                }
+                self.byte()?;
+            }
+        }
+        Ok(())
+    }
+
+    fn trivia(&mut self) -> Result<(), Error> {
+        loop {
+            self.horizontal();
+            self.comment()?;
+            if !self.newline()? {
+                return Ok(());
+            }
+        }
+    }
+
+    fn path(
+        &mut self,
+        doc: &mut Document,
+        root: usize,
+        header: bool,
+    ) -> Result<(usize, String), Error> {
+        let mut parent = root;
+        loop {
+            self.horizontal();
+            let key = if matches!(self.peek(), Some(b'\'') | Some(b'"')) {
+                self.string(false)?
+            } else {
+                let start = self.at;
+                while let Some(c) = self.peek() {
+                    if !c.is_ascii_alphanumeric() && c != b'_' && c != b'-' {
+                        break;
+                    }
+                    self.byte()?;
+                }
+                if start == self.at {
+                    return Err(Error::Syntax);
+                }
+                String::from(self.text(start)?)
+            };
+            self.horizontal();
+            if !self.eat(b'.') {
+                return Ok((parent, key));
+            }
+            parent = doc.descend(parent, key, header)?;
+        }
+    }
+
+    fn text(&self, start: usize) -> Result<&'a str, Error> {
+        let bytes = self.bytes.get(start..self.at).ok_or(Error::Span)?;
+        std::str::from_utf8(bytes).ok().ok_or(Error::Utf8)
+    }
+
+    fn atom(&mut self) -> Result<Value, Error> {
+        let start = self.at;
+        while let Some(c) = self.peek() {
+            // RFC 3339 allows a space between a date and a time.
+            if c == b' ' && self.at == start.saturating_add(10) {
+                if self.bytes.get(start.saturating_add(4)) == Some(&b'-') {
+                    if let Some(next) = self.bytes.get(self.at.saturating_add(1)) {
+                        if next.is_ascii_digit() {
+                            self.byte()?;
+                            continue;
+                        }
+                    }
+                }
+            }
+            if matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}' | b'#') {
+                break;
+            }
+            self.byte()?;
+        }
+        scalar(self.text(start)?)
+    }
+
+    fn start(&mut self, doc: &mut Document) -> Result<usize, Error> {
+        self.horizontal();
+        let start = self.at;
+        let value = match self.peek().ok_or(Error::Syntax)? {
+            b'"' | b'\'' => Value::String(self.string(true)?),
+            b'[' => {
+                self.byte()?;
+                Value::Array(Vec::new())
+            }
+            b'{' => {
+                self.byte()?;
+                Value::Table(Table::new(Origin::Inline))
+            }
+            _ => self.atom()?,
+        };
+        Ok(doc.add(value, start, self.at))
+    }
+
+    // Only a syntactic '[' or '{' can grow this stack. Arrays allow a trailing
+    // comma and comments. Inline tables in TOML 1.0 allow neither.
+    fn value(&mut self, doc: &mut Document) -> Result<usize, Error> {
+        let root = self.start(doc)?;
+        let mut stack = Vec::new();
+        let mut id = root;
+        loop {
+            match doc.value(id)? {
+                Value::Array(_) => stack.push((id, false, false)),
+                Value::Table(_) => stack.push((id, true, false)),
+                _ => {}
+            }
+            loop {
+                let Some((owner, inline, more)) = stack.pop() else {
+                    return Ok(root)
+                };
+                if inline {
+                    self.horizontal();
+                } else {
+                    self.trivia()?;
+                }
+                if self.eat(if inline { b'}' } else { b']' }) {
+                    continue;
+                }
+                if more {
+                    self.expect(b',')?;
+                    if !inline {
+                        self.trivia()?;
+                        if self.eat(b']') {
+                            continue;
+                        }
+                    }
+                }
+                stack.push((owner, inline, true));
+                if inline {
+                    let (parent, key) = self.path(doc, owner, false)?;
+                    self.expect(b'=')?;
+                    id = self.start(doc)?;
+                    doc.insert(parent, key, id)?;
+                } else {
+                    id = self.start(doc)?;
+                    let Value::Array(items) = doc.change(owner)? else {
+                        return Err(Error::Type)
+                    };
+                    items.push(id);
+                }
+                break;
+            }
+        }
+    }
+}

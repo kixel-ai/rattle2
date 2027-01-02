@@ -7,8 +7,8 @@ use rattle_ir::interface::{Impl, Shape, Signature, Type, Variance};
 use rattle_ir::pkg::Package;
 use rattle_ir::types::{Type as MirType, Types};
 use rattle_ir::unwind::RefUnwindSafety;
-use serde::Deserialize;
-use serde_json::Value;
+mod baseline;
+pub use baseline::Baseline;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
@@ -170,102 +170,6 @@ pub struct Exported<'a> {
 /// Compare two snapshots without an export filter.
 pub fn diff(old: &Package, new: &Package) -> Report {
     compare(old, new, None)
-}
-
-/// Reads the v1 package shape for release-baseline comparison only. Translators never call this
-/// adapter. Fields introduced in v2 are marked unavailable with their neutral values, while the
-/// v1 program and all common interface fields still go through the strict v2 decoder.
-pub fn read_v1(json: &[u8]) -> Result<Package, String> {
-    let damaged = |error: serde_json::Error| format!("this isn't a v1 mirtext package: {error}");
-    let mut from = serde_json::Deserializer::from_slice(json);
-    // Statements are nested as deeply as their source.
-    from.disable_recursion_limit();
-    let mut value = Value::deserialize(&mut from).map_err(damaged)?;
-    from.end().map_err(damaged)?;
-    if value.get("schema_version").and_then(Value::as_u64) != Some(1) {
-        return Err("this isn't a schema v1 mirtext package".into());
-    }
-    let object = value
-        .as_object_mut()
-        .ok_or("this isn't a schema v1 mirtext package")?;
-    object.insert(
-        "schema_version".into(),
-        Value::from(rattle_ir::pkg::SCHEMA_VERSION),
-    );
-    let interface = object
-        .get_mut("interface")
-        .and_then(Value::as_object_mut)
-        .ok_or("schema v1 package has no interface")?;
-    interface.insert("declared".into(), Value::Object(Default::default()));
-    interface.insert("drop_trait".into(), Value::String(String::new()));
-    interface.insert("fn_trait".into(), Value::String(String::new()));
-    interface.insert("fn_mut_trait".into(), Value::String(String::new()));
-    interface.insert("needs_64bit".into(), Value::Array(Vec::new()));
-    if let Some(types) = interface.get_mut("types").and_then(Value::as_object_mut) {
-        for shape in types.values_mut().filter_map(Value::as_object_mut) {
-            let derives = shape.get("derives").and_then(Value::as_array);
-            let is_derived = derives.is_some_and(|all| all.iter().any(|it| it == "Drop"));
-            shape.insert("is_derived_drop".into(), Value::Bool(is_derived));
-            shape.insert("is_non_exhaustive".into(), Value::Bool(false));
-            // As `mir2rs` had them for each v1 package.
-            let lifetimes = shape.get("lifetimes").and_then(Value::as_array);
-            let variances = vec![Value::from("invariant"); lifetimes.map_or(0, Vec::len)];
-            shape.insert("variances".into(), Value::Array(variances));
-            // v1 did not record private fields, so its C layout is unavailable.
-            shape.insert("c_order".into(), Value::Array(Vec::new()));
-        }
-    }
-    if let Some(impls) = interface.get_mut("impls").and_then(Value::as_array_mut) {
-        for item in impls.iter_mut().filter_map(Value::as_object_mut) {
-            item.insert("method_path".into(), Value::String(String::new()));
-            item.insert("error".into(), Value::Null);
-        }
-    }
-    if let Some(program) = object.get_mut("program").and_then(Value::as_array_mut) {
-        for item in program.iter_mut() {
-            if let Some(definition) = item.get_mut("type").and_then(Value::as_object_mut)
-                && let Some(variants) = definition.get("variants").and_then(Value::as_array)
-                // v1 left out only the implicit numbering.
-                && definition.get("discriminants") == Some(&Value::Array(Vec::new()))
-            {
-                let discriminants = (0..variants.len()).map(Value::from).collect();
-                definition.insert("discriminants".into(), Value::Array(discriminants));
-            }
-        }
-    }
-    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
-}
-
-/// Reads a schema-2 package for release-baseline comparison only. Schema 2 did not record
-/// non-exhaustiveness.
-pub fn read_v2(json: &[u8]) -> Result<Package, String> {
-    let damaged =
-        |error: serde_json::Error| format!("this isn't a schema v2 mirtext package: {error}");
-    let mut from = serde_json::Deserializer::from_slice(json);
-    // Statements are nested as deeply as their source.
-    from.disable_recursion_limit();
-    let mut value = Value::deserialize(&mut from).map_err(damaged)?;
-    from.end().map_err(damaged)?;
-    if value.get("schema_version").and_then(Value::as_u64) != Some(2) {
-        return Err("this isn't a schema v2 mirtext package".into());
-    }
-    let object = value
-        .as_object_mut()
-        .ok_or("this isn't a schema v2 mirtext package")?;
-    object.insert(
-        "schema_version".into(),
-        Value::from(rattle_ir::pkg::SCHEMA_VERSION),
-    );
-    let types = object
-        .get_mut("interface")
-        .and_then(Value::as_object_mut)
-        .and_then(|interface| interface.get_mut("types"))
-        .and_then(Value::as_object_mut)
-        .ok_or("schema v2 package has no interface types")?;
-    for shape in types.values_mut().filter_map(Value::as_object_mut) {
-        shape.insert("is_non_exhaustive".into(), Value::Bool(false));
-    }
-    Package::read(&serde_json::to_vec(&value).map_err(|error| error.to_string())?)
 }
 
 /// Compare two snapshots for Rust callers, optionally restricting gates to reachable export roots.
@@ -545,20 +449,44 @@ impl<'a> Comparator<'a> {
                 }
             }
         }
+        // Visibility can turn a handle with a translated comparison into a
+        // record where a manual impl rules out the derive, or vice versa.
+        let opaque = self.callers == Callers::Rust && !old.is_rust_value() && !new.is_rust_value();
+        let comparisons = if self.callers == Callers::Rust
+            && !old.is_linear()
+            && !new.is_linear()
+            && old.generics.is_empty()
+            && new.generics.is_empty()
+        {
+            let of = |package: &Package| rattle_lower::safe::rust_comparisons(package, path);
+            match (of(self.old), of(self.new)) {
+                (Ok(was), Ok(is)) => Some((was, is)),
+                (Err(error), _) | (_, Err(error)) => {
+                    self.gate(path, true, Finding::new(&p, error), true);
+                    None
+                }
+            }
+        } else {
+            None
+        };
         for tr in ["Clone", "Debug", "PartialEq", "Eq", "Hash"] {
-            // `mir2rs` gives every opaque Rust handle a type-name-only `Debug`, independent of
-            // Rattle's private implementation. Keep that Rust surface stable when both versions
-            // remain opaque. Foreign callers still use Rattle's `Debug` surface below.
-            if tr == "Debug"
-                && self.callers == Callers::Rust
-                && is_mir2rs_opaque(old)
-                && is_mir2rs_opaque(new)
-            {
+            // Every opaque Rust handle has a type-name-only Debug.
+            if opaque && tr == "Debug" {
                 continue;
             }
-            let a = old.implements.iter().any(|x| x == tr);
-            let b = new.implements.iter().any(|x| x == tr);
-            if a && !old.has_own(tr) && new.has_own(tr) {
+            let generated = comparisons.and_then(|(was, is)| {
+                ["PartialEq", "Eq", "Hash"]
+                    .iter()
+                    .position(|&it| it == tr)
+                    .map(|index| (was[index], is[index]))
+            });
+            let (a, b) = generated.unwrap_or_else(|| {
+                (
+                    old.implements.iter().any(|x| x == tr),
+                    new.implements.iter().any(|x| x == tr),
+                )
+            });
+            if a && b && !old.has_own(tr) && new.has_own(tr) {
                 self.gate(
                     path,
                     true,
@@ -600,7 +528,7 @@ impl<'a> Comparator<'a> {
             && !matches!(self.baseline_schema, Some(1 | 2))
         {
             let gained = !old.is_non_exhaustive && new.is_non_exhaustive;
-            if gained && !is_opaque(old) {
+            if gained && old.is_rust_value() {
                 self.gate(
                     path,
                     true,
@@ -774,25 +702,21 @@ impl<'a> Comparator<'a> {
             && new.reprs.iter().any(|repr| repr == "transparent")
             && self.baseline_schema != Some(1)
         {
-            let old_fields: Vec<_> = old
-                .fields
-                .iter()
-                .filter(|field| !is_zst(&field.ty))
-                .collect();
-            let new_fields: Vec<_> = new
-                .fields
-                .iter()
-                .filter(|field| !is_zst(&field.ty))
-                .collect();
-            for (old_field, new_field) in old_fields.iter().zip(new_fields.iter()) {
-                if old_field.ty != new_field.ty {
-                    self.gate(
-                        path,
-                        true,
-                        Finding::new(&p, "repr(transparent) non-ZST field type changed"),
-                        true,
-                    );
-                }
+            fn payload(shape: &Shape) -> impl Iterator<Item = &Type> {
+                shape
+                    .fields
+                    .iter()
+                    .map(|field| &field.ty)
+                    .filter(|ty| !is_zst(ty))
+            }
+            // Iterator equality checks length too, including a transition to or from all ZSTs.
+            if payload(old).ne(payload(new)) {
+                self.gate(
+                    path,
+                    true,
+                    Finding::new(&p, "repr(transparent) non-ZST field type changed"),
+                    true,
+                );
             }
         }
         if old.reprs.iter().any(|x| x == "C") && new.reprs.iter().any(|x| x == "C") {
@@ -1146,50 +1070,6 @@ impl<'a> Comparator<'a> {
     }
 }
 
-/// Whether `mir2rs` has to use an opaque wrapper for a shape, from the metadata available to
-/// release comparison. This deliberately mirrors the fail-closed reasons that do not require
-/// inspecting MIR layouts. Unknown layout failures continue through the normal Debug comparison.
-fn is_mir2rs_opaque(shape: &Shape) -> bool {
-    if shape.has_owns || !shape.exposed.is_empty() {
-        return true;
-    }
-    if shape.variants.is_none()
-        && (shape.fields.is_empty() || shape.has_private() || !shape.ghosts.is_empty())
-    {
-        return true;
-    }
-    if !shape.generics.is_empty() || (shape.drop.is_some() && !shape.is_derived_drop) {
-        return true;
-    }
-    fn unsupported(ty: &Type) -> bool {
-        match ty {
-            Type::Reference { .. } | Type::Pointer { .. } | Type::Dyn(_) | Type::Parameter(_) => {
-                true
-            }
-            Type::Array(element, _) | Type::MaybeUninit(element) => unsupported(element),
-            Type::Tuple(parts) => parts.iter().any(unsupported),
-            Type::Named { arguments, .. } => arguments.iter().any(unsupported),
-            Type::Unit | Type::Never | Type::Float(_) | Type::MaybeNan(_) | Type::Number(_) => {
-                false
-            }
-            Type::Scalar(name) => name == "char",
-            Type::Other(_) => true,
-        }
-    }
-    shape.fields.iter().any(|field| unsupported(&field.ty))
-        || shape
-            .variants
-            .iter()
-            .flatten()
-            .any(|variant| !variant.ghosts.is_empty())
-        || shape
-            .variants
-            .iter()
-            .flatten()
-            .flat_map(|variant| &variant.fields)
-            .any(|field| unsupported(&field.ty))
-}
-
 fn is_zst(ty: &Type) -> bool {
     match ty {
         Type::Unit => true,
@@ -1289,25 +1169,6 @@ pub fn diff_releases_baseline(
         report.additions.push(constructors(path, "added"));
     }
     report.finish()
-}
-
-/// Whether the safe boundary hides this type behind an opaque wrapper for Rust callers.
-/// This mirrors the shape-level part of `rattle-lower`'s `Kind` selection. Unsupported field
-/// surfaces are already refused before a release can be published, so the remaining metadata
-/// decides whether changing an attribute can affect Rust pattern matching.
-fn is_opaque(shape: &Shape) -> bool {
-    if shape.variants.is_none() && (shape.fields.is_empty() || shape.has_private()) {
-        return true;
-    }
-    if shape.has_owns || !shape.exposed.is_empty() || !shape.ghosts.is_empty() {
-        return true;
-    }
-    let copy = shape.derives.iter().any(|it| it == "Copy");
-    // `rattle-lower::safe::Builder::value` rejects this as linear, so Rust gets an opaque wrapper.
-    if shape.drop.is_none() && !copy {
-        return true;
-    }
-    shape.drop.is_some() && !shape.is_derived_drop && !copy
 }
 
 fn safe_added_field(field: &rattle_ir::interface::Field, old: &Shape) -> bool {

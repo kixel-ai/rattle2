@@ -4,7 +4,7 @@
 //
 // The harness is the web backend's, as both bindings have the same calls. JSON says which part to `run`, and what that needs.
 import { Values, replay } from "./replay.mjs";
-import { Web, main as checks } from "./shared.mjs";
+import { Web, describe, main as checks, withIndex } from "./shared.mjs";
 import { arrays } from "./web/arrays.mjs";
 import { binding, borrows, exhausted, kept, lends, reprValid, rounds, started, trapped, views, words } from "./web/binding.mjs";
 import { lists } from "./web/lists.mjs";
@@ -89,24 +89,19 @@ export class Linear extends Web {
 }
 
 async function replays({ folder, crate, cases, hasCalls, makesWeights }, host) {
-	let json = await host.text(folder + "/index.json");
-	let wasm;
+	let wasm = await host.bytes(folder + "/index.wasm");
 	if (makesWeights) {
-		// This is a recording fixture only. Keep production instantiate strict by
-		// rewriting both test inputs together instead of overriding authenticated
-		// metadata at runtime.
-		const fixture = JSON.parse(json);
+		// This is a recording fixture only, whose module says more than `mir2llvm` lets it.
+		const fixture = await describe(wasm);
 		// It has a `Weights`, which only its crate makes, so nothing says that it is a slice like the one of samples.
 		const taken = (call) => fixture.functions.find((it) => it.call === call).parameters[0].of;
 		const weights = fixture.types[taken("fir")].enum[1].members[0].of;
 		if (fixture.types[weights] !== "hidden") throw new Error("a description of private fields");
 		fixture.types[weights] = { struct: { name: "", members: [{ name: "all", of: taken("filter_into"), at: 0 }] } };
 		fixture.opaque = [];
-		json = JSON.stringify(fixture);
-		wasm = replaceCustomSection(await host.bytes(folder + "/index.wasm"), "snek.index", json);
+		wasm = withIndex(wasm, JSON.stringify(fixture));
 	}
-	const description = JSON.parse(json);
-	const { api, live } = await started(folder, json, host, undefined, wasm);
+	const { api, live, description } = await started(folder, host, undefined, wasm);
 	// The window of `region` stays.
 	api.region(0, 0);
 	const before = live();
@@ -119,9 +114,7 @@ async function replays({ folder, crate, cases, hasCalls, makesWeights }, host) {
 
 /** The recorded calls of these exports alone, whose values have fixed-size arrays. */
 async function recorded({ folder, crate }, host) {
-	const json = await host.text(folder + "/index.json");
-	const description = JSON.parse(json);
-	const { api, live } = await started(folder, json, host);
+	const { api, live, description } = await started(folder, host);
 	// The window of `region` stays.
 	api.region(0, 0);
 	const before = live();
@@ -135,10 +128,7 @@ async function recorded({ folder, crate }, host) {
 }
 
 async function optional({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const description = JSON.parse(json);
-	const { instantiate } = await host.load(folder + "/index.mjs");
-	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+	const { api, description } = await started(folder, host);
 	const joined = description.functions.find((it) => it.export === "boundary::owned::joined");
 	const option = joined.parameters[0].of;
 	const journal = api.call("boundary::owned::impl-Journal::new");
@@ -167,10 +157,7 @@ async function optional({ folder }, host) {
 }
 
 async function optional_mut({ folder }, host) {
-	const json = await host.text(folder + "/index.json");
-	const description = JSON.parse(json);
-	const { instantiate } = await host.load(folder + "/index.mjs");
-	const api = await instantiate(await host.bytes(folder + "/index.wasm"), json);
+	const { api, description } = await started(folder, host);
 	const fn = description.functions[0];
 	const memory = description.memories[description.types[fn.parameters[0].of].reference];
 	const own = api.make(memory.of, "", 7);
@@ -186,55 +173,26 @@ async function optional_mut({ folder }, host) {
 	return true;
 }
 
-function replaceCustomSection(module, wanted, text) {
-	const bytes = new Uint8Array(module);
-	const uleb = (at) => {
-		let value = 0, shift = 0;
-		for (;;) {
-			const byte = bytes[at++];
-			value += (byte & 0x7f) * 2 ** shift;
-			if (!(byte & 0x80)) return [value, at];
-			shift += 7;
-		}
-	};
-	const encode = (value) => {
-		const out = [];
-		do { const byte = value & 0x7f; value >>>= 7; out.push(byte | (value ? 0x80 : 0)); } while (value);
-		return out;
-	};
-	const name = new TextEncoder().encode(wanted);
-	const payload = [...encode(name.length), ...name, ...new TextEncoder().encode(text)];
-	const replacement = new Uint8Array([0, ...encode(payload.length), ...payload]);
-	const kept = [bytes.slice(0, 8)];
-	let at = 8;
-	while (at < bytes.length) {
-		const start = at;
-		const id = bytes[at++];
-		const [size, afterSize] = uleb(at);
-		at = afterSize;
-		const end = at + size;
-		let drop = false;
-		if (id === 0) {
-			const [nameLength, afterNameLength] = uleb(at);
-			const sectionName = new TextDecoder().decode(bytes.subarray(afterNameLength, afterNameLength + nameLength));
-			drop = sectionName === wanted;
-		}
-		if (!drop) kept.push(bytes.slice(start, end));
-		at = end;
-	}
-	kept.push(replacement);
-	const result = new Uint8Array(kept.reduce((sum, it) => sum + it.length, 0));
-	let offset = 0;
-	for (const it of kept) { result.set(it, offset); offset += it.length; }
-	return result;
-}
-
 /** The checks of the web backend's own harness, for which each variant needs the number that its own description has. */
 function shared(given, host) {
 	return checks([JSON.stringify(given)], host);
 }
 
+/** Whether Bun reads the same program from the two files of each pair, whose comments and spaces it drops. */
+async function stripped({ files }, host) {
+	const transpiler = new Bun.Transpiler({ loader: "js", minifyWhitespace: true });
+	const read = async (path) => transpiler.transformSync(await host.text(path));
+	for (const [source, shipped] of files) {
+		const wanted = await read(source);
+		if (wanted.length < 1000 || await read(shipped) !== wanted) throw new Error(`${shipped} isn't ${source}`);
+		// It sees a change of one name.
+		const changed = (await host.text(shipped)).replace("RangeError", "TypeError");
+		if (transpiler.transformSync(changed) === wanted) throw new Error("a changed program is the same");
+	}
+	return true;
+}
+
 export function main([input], host) {
 	const { run, ...given } = JSON.parse(input);
-	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared }[run](given, host);
+	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared, stripped }[run](given, host);
 }

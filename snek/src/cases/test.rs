@@ -72,3 +72,20 @@ fn an_answer_that_is_not_the_originals_is_refused() {
     // A function that has another name now.
     assert!(refused(&[("f_cases", "7\n8\n")]).contains("runs no `g_cases`"));
 }
+
+/// A person wrote these inputs, so a person has to choose between two sides of a merge.
+#[test]
+fn a_merge_conflict_is_refused() {
+    // Git names a side by what was merged, which may look like an input.
+    for side in ["HEAD", "origin/main", "81612a4f"] {
+        for marker in ["<<<<<<<", "|||||||", ">>>>>>>"] {
+            let whole = format!("{marker} {side}\nf_cases 01 7 miri\n=======\nf_cases 01 8 miri\n");
+            assert!(matches!(read(&whole), Err(Error::Line(_))), "{whole}");
+            // The one marker that someone forgot.
+            let left = format!("f_cases 01 7 miri\n{marker} {side}\n");
+            let refused = read(&left)
+                .and_then(|mut cases| answer(&mut cases, &answers(&[("f_cases", "7\n")])));
+            assert!(refused.unwrap_err().to_string().contains(marker), "{left}");
+        }
+    }
+}

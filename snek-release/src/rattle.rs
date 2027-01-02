@@ -5,10 +5,10 @@
 //! falling back to the Rust-side checker.
 
 use anyhow::{Context, Result, bail, ensure};
-use rattle_ir::pkg::{self, Package};
+use rattle_ir::pkg::Package;
 use semver::Version;
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use snek_semver::Baseline;
 use snek_semver::{self, Finding as InterfaceFinding};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -143,20 +143,9 @@ pub fn check(
                     continue;
                 }
                 Baseline::Loaded(package) => *package,
-                Baseline::First(package) => {
-                    baseline_schema = Some(1);
-                    report.notes.push(format!(
-                        "{}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error, a Drop by derive_where or #[non_exhaustive], so those aren't compared",
-                        krate.name
-                    ));
-                    *package
-                }
-                Baseline::Second(package) => {
-                    baseline_schema = Some(2);
-                    report.notes.push(format!(
-                        "{}: its baseline has schema 2, which predates #[non_exhaustive] metadata, so gains are not compared",
-                        krate.name
-                    ));
+                Baseline::Historical { version, package } => {
+                    baseline_schema = Some(version);
+                    report.notes.push(Baseline::note(&krate.name, version));
                     *package
                 }
             };
@@ -452,41 +441,44 @@ pub fn dependencies(root: &Path, package: &Path) -> Result<BTreeSet<PathBuf>> {
     if pending.is_empty() {
         return Ok(found);
     }
-    let crates = local_crates(root, &root_table)?;
+    let patterns =
+        snek_manifest::CratePattern::parse_all(&root_table.crates).map_err(anyhow::Error::msg)?;
+    let paths = snek_manifest::discover(root, &patterns, &root_table.skipped)
+        .map_err(anyhow::Error::msg)?;
+    let crates = snek_manifest::index_crates(paths).map_err(anyhow::Error::msg)?;
     while let Some(dep) = pending.pop() {
-        let dep_name = snek_manifest::normalize_name(&dep).unwrap_or(dep.clone());
-        let folder = crates
-            .get(&dep_name)
-            .cloned()
-            .or_else(|| {
-                root_table.crates.iter().find_map(|text| {
-                    let pattern = snek_manifest::CratePattern::parse(text).ok()?;
-                    let parent = match pattern {
-                        snek_manifest::CratePattern::Glob { parent, .. } => parent,
-                        snek_manifest::CratePattern::Exact(path) => path,
-                    };
-                    Some(root.join(parent).join(&dep_name))
-                })
-            })
-            .unwrap_or_else(|| root.join(&dep_name));
-        // One that is gone changed too, and Git has the files of a linked one where they are.
-        let real = match crate::workspace::canonicalize(&folder) {
-            Ok(real) => real,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => folder.clone(),
-            Err(error) => {
-                return Err(error).with_context(|| format!("reading {}", folder.display()));
-            }
+        let dep_name = snek_manifest::normalize_name(&dep).map_err(anyhow::Error::msg)?;
+        let folders = match crates.get(&dep_name) {
+            Some(path) => vec![path.clone()],
+            // A deleted or linked dependency can have lived under any matching root.
+            None => patterns
+                .iter()
+                .flat_map(|pattern| pattern.candidates(&dep_name))
+                // It may be another repository's, whose `snek.toml` is no crate's.
+                .filter(|path| !snek_manifest::is_skipped(path, &root_table.skipped))
+                .collect(),
         };
-        if !found.insert(folder.clone()) {
-            continue;
-        }
-        found.insert(real);
-        let manifest = folder.join("snek.toml");
-        if manifest.is_file() {
-            let text = fs::read_to_string(&manifest)?;
-            let entry: snek_manifest::Entry =
-                toml::from_str(&text).with_context(|| manifest.display().to_string())?;
-            pending.extend(entry.deps);
+        for path in folders {
+            let folder = root.join(path);
+            // One that is gone changed too, and Git has the files of a linked one where they are.
+            let real = match crate::workspace::canonicalize(&folder) {
+                Ok(real) => real,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => folder.clone(),
+                Err(error) => {
+                    return Err(error).with_context(|| format!("reading {}", folder.display()));
+                }
+            };
+            if !found.insert(folder.clone()) {
+                continue;
+            }
+            found.insert(real);
+            let manifest = folder.join("snek.toml");
+            if manifest.is_file() {
+                let text = fs::read_to_string(&manifest)?;
+                let entry: snek_manifest::Entry =
+                    toml::from_str(&text).with_context(|| manifest.display().to_string())?;
+                pending.extend(entry.deps);
+            }
         }
     }
     Ok(found)
@@ -517,100 +509,6 @@ pub fn programs(workspace: &Workspace, selected: &[&Crate]) -> Result<Vec<String
     Ok(programs)
 }
 
-fn local_crates(root: &Path, manifest: &snek_manifest::Root) -> Result<BTreeMap<String, PathBuf>> {
-    let mut roots = BTreeSet::new();
-    for pattern in &manifest.crates {
-        let pattern =
-            snek_manifest::CratePattern::parse(pattern).map_err(|error| anyhow::anyhow!(error))?;
-        match pattern {
-            snek_manifest::CratePattern::Exact(path) => {
-                let path = root.join(path);
-                ensure!(
-                    path.is_dir(),
-                    "crate root {} is not a directory",
-                    path.display()
-                );
-                roots.insert(path);
-            }
-            snek_manifest::CratePattern::Glob {
-                parent,
-                prefix,
-                suffix,
-            } => {
-                let base = root.join(parent);
-                let entries = fs::read_dir(&base)
-                    .with_context(|| format!("crate root {} is not a directory", base.display()))?;
-                for entry in entries {
-                    let entry = entry?;
-                    let name = entry.file_name();
-                    if entry.file_type()?.is_dir()
-                        && !entry.file_type()?.is_symlink()
-                        && name
-                            .to_str()
-                            .is_some_and(|it| !it.starts_with('.') && it != "target")
-                        && name
-                            .to_str()
-                            .is_some_and(|it| it.starts_with(&prefix) && it.ends_with(&suffix))
-                    {
-                        roots.insert(entry.path());
-                    }
-                }
-            }
-        }
-    }
-    let mut found = BTreeMap::new();
-    fn walk(
-        root: &Path,
-        folder: &Path,
-        skipped: &BTreeSet<String>,
-        visited: &mut BTreeSet<PathBuf>,
-        found: &mut BTreeMap<String, PathBuf>,
-    ) -> Result<()> {
-        if !visited.insert(folder.to_owned()) {
-            return Ok(());
-        }
-        let relative = folder
-            .strip_prefix(root)?
-            .to_string_lossy()
-            .replace('\\', "/");
-        if skipped
-            .iter()
-            .any(|it| relative == *it || relative.starts_with(&format!("{it}/")))
-        {
-            return Ok(());
-        }
-        if folder.join("snek.toml").is_file() {
-            let name =
-                snek_manifest::normalize_name(&relative).map_err(|error| anyhow::anyhow!(error))?;
-            ensure!(
-                found.insert(name.clone(), folder.to_owned()).is_none(),
-                "two crates are named `{name}`"
-            );
-        }
-        for entry in fs::read_dir(folder)? {
-            let entry = entry?;
-            let file = entry.file_name();
-            if entry.file_type()?.is_dir()
-                && !entry.file_type()?.is_symlink()
-                && file.to_str().is_some_and(|it| {
-                    !it.starts_with('.')
-                        && it != "target"
-                        && (!matches!(it, "src" | "specs" | "lemmas" | "proofs" | "mir")
-                            || folder.join(it).join("snek.toml").is_file())
-                })
-            {
-                walk(root, &entry.path(), skipped, visited, found)?;
-            }
-        }
-        Ok(())
-    }
-    let mut visited = BTreeSet::new();
-    for folder in roots {
-        walk(root, &folder, &manifest.skipped, &mut visited, &mut found)?;
-    }
-    Ok(found)
-}
-
 fn to_finding(finding: InterfaceFinding) -> Finding {
     Finding {
         source: Source::RattleInterface,
@@ -618,17 +516,6 @@ fn to_finding(finding: InterfaceFinding) -> Finding {
         message: finding.reason,
         items: vec![finding.path],
     }
-}
-
-enum Baseline {
-    Loaded(Box<Package>),
-    /// Of schema 1, which only a baseline may have.
-    First(Box<Package>),
-    /// Of schema 2, which omitted non-exhaustive metadata.
-    Second(Box<Package>),
-    OlderSchema {
-        version: u32,
-    },
 }
 
 fn discover(package: &Path) -> Result<Vec<RattleCrate>> {
@@ -777,11 +664,11 @@ fn load(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<Package> {
         fs::write(temporary.path(), &packed)?;
         temporary.persist(&path).map_err(|error| error.error)?;
     }
-    match load_bytes(&json)? {
+    match Baseline::read(&json).map_err(anyhow::Error::msg)? {
         Baseline::Loaded(package) => Ok(*package),
-        Baseline::First(_) => bail!("MIR package uses older schema 1"),
-        Baseline::Second(_) => bail!("MIR package uses older schema 2"),
-        Baseline::OlderSchema { version } => bail!("MIR package uses older schema {version}"),
+        Baseline::Historical { version, .. } | Baseline::OlderSchema { version } => {
+            bail!("MIR package uses older schema {version}")
+        }
     }
 }
 
@@ -803,7 +690,7 @@ fn load_hash_file(bytes: &[u8], cache: &Path, mir_url: Option<&str>) -> Result<B
         fs::write(temporary.path(), &packed)?;
         temporary.persist(&path).map_err(|error| error.error)?;
     }
-    load_bytes(&json)
+    Baseline::read(&json).map_err(anyhow::Error::msg)
 }
 
 fn packed(hash: &str, cache: &Path, mir_url: Option<&str>) -> Result<(Vec<u8>, bool)> {
@@ -857,39 +744,6 @@ fn unpack(hash: &str, packed: &[u8]) -> Result<Vec<u8>> {
         "MIR package {hash} has the wrong SHA-256"
     );
     Ok(json)
-}
-
-fn load_bytes(bytes: &[u8]) -> Result<Baseline> {
-    #[derive(serde::Deserialize)]
-    struct Header {
-        schema_version: u32,
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    decoder.disable_recursion_limit();
-    let version = Header::deserialize(&mut decoder)
-        .context("MIR package has no schema_version")?
-        .schema_version;
-    if version < pkg::SCHEMA_VERSION {
-        if version == 1 {
-            return Ok(Baseline::First(Box::new(
-                snek_semver::read_v1(bytes).map_err(|error| anyhow::anyhow!(error))?,
-            )));
-        }
-        if version == 2 {
-            return Ok(Baseline::Second(Box::new(
-                snek_semver::read_v2(bytes).map_err(|error| anyhow::anyhow!(error))?,
-            )));
-        }
-        return Ok(Baseline::OlderSchema { version });
-    }
-    ensure!(
-        version == pkg::SCHEMA_VERSION,
-        "MIR package schema {version} is newer than {}",
-        pkg::SCHEMA_VERSION
-    );
-    Ok(Baseline::Loaded(Box::new(
-        Package::read(bytes).map_err(|error| anyhow::anyhow!(error))?,
-    )))
 }
 
 #[cfg(test)]

@@ -204,9 +204,9 @@ fn finds_a_marshal_bug() {
 fn finds_a_mistake_that_nobody_refuses() {
     finds("moved", Language::Web, |path, text| {
         if path == "web/index.mjs" {
-            let right = "removeHandle(token);\n\t\t\t\t\tmoved.push(item);";
+            let right = "removeHandle(token);\nmoved.push(item);";
             assert!(text.contains(right), "the runtime changed");
-            *text = text.replace(right, "item.loan = null;\n\t\t\t\t\tmoved.push(item);");
+            *text = text.replace(right, "item.loan = null;\nmoved.push(item);");
         }
     });
 }

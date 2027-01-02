@@ -1,0 +1,8 @@
+snek prove --check
+snek "prove"
+rattle/snek.sh pins
+rattle/test_runner.sh
+cargo run -p snek -- prove
+cargo test -p snek runner:: -- --ignored
+ls ~/.cache/snek
+ls "$HOME/.cache/snek"

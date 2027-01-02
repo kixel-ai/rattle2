@@ -1,0 +1,11 @@
+deps = []
+
+[rs]
+targets = ["host"]
+no-interp-reason = "Mutable caller buffers are exercised through replay."
+exports = [
+  "snek_zstd::replay",
+  "snek_zstd::decode::decode",
+  "snek_zstd::encode::encode",
+]
+interpreted = ["snek_zstd::replay"]

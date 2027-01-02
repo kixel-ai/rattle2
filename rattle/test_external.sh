@@ -20,10 +20,8 @@ says() { grep -qF -- "$1" "$work/log" || fail "it doesn't say: $1"; }
 
 mkdir -p "$work/cache/snek" "$work/ours/rattle/corpus" "$work/store"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle" "$work/cache/snek/rattle"
-# Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
-if [ "$(uname -m)" = x86_64 ]; then
-	cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
-fi
+# Keep the toolchain's runner but none of the receipts of other runs.
+cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
 cp snek.toml "$work/ours"
 cp snek/src/mir/curl.sh "$work/store/curl"
 chmod +x "$work/store/curl"

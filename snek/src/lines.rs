@@ -95,12 +95,13 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
     let functions = host.store.add_bytes(functions.as_bytes())?;
     let mut plan = Plan::new().for_hosted(host.hosted_by_default());
     let mode = Mode::Marks { functions };
-    plan.add(&crates, &mode, &host.logic, &host.tools, None)?;
+    let tools = host.printing_tools(snek::session::Policy::Reuse)?;
+    plan.add(&crates, &mode, &host.logic, &tools, None)?;
     let names = crates
         .iter()
         .map(|it| (it.name().to_owned(), it.folder.clone()));
     let names: BTreeMap<_, _> = names.collect();
-    let made = go(host, &plan, 1, &names, false)?;
+    let made = go(host, &plan, snek::session::Policy::Reuse, 1, &names, false)?;
     let step = plan.steps().find(|it| it.1.kind == Kind::Marks);
     let outputs = step.and_then(|it| made.get(&it.0));
     let outputs = outputs.context("a step that passed has an output")?;

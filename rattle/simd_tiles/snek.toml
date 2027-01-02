@@ -1,0 +1,30 @@
+deps = ["record"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# The first function with a vector on each path is compiled a second time for AVX2 and FMA, with all that it calls.
+avx2 = "leaves"
+# The loop too, so that it picks one once and not at each tile. `turned` still picks at the helper that the loop calls.
+avx2-roots = ["simd_tiles::tiles::turn_all"]
+# What safe Rust can call.
+exports = ["simd_tiles::turn_all", "simd_tiles::turned"]
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = ["simd_tiles::cases::turn_cases"]
+# It prints a line for each call in `mir/calls.txt`.
+calls = "simd_tiles::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "generated/simd_tiles"
+name = "tiles"
+pairs = [
+  [
+    "loop_port[*]",
+    "loop_by_hand[*]",
+  ],
+  [
+    "tile_port[*]",
+    "tile_by_hand[*]",
+  ],
+]

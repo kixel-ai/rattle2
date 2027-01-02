@@ -147,29 +147,30 @@ def test_races():
             return native._spun_async(rounds)
         return native._chosen_async(numbers(1) if kind == 1 else None, numbers(2), True)
 
-    for turn in range(1500):
-        it, start = job(order.randrange(300)), threading.Barrier(3)
-
-        def run():
-            start.wait()
-            try:
-                it.run()
-                ran[0] += 1
-            except waits.PhaseException:
-                ran[0] += 1
-            except RuntimeError:
-                ran[1] += 1
-
-        def cancel():
-            start.wait()
-            it.cancel()
-
-        threads = [threading.Thread(target=run), threading.Thread(target=cancel)]
-        for thread in threads:
-            thread.start()
+    def run(it, start):
         start.wait()
-        for thread in threads:
-            thread.join()
+        try:
+            it.run()
+        except waits.PhaseException:
+            pass
+        except RuntimeError:
+            return 1
+        return 0
+
+    def cancel(it, start):
+        start.wait()
+        it.cancel()
+
+    # Race the two operations, keeping thread creation outside the loop. Under
+    # TSan, starting 3,000 threads can exhaust the watchdog before the calls finish.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+        for _ in range(1500):
+            it, start = job(order.randrange(300)), threading.Barrier(3)
+            running = workers.submit(run, it, start)
+            cancelling = workers.submit(cancel, it, start)
+            start.wait()
+            ran[running.result()] += 1
+            cancelling.result()
     assert sum(ran) == 1500, ran
 
 

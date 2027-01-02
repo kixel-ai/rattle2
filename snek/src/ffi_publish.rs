@@ -1108,20 +1108,11 @@ fn check_baseline(
         let name = folder.file_name().unwrap_or_default().to_string_lossy();
         let loaded = baseline::load(folder, &cache, url.as_deref());
         match loaded.map_err(|error| format!("{error:#}"))? {
-            Baseline::Loaded(package) => Ok(package),
-            Baseline::First(package) => {
-                baseline_schema.set(Some(1));
-                println!(
-                    "{name}: its baseline has schema 1, which says nothing of a #[repr(C)] struct's source order, a TryFrom's error, a Drop by derive_where or #[non_exhaustive], so those aren't compared"
-                );
-                Ok(package)
-            }
-            Baseline::Second(package) => {
-                baseline_schema.set(Some(2));
-                println!(
-                    "{name}: its baseline has schema 2, which predates #[non_exhaustive] metadata, so gains are not compared"
-                );
-                Ok(package)
+            Baseline::Loaded(package) => Ok(*package),
+            Baseline::Historical { version, package } => {
+                baseline_schema.set(Some(version));
+                println!("{}", Baseline::note(&name, version));
+                Ok(*package)
             }
             Baseline::OlderSchema { version } => {
                 is_older.set(true);
@@ -1330,61 +1321,18 @@ fn archive_at(root: &Path, reference: &str, library: &Path) -> Result<TempDir> {
     let settings = temp.path().join("snek.toml");
     if settings.is_file() {
         let mut table: toml::Table = toml::from_str(&fs::read_to_string(&settings)?)?;
-        let legacy = table
-            .remove("crates-dir")
-            .or_else(|| table.remove("crates_dir"));
-        let path = if let Some(value) = legacy {
-            Some(
-                value
-                    .as_str()
-                    .context("legacy crates-dir isn't a string")?
-                    .to_owned(),
-            )
-        } else if !table.contains_key("crates") {
-            Some("rattle".to_owned())
-        } else {
-            None
-        };
-        if let Some(path) = path {
-            let pattern = if path == "." {
-                "*".to_owned()
-            } else {
-                format!("{path}/*")
-            };
-            table
-                .entry("crates".to_owned())
-                .or_insert_with(|| toml::Value::Array([pattern.into()].into()));
-            if let Some(skipped) = table.get_mut("skipped").and_then(toml::Value::as_array_mut) {
-                for item in skipped {
-                    if let Some(text) = item.as_str().map(str::to_owned) {
-                        *item = if path == "." || text.starts_with(&format!("{path}/")) {
-                            text.into()
-                        } else {
-                            format!("{path}/{text}").into()
-                        };
-                    }
-                }
-            }
-            fs::write(&settings, toml::to_string(&table)?)?;
-        }
+        snek_manifest::adapt_crates(&mut table).map_err(anyhow::Error::msg)?;
+        fs::write(&settings, toml::to_string(&table)?)?;
     }
     let baseline = Repo::at(temp.path().to_owned())?;
-    validate_archive_path(&baseline.crates_dir, Path::new("git baseline"))?;
     for link in links {
-        let in_crates = baseline.crates.iter().any(|pattern| {
-            let mut candidate = Some(link.as_path());
-            while let Some(path) = candidate {
-                let valid_root = path
-                    .file_name()
-                    .and_then(|it| it.to_str())
-                    .is_some_and(|it| !it.starts_with('.') && it != "target");
-                if valid_root && path.to_str().is_some_and(|path| pattern.matches(path)) {
-                    return true;
-                }
-                candidate = path.parent();
-            }
-            false
-        });
+        let path = link
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let in_crates = baseline
+            .crates
+            .iter()
+            .any(|pattern| pattern.contains(&path));
         ensure!(
             link != Path::new("snek.toml")
                 && !in_crates

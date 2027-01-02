@@ -11,6 +11,25 @@
 // What the shell exits with for this script.
 #define RUN(script) snek_runner_wait(SPAWN("sh\0-c\0" script "\0", -1, 2, -1))
 
+#ifdef __APPLE__
+int main(void) {
+	// Stop the child before inspecting its group. Interrupting the runner
+	// signals this group, so a compiler in a private group would escape.
+	char folder[] = "/tmp/snek-runner-XXXXXX";
+	CHECK(mkdtemp(folder) != NULL);
+	pid_t child = SPAWN_AT("/bin/sh\0-c\0kill -STOP $$\0", folder, -1, 2, -1);
+	CHECK(child > 0);
+	int status;
+	CHECK(waitpid(child, &status, WUNTRACED) == child && WIFSTOPPED(status));
+	pid_t group = getpgid(child);
+	CHECK(kill(child, SIGKILL) == 0);
+	CHECK(snek_runner_wait_at(child) == 256 + SIGKILL);
+	CHECK(group == getpgrp());
+	CHECK(snek_runner_thaw((const uint8_t *)folder, strlen(folder)) == 0);
+	CHECK(rmdir(folder) == 0);
+	return 0;
+}
+#else
 int main(int argc, char **argv) {
 	if (argc == 2 && strcmp(argv[1], "__step") == 0) {
 		char text[16] = {0};
@@ -125,3 +144,4 @@ int main(int argc, char **argv) {
 	CHECK(read(ends[0], text, sizeof(text)) == 0);
 	return 0;
 }
+#endif

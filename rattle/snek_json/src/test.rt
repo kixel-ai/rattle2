@@ -1,0 +1,47 @@
+use crate::{Event, Fault, Limits, Reader, Writer};
+
+#[test]
+fn malformed_output_is_terminal() -> u8 {
+    let limits = Limits { bytes: 6, depth: 1 };
+    let mut writer = Writer::new(limits);
+    if writer.write(&Event::Object).is_err() {
+        return 1;
+    }
+    if !matches!(writer.write(&Event::Null), Err(Fault::Key)) {
+        return 2;
+    }
+    if writer.take().is_ok() || writer.finish().is_ok() {
+        return 3;
+    }
+    0
+}
+
+#[test]
+fn chunks_share_the_limit() -> u8 {
+    let mut writer = Writer::new(Limits { bytes: 5, depth: 1 });
+    if writer.write(&Event::Array).is_err() || writer.take().is_err() {
+        return 1;
+    }
+    if writer.write(&Event::Null).is_err() || writer.take().is_err() {
+        return 2;
+    }
+    if !matches!(writer.write(&Event::EndArray), Err(Fault::Size)) {
+        return 3;
+    }
+    0
+}
+
+#[test]
+fn nested_limit() -> u8 {
+    let Ok(mut reader) = Reader::new(b"[[]]", Limits { bytes: 4, depth: 1 }) else {
+        return 1
+    };
+    if !matches!(reader.read(), Ok(Some(Event::Array))) {
+        return 2;
+    }
+    let Err(error) = reader.read() else { return 3 };
+    if !matches!(error.fault, Fault::Depth) || error.byte != 1 {
+        return 4;
+    }
+    0
+}

@@ -4,15 +4,15 @@
 
 ## Replace
 
-- **Rust & JS/TS cores** (`moq`, `kodecs`, our services, and eventually crypto/TLS/`rind`): protocols, codecs, parsers, routing, auth, and state machines live in native Rattle; only thin OS, async, GPU/driver, and DOM shells stay outside.
+- **Rust & JS/TS cores** (`moq`, `kodecs`, `snek` itself, and our services — exiting Rust across every repository we ship except `kixel-ai/rind`, while keeping `crates.io` publication via `snek`/`mir2rs` intact): protocols, codecs, parsers, routing, auth, state machines, and the `snek` compiler/CLI toolchain live in native Rattle; only thin C hosted/runtime shims, OS/async/GPU/driver/DOM shells, and minimal `mir2rs` `crates.io` test fixtures stay outside.
 - **Bindings (UniFFI):** ship directly on `snek ffi` and `snek js`, zero `rustc_private`.
 - **`release-plz`:** fast, fail-closed, semver-phase-gated `snek release` (Rattle `.rpkg` interfaces + materialized Rust) and `snek ffi publish`.
 - **C/C++ codecs, Verus & mutants:** zero-`unsafe` proven `Simd` codecs (H.264/H.265/AAC/Opus/AEC/containers) matching AVX2/NEON/Wasm SIMD, retiring Verus, mutants, and redundant harnesses.
-- **Unverified trust-base plumbing:** prove the small trusted kernel (`snek_runner`, `ffi_runtime`, pure runtime helpers) in native Rattle, keep host CLI/compiler plumbing in clean Rust backed by SMT validation and fuzzing, and retire duplicate layers (dual planners, and generated `.rt` FFI boilerplate whenever direct `mir2llvm` + `mir2llvm-tv` trampolines beat it).
+- **Unverified trust-base & Rust toolchain plumbing:** keep the small trusted certificate-checking kernel (`snek_runner` backed by `snek_key..snek_standing`, plus `ffi_runtime` and pure runtime helpers) isolated and proved in native Rattle, self-host the entire `snek` CLI/IR/lowering/codegen/TV/FFI/release/fuzzing toolchain in native Rattle backed by SMT validation, differential fuzzing, and stage-1 == stage-2 bootstrap checks (`quest/m24/`), and retire duplicate layers (duplicate Rust deciders, and generated `.rt` FFI boilerplate whenever direct `mir2llvm` + `mir2llvm-tv` trampolines beat it).
 
 ## Bold bets
 
-- **Own `kixel-ai/rattle` without artificial ceilings:** Upstream (`3237c149`) is frozen. Self-compile natively on x86-64/ARM64 Linux and macOS (zero `bwrap`/Nix for trusted builds), and aggressively fix language, stdlib, prover, and AnTT limits in our fork whenever they pay off — lifting the 3,000-function crate ceiling, proving 32-bit `core`/`alloc`, exporting authenticated MIR + proved optimization metadata, and speeding up AnTT.
+- **Own `kixel-ai/rattle` without artificial ceilings:** Upstream (`3237c149`) is frozen. Self-compile natively on x86-64/ARM64 Linux and macOS (zero `bwrap`/Nix for trusted builds), and aggressively fix language, stdlib, prover, and AnTT limits in our fork whenever they pay off — proving 32-bit `core`/`alloc`, exporting authenticated MIR + proved optimization metadata, and speeding up AnTT (the old `asm fn` crate ceiling in `kixel-ai/rattle#12` was resolved in `rattle#20`).
 - **One clean backend per target, fewest intermediates:**
   - *x86-64 Linux servers:* Keep Rattle's verified `x86-model` backend as the verified default (self-hosting, Landlock, verified syscalls, OOM-abort freedom, zero Rust on the hot path), with an explicit opt-in hosted `mir2llvm` path (planned in `quest/m21/`, `kixel-ai/rattle#27`) for fork-added hardware ops and unmodeled syscalls (`io_uring`, `SCM_RIGHTS`, `std::process`) until `x86-model` or LLVM verification converges.
   - *FFI & non-x86-64 hosts:* `mir2llvm` straight to LLVM, skipping `rustc` (and C for Python/Kotlin/Node) with typed Rattle contracts, zero hidden copies, and link/load-time ABI handshakes.

@@ -9,7 +9,7 @@ import { Prefix, Prefixes } from "../../.tmp/auth/moq/js/net/src/prefix.ts";
 import { Timestamp } from "../../.tmp/auth/moq/js/net/src/time.ts";
 import { decodeDataSegment } from "../../.tmp/auth/moq/js/hang/src/cmaf/decode.ts";
 import { bytesOf, hexOf } from "../../mir2llvm/tests/replay.mjs";
-import { Web } from "../../mir2llvm/tests/shared.mjs";
+import { Web, describe } from "../../mir2llvm/tests/shared.mjs";
 import { canonical, checksForWeb } from "./cores.ts";
 import { jsonCases } from "./json.ts";
 import { msfCases } from "./msf.ts";
@@ -292,9 +292,9 @@ function mux(web: Web, it: Json) {
 
 export async function main([folder]: string[], host: Json) {
 	const { instantiate } = await host.load(folder + "/core/index.mjs");
-	const json = await host.text(folder + "/core/index.json");
-	const api = await instantiate(await host.bytes(folder + "/core/index.wasm"), json);
-	const web = new Web(api, JSON.parse(json));
+	const wasm = await host.bytes(folder + "/core/index.wasm");
+	const api = await instantiate(wasm);
+	const web = new Web(api, await describe(wasm));
 	const vectors = await host.text(folder + "/vectors.jsonl");
 	// Time only operations checked on the same inputs, separately from
 	// interpreter script totals. Keep the two runtimes' native representations.

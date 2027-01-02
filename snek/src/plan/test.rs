@@ -18,15 +18,37 @@ fn joined(axiom: Option<&str>) -> Mode {
 #[test]
 fn defaults_select_the_system_allocator_and_a_single_unit() {
     let plan = Plan::default();
-    assert_eq!(plan.hosted_allocator, "system");
-    assert_eq!(plan.hosted_cgus, 1);
+    assert_eq!(plan.hosted_codegen.allocator, "system");
+    assert_eq!(plan.hosted_codegen.cgus.get(), 1);
+    assert_eq!(plan.hosted_codegen.features, "");
+}
+
+#[test]
+fn only_standalone_programs_take_the_hosted_choices() {
+    let command = |features: &str, standalone| {
+        let codegen = HostedCodegen {
+            features: features.into(),
+            ..HostedCodegen::default()
+        };
+        let plan = Plan::new().for_hosted(true).hosted_codegen(codegen);
+        plan.hosted_build_command("a::main", None, true, standalone)
+    };
+    let plain = command("", true);
+    assert!(!plain.contains(&"--features".to_owned()));
+    let fast = command("+sha", true);
+    assert_eq!(
+        fast.strip_prefix(&plain[..]),
+        Some(&words(["--features", "+sha"])[..])
+    );
+    assert_ne!(command("+sha,+avx2", true), fast);
+    assert_eq!(command("+sha", false), command("", false));
 }
 
 #[test]
 fn hosted_runner_uses_the_unified_builder() {
     let mut runner = program("snek_runner");
     runner.is_foreign = true;
-    let crates = stacked(&[runner]);
+    let crates = stacked(&[library("ledger"), runner]);
     let mut plan = Plan::new().for_hosted(true);
     plan.add(
         &crates,
@@ -42,7 +64,13 @@ fn hosted_runner_uses_the_unified_builder() {
         .steps()
         .find(|(_, step)| step.command.first().map(String::as_str) == Some(HOSTED_BUILD))
         .expect("hosted runner build");
-    assert!(hosted.1.command.iter().any(|it| it == "snek_runner::main"));
+    assert!(
+        hosted
+            .1
+            .command
+            .iter()
+            .any(|it| it == "snek_runner::hosted")
+    );
     assert!(
         hosted
             .1
@@ -53,6 +81,14 @@ fn hosted_runner_uses_the_unified_builder() {
         .steps()
         .find(|(_, step)| step.outputs == ["proofs/snek_runner.hosted.json"])
         .expect("hosted runner package");
+    assert!(package.1.inputs.contains_key("proofs/ledger.expansion"));
+    assert!(
+        package
+            .1
+            .command
+            .iter()
+            .any(|it| it == "proofs/ledger.expansion")
+    );
     assert!(
         package
             .1
@@ -66,7 +102,11 @@ fn hosted_runner_uses_the_unified_builder() {
             .windows(2)
             .any(|it| { it[0] == "proofs/snek_runner.mir" && it[1] == "snek_runner" })
     );
-    let proof = &plan.aims()[0];
+    let proof = plan
+        .aims()
+        .iter()
+        .find(|aim| aim.folder == "rattle/snek_runner")
+        .unwrap();
     assert!(matches!(
         proof.claim,
         Claim::Conditional { axioms: None, .. }
@@ -664,6 +704,17 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
     let print = plan.steps().find(|it| it.1.kind == Kind::Print).unwrap().0;
+    assert!(
+        plan.step(print)
+            .unwrap()
+            .inputs
+            .contains_key("proofs/a.expansion")
+    );
+    assert!(
+        step(&plan, "a.expand")
+            .command
+            .ends_with(&words(["crates/a/src/lib.rt"]))
+    );
     let steps: Vec<_> = plan
         .steps()
         .filter(|it| it.1.kind == Kind::Answers)

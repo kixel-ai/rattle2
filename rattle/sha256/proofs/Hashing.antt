@@ -1,11 +1,14 @@
 -- One more step of each loop of SHA-256 is one more step of its specification.
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌-◌, ◌^◌
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌-◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, written_next
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.sha256.specs use blocks, bytes, compress, loaded, mix, next_word, pad, round, rounds, schedule, sha256, sum
 from Rattle.sha256.types use K, State
-from native.List use drop, get_elem?, get_or, length, replicate, replicate-append-replicate, set, take
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from native.List use
+    drop, drop-append_of_le, drop-drop, drop-replicate, drop_left, drop_of_length-le, get_elem?, get_or, length, length-append,
+    length-drop, length-replicate, replicate, replicate-append-replicate, set, take, take-append_of_le, take-replicate,
+    take_left, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -79,17 +82,6 @@ pub summed : (t : ℕ) (words block : List ℕ) (start now : State)
 summed t words block start now is all words_is =
     ap (sum start) (is ∙ λ i. rounds (all i) (words_is i) start)
 
--- Zeros that are written one by one.
-pub one_zero : (n after : ℕ) (front list next : List ℕ)
-    → list ≡ front ++ replicate n 0
-    → next ≡ list ++ [ 0 ]
-    → after ≡ n + 1
-    → next ≡ front ++ replicate after 0
-unfolding replicate
-one_zero n after front list next is pushed one =
-    pushed ∙ ap (λ it. it ++ [ 0 ]) is ∙ append_assoc front (replicate n 0) [ 0 ]
-    ∙ ap (λ it. front ++ it) (replicate-append-replicate n 1 0 ∙ ap (λ n. replicate n 0) (sym one))
-
 pub hashed : (n count : ℕ) (message padded : List ℕ) (state : State)
     → state ≡ blocks n padded
     → n ≡ count
@@ -100,15 +92,153 @@ unfolding sha256
 hashed n count message padded state is all count_is padded_is =
     ap bytes (is ∙ ap (λ n. blocks n padded) (all ∙ count_is) ∙ ap (λ it. blocks (length it / 64) it) padded_is)
 
-pub finished : (written length_is bits : ℕ) (message zeroed padded tail : List ℕ)
-    → zeroed ≡ message ++ [ 0x80 ] ++ replicate written 0
-    → written ≡ (119 - length_is % 64) % 64
-    → length_is ≡ length message
-    → padded ≡ zeroed ++ tail
-    → tail ≡ big_endian 8 bits
-    → bits ≡ length_is * 8 % 2 ^ 64
-    → padded ≡ pad message
-finished written length_is bits message zeroed padded tail is zeros long whole tail_is bits_is =
-    let count : written ≡ (119 - length message % 64) % 64 = zeros ∙ ap (λ n. (119 - n % 64) % 64) long in
-    let total : bits ≡ length message * 8 % 2 ^ 64 = bits_is ∙ ap (λ n. n * 8 % 2 ^ 64) long in
-    whole ∙ λ i. (is ∙ ap (λ n. message ++ [ 0x80 ] ++ replicate n 0) count) i ++ (tail_is ∙ ap (big_endian 8) total) i
+-- What `pad` puts after the message, from the right.
+ending : ℕ → List ℕ → List ℕ
+ending zeros bits = 0x80 ∷ (replicate zeros 0 ++ bits)
+
+padding : List ℕ → List ℕ
+padding message = ending ((119 - length message % 64) % 64) (big_endian 8 (length message * 8 % 2 ^ 64))
+
+padded : (message : List ℕ) → pad message ≡ message ++ padding message
+unfolding padding ending
+padded message =
+    let zeros = replicate ((119 - length message % 64) % 64) 0 in
+    let bits = big_endian 8 (length message * 8 % 2 ^ 64) in
+    append_assoc (message ++ [ 0x80 ]) zeros bits ∙ append_assoc message [ 0x80 ] (zeros ++ bits)
+
+-- A block that the message fills is the same one of the padded message.
+pub one_filled : (n after : ℕ) (message block : List ℕ) (now : State)
+    → now ≡ blocks n (pad message)
+    → block ≡ take 64 (drop (64 * n) message)
+    → 64 * n + 64 ≤ length message
+    → after ≡ n + 1
+    → compress now block ≡ blocks after (pad message)
+one_filled n after message block now is block_is fits next =
+    let rest = drop (64 * n) message in
+    let room : 64 ≤ length rest = omega (length-drop (64 * n) message, fits) in
+    let same : take 64 (drop (64 * n) (pad message)) ≡ take 64 rest =
+      ap (λ it. take 64 (drop (64 * n) it)) (padded message)
+      ∙ ap (take 64) (drop-append_of_le (64 * n) message (padding message) (omega fits))
+      ∙ take-append_of_le 64 rest (padding message) room in
+    one_block n after (pad message) block now is (block_is ∙ sym same) next
+
+set_after : (front rest : List ℕ) (old new : ℕ) → set (front ++ (old ∷ rest)) (length front) new ≡ front ++ (new ∷ rest)
+set_after [] rest old new = refl
+set_after (x ∷ front) rest old new = ap (λ it. x ∷ it) (set_after front rest old new)
+
+-- The message's end, and then a one and zeros up to the block's end.
+pub marked : (used : ℕ) (rest block : List ℕ)
+    → length rest ≡ used
+    → used < 64
+    → block ≡ rest ++ drop used (replicate 64 0)
+    → set block used 0x80 ≡ rest ++ (0x80 ∷ replicate (63 - used) 0)
+marked used rest block long fits is =
+    let one_more : replicate (suc (63 - used)) 0 ≡ 0 ∷ replicate (63 - used) 0 = unfold replicate in refl in
+    let free : drop used (replicate 64 0) ≡ 0 ∷ replicate (63 - used) 0 =
+      drop-replicate used 64 0 ∙ ap (λ n. replicate n 0) {y = suc (63 - used)} omega ∙ one_more in
+    (λ i. set ((is ∙ ap (λ it. rest ++ it) free) i) (sym long i) 0x80)
+    ∙ set_after rest (replicate (63 - used) 0) 0 0x80
+
+-- What is left of the padded message after the blocks that the message fills.
+left : (n used zeros : ℕ) (message rest bits : List ℕ)
+    → rest ≡ drop (64 * n) message
+    → 64 * n + used ≡ length message
+    → used < 64
+    → zeros ≡ (119 - used) % 64
+    → bits ≡ big_endian 8 (length message * 8 % 2 ^ 64)
+    → drop (64 * n) (pad message) ≡ rest ++ ending zeros bits
+unfolding padding
+left n used gap message rest bits rest_is sum fits zeros_is bits_is =
+    let over : used ≡ length message % 64 = omega (sum, fits) in
+    ap (drop (64 * n)) (padded message)
+    ∙ drop-append_of_le (64 * n) message (padding message) (omega sum)
+    ∙ λ i. sym rest_is i ++ ending (sym (zeros_is ∙ ap (λ n. (119 - n) % 64) over) i) (sym bits_is i)
+
+-- How many blocks there are, from what is left after the first ones.
+counted : (n more : ℕ) (all : List ℕ)
+    → length (drop (64 * n) all) ≡ 64 * more → 0 < more → n + more ≡ length all / 64
+counted n more all is any = omega (length-drop (64 * n) all, is, any)
+
+-- The length fits after the message's end.
+pub one_more : (n used : ℕ) (message rest block last bits : List ℕ) (now : State)
+    → now ≡ blocks n (pad message)
+    → rest ≡ drop (64 * n) message
+    → 64 * n + used ≡ length message
+    → used < 56
+    → length rest ≡ used
+    → block ≡ rest ++ (0x80 ∷ replicate (63 - used) 0)
+    → length bits ≡ 8
+    → bits ≡ big_endian 8 (length message * 8 % 2 ^ 64)
+    → last ≡ take 56 block ++ bits ++ drop 64 block
+    → bytes (compress now last) ≡ sha256 message
+unfolding ending
+one_more n used message rest block last bits now is rest_is sum fits long block_is bits_long bits_is last_is =
+    let marks : List ℕ = 0x80 ∷ replicate (55 - used) 0 in
+    let front = rest ++ marks in
+    let marks_long : length marks ≡ suc (55 - used) = ap suc (length-replicate (55 - used) 0) in
+    let front_long : length front ≡ 56 = omega (length-append rest marks, long, fits, marks_long) in
+    let zeros : replicate (63 - used) 0 ≡ replicate (55 - used) 0 ++ replicate 8 0 =
+      ap (λ n. replicate n 0) {y = (55 - used) + 8} omega ∙ sym (replicate-append-replicate (55 - used) 8 0) in
+    let split : block ≡ front ++ replicate 8 0 =
+      block_is ∙ ap (λ it. rest ++ (0x80 ∷ it)) zeros ∙ sym (append_assoc rest marks (replicate 8 0)) in
+    let eight : length {A = ℕ} (replicate 8 0) ≡ 8 = length-replicate 8 0 in
+    let block_long : length block ≡ 64 =
+      ap length split ∙ omega (length-append front (replicate 8 0), front_long, eight) in
+    let first : take 56 block ≡ front = (λ i. take (sym front_long i) (split i)) ∙ take_left front (replicate 8 0) in
+    let whole : last ≡ front ++ bits =
+      last_is ∙ (λ i. first i ++ bits ++ drop_of_length-le block {i = 64} (omega block_long) i) ∙ append-nil (front ++ bits) in
+    let tail : drop (64 * n) (pad message) ≡ last =
+      left n used (55 - used) message rest bits rest_is sum (omega fits) (omega fits) bits_is
+      ∙ sym (append_assoc rest marks bits) ∙ sym whole in
+    let last_long : length last ≡ 64 = ap length whole ∙ length-append front bits ∙ (λ i. front_long i + bits_long i) in
+    hashed (n + 1) (n + 1) message (pad message) _
+      (one_block n (n + 1) (pad message) last now is
+        (sym (ap (take 64) tail ∙ take_of_length-le last {i = 64} (omega last_long))) refl)
+      refl (counted n 1 (pad message) (ap length tail ∙ last_long) omega) refl
+
+-- It doesn't, so it goes at the end of another block.
+pub two_more : (n used : ℕ) (message rest block last bits : List ℕ) (now : State)
+    → now ≡ blocks n (pad message)
+    → rest ≡ drop (64 * n) message
+    → 64 * n + used ≡ length message
+    → used < 64
+    → 56 ≤ used
+    → length rest ≡ used
+    → block ≡ rest ++ (0x80 ∷ replicate (63 - used) 0)
+    → length bits ≡ 8
+    → bits ≡ big_endian 8 (length message * 8 % 2 ^ 64)
+    → last ≡ take 56 (replicate 64 0) ++ bits ++ drop 64 (replicate 64 0)
+    → bytes (compress (compress now block) last) ≡ sha256 message
+unfolding ending
+two_more n used message rest block last bits now is rest_is sum fits late long block_is bits_long bits_is last_is =
+    let zeros : List ℕ = replicate 56 0 in
+    let marks : List ℕ = 0x80 ∷ replicate (63 - used) 0 in
+    let marks_long : length marks ≡ suc (63 - used) = ap suc (length-replicate (63 - used) 0) in
+    let before : take 56 (replicate 64 0) ≡ zeros = take-replicate 56 64 0 ∙ ap (λ n. replicate n 0) {x = min 56 64} {y = 56} refl in
+    let sixty_four : length {A = ℕ} (replicate 64 0) ≡ 64 = length-replicate 64 0 in
+    let none : drop 64 (replicate 64 0) ≡ [] = drop_of_length-le (replicate 64 0) {i = 64} (omega sixty_four) in
+    let whole : last ≡ zeros ++ bits = last_is ∙ (λ i. before i ++ bits ++ none i) ∙ append-nil (zeros ++ bits) in
+    let more : replicate (119 - used) 0 ≡ replicate (63 - used) 0 ++ zeros =
+      ap (λ n. replicate n 0) {y = (63 - used) + 56} (omega fits) ∙ sym (replicate-append-replicate (63 - used) 56 0) in
+    let split : rest ++ (0x80 ∷ (replicate (119 - used) 0 ++ bits)) ≡ block ++ last =
+      ap (λ it. rest ++ (0x80 ∷ it)) (ap (λ it. it ++ bits) more ∙ append_assoc (replicate (63 - used) 0) zeros bits)
+      ∙ sym (append_assoc rest marks (zeros ++ bits))
+      ∙ λ i. sym block_is i ++ sym whole i in
+    let tail : drop (64 * n) (pad message) ≡ block ++ last =
+      left n used (119 - used) message rest bits rest_is sum fits (omega (fits, late)) bits_is ∙ split in
+    let block_long : length block ≡ 64 =
+      ap length block_is ∙ omega (length-append rest marks, long, fits, marks_long) in
+    let fifty_six : length zeros ≡ 56 = length-replicate 56 0 in
+    let last_long : length last ≡ 64 =
+      ap length whole ∙ length-append zeros bits ∙ ap (λ n. n + length bits) fifty_six ∙ ap (λ n. 56 + n) bits_long in
+    let first : block ≡ take 64 (drop (64 * n) (pad message)) =
+      sym (ap (take 64) tail ∙ (λ i. take (sym block_long i) (block ++ last)) ∙ take_left block last) in
+    let second : last ≡ take 64 (drop (64 * (n + 1)) (pad message)) =
+      sym (ap (take 64)
+          (ap (λ k. drop k (pad message)) {y = 64 * n + 64} omega ∙ sym (drop-drop 64 (64 * n) (pad message))
+            ∙ ap (drop 64) tail ∙ (λ i. drop (sym block_long i) (block ++ last)) ∙ drop_left block last)
+        ∙ take_of_length-le last {i = 64} (omega last_long)) in
+    hashed (n + 2) (n + 2) message (pad message) _
+      (one_block (n + 1) (n + 2) (pad message) last _ (one_block n (n + 1) (pad message) block now is first refl) second omega)
+      refl
+      (counted n 2 (pad message) (ap length tail ∙ length-append block last ∙ λ i. block_long i + last_long i) omega) refl

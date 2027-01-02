@@ -99,7 +99,8 @@ pub(super) fn ask(
     version: &str,
     work: &Path,
 ) -> Result<Option<Simd128Bug>> {
-    let module = save(work.join("simd128.ll"), &module()).map_err(unknown)?;
+    let probe = tempfile::tempdir_in(work).map_err(|error| unknown(error.to_string()))?;
+    let module = save(probe.path().join("simd128.ll"), &module()).map_err(unknown)?;
     for level in [3, 0] {
         let mut asks = llc();
         asks.arg(format!("-O{level}"));

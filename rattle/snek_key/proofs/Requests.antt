@@ -91,18 +91,21 @@ request-keys-returns known =
     let a3 = one_more [ TAG, it.compiler ] it.stdlib a2 known.put-3.ensures.value known.deref.ensures.value in
     let a4 = one_more [ TAG, it.compiler, it.stdlib ] it.checkout a3 known.put-4.ensures.value known.deref-2.ensures.value in
     let a5 = one_more [ TAG, it.compiler, it.stdlib, it.checkout ] it.sandbox a4 known.put-5.ensures.value refl in
-    let toolchain = known.sha256-toolchain.ensures.value ∙ ap sha256 a5 in
+    let toolchain = known.sha256-toolchain.ensures.value ∙ ap sha256 (known.deref-3.ensures.value ∙ a5) in
     let command_hash = sha256 (frame it.command) in
-    let words = known.sha256.ensures.value ∙ ap sha256 (known.frame.ensures.value ∙ ap frame known.deref-3.ensures.value) in
-    let outputs = known.sha256-2.ensures.value ∙ ap sha256 (known.frame-2.ensures.value ∙ ap frame known.deref-4.ensures.value) in
+    let words = known.sha256.ensures.value
+        ∙ ap sha256 (known.deref-5.ensures.value ∙ known.frame.ensures.value ∙ ap frame known.deref-4.ensures.value) in
+    let outputs = known.sha256-2.ensures.value
+        ∙ ap sha256 (known.deref-7.ensures.value ∙ known.frame-2.ensures.value ∙ ap frame known.deref-6.ensures.value) in
     let b1 = one_more [] command_hash known.new-text-2.ensures.value known.put-6.ensures.value words in
     let b2 = one_more [ command_hash ] (sha256 (frame it.outputs)) b1 known.put-7.ensures.value outputs in
-    let command = known.sha256-command.ensures.value ∙ ap sha256 b2 in
+    let command = known.sha256-command.ensures.value ∙ ap sha256 (known.deref-8.ensures.value ∙ b2) in
     let files = known.sha256-files.ensures.value
-        ∙ ap sha256 (known.listed.ensures.value ∙ ap (λ it. frame (flat it)) known.deref-5.ensures.value) in
+        ∙ ap sha256 (known.deref-10.ensures.value ∙ known.listed.ensures.value
+          ∙ ap (λ it. frame (flat it)) known.deref-9.ensures.value) in
     let x = sha256 (frame (toolchain_parts it)) in
     let y = sha256 (frame (command_parts it)) in
     let c1 = one_more [] x known.new-text-3.ensures.value known.put-8.ensures.value toolchain in
     let c2 = one_more [ x ] y c1 known.put-9.ensures.value command in
     let c3 = one_more [ x, y ] (sha256 (frame (flat it.files))) c2 known.put-10.ensures.value files in
-    λ i. record { toolchain = toolchain i; command = command i; key = (known.sha256-3.ensures.value ∙ ap sha256 c3) i }
+    λ i. record { toolchain = toolchain i; command = command i; key = (known.sha256-3.ensures.value ∙ ap sha256 (known.deref-11.ensures.value ∙ c3)) i }

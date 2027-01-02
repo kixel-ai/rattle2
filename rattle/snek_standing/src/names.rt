@@ -3,7 +3,6 @@
 use crate::standing::Assumed;
 use sha256::sha256;
 use snek_key::request::Digest;
-use snek_ledger::ledger::copy;
 
 /// What a line that names one starts with, and what comes after the name.
 pub const AXIOM: [u8; 6] = *b"axiom ";
@@ -18,7 +17,7 @@ pub fn named(it: &Assumed, list: &[u8]) -> Option<Vec<Vec<u8>>>
     }
 {
     let digest = it.list?;
-    let is_its = is_that(&digest, &sha256(copy(list)));
+    let is_its = is_that(&digest, &sha256(list));
     if !is_its {
         return None;
     }

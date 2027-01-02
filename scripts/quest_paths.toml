@@ -9,6 +9,7 @@
 # except: crates that those name, and that it doesn't read
 # crates: crates that nothing names
 # libraries: folders with a `library.toml` that nothing names by its whole path
+# scope, setup-users: what those lists have to come to, see below
 # unlisted: why quest.toml has no list, or has it by hand, though this runs Cargo or `snek`
 
 # Crates whose names are words too. They count as a path, as a whole string, in a list of a script, and as an argument of `snek`.
@@ -28,7 +29,10 @@ parity = ["parity/*", "parity/src/**", "parity/tests/**"]
 rattle-native = ["native/build.rs", "native/src/**", "native/tests/**"]
 
 [quest-paths]
-unlisted = "It reads nearly every file, and runs none of the commands that quest_paths.py and its tests name."
+unlisted = "It reads nearly every file, and runs none of the commands that quest_paths.py names."
+
+[quest-paths-test]
+unlisted = "It reads only its fixture, and the commands that it and quest_paths.py name are text to it."
 
 [mir]
 unlisted = "Each test after it has the MIR that it reads. With all manifests here, an edit of any would run every test again."
@@ -85,8 +89,9 @@ files = [
   "rattle/mirtext/**",
   "rattle/sandbox.sh",
   "rattle/steps.py",
-  "snek-ffi/go/**",
-  "snek-ffi/python/**",
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/python/replay.py",
   "snek-ffi/replay/test.h",
 ]
 # What the generated crates and their glue use.
@@ -138,6 +143,8 @@ files = [
   "parity/tests/*",
   "parity/tests/*/main.rs",
   "quest.toml",
+  # A test of `rattle-ir` reads the package of each crate.
+  "rattle/**/mir/rpkg.sha256",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",
@@ -194,6 +201,7 @@ files = [
   "generated/moq_track/tests/**",
   "generated/moq_wire/tests/**",
   "generated/mir2rs_portability/tests/**",
+  "generated/oom.rs",
   "generated/spike/tests/**",
   "generated/varint/tests/**",
   "generated/wire_simd/tests/**",
@@ -248,15 +256,30 @@ files = [
 ]
 
 [snek-ffi-c]
-files = ["snek-ffi/**"]
+# Its Go and Swift are suites of test.sh too. example.sh, programs.sh and asan.sh are in the lists of who runs them, as scripts.
+files = [
+  "snek-ffi/cut/**",
+  "snek-ffi/go/**",
+  "snek-ffi/replay/**",
+  "snek-ffi/swift/**",
+]
 glue = ["c"]
 
 [snek-ffi-libraries]
-files = ["ffi/test.c", "ffi/test.cpp", "snek-ffi/**"]
+files = [
+  "ffi/test.c",
+  "ffi/test.cpp",
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/replay/**",
+]
 glue = ["c"]
 
 [emit]
 files = ["rattle/**/mir/**", "rattle/**/snek.toml"]
+
+[manifest-corpus]
+files = ["**/Cargo.toml", "**/snek.toml", "Cargo.toml", "snek.toml"]
 
 [crates]
 files = [
@@ -270,11 +293,11 @@ files = [
 packages = ["crates"]
 
 [snek-ffi-python]
-files = ["snek-ffi/**", "stand-ins/**"]
+files = ["snek-ffi/python/**", "stand-ins/**"]
 glue = ["py"]
 
 [snek-ffi-kotlin]
-files = ["snek-ffi/**", "stand-ins/**"]
+files = ["snek-ffi/kotlin/**", "stand-ins/**"]
 glue = ["kt"]
 
 [snek-ffi-javascript]
@@ -283,21 +306,29 @@ libraries = ["snek-ffi/javascript/tasks"]
 glue = ["node"]
 
 [ffi-release-reproduce]
-files = ["ffi/release/**", "nix/pythons.nix", "stand-ins/**"]
-glue = ["c", "kt", "node", "py"]
-
-[snek-ffi-drivers]
-files = ["snek-ffi/drivers/**", "stand-ins/**"]
+files = ["nix/pythons.nix", "stand-ins/**"]
 glue = ["c", "kt", "node", "py"]
 
 [ffi-release-consume]
 files = [
-  "ffi/release/**",
   "mir2llvm/tests/**",
   "nix/pythons.nix",
-  "snek-ffi/**",
+  # The replays that it copies to its consumers.
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/javascript/replay.mjs",
+  "snek-ffi/python/replay.py",
+  "snek-ffi/replay/test.h",
   "stand-ins/**",
 ]
+glue = ["c", "kt", "node", "py"]
+
+[ffi-release-consume-swift]
+# It copies no replay, as Swift's is all written by the example. It also packs `slab`.
+files = ["stand-ins/**"]
+glue = ["c"]
+
+[snek-ffi-drivers]
+files = ["snek-ffi/drivers/**", "stand-ins/**"]
 glue = ["c", "kt", "node", "py"]
 
 [ffi]
@@ -319,372 +350,262 @@ files = [
 # These tests use rattle/snek.sh for translation or testing of committed MIR.
 # Proofs, runner tests and host cache accesses still require cache = false.
 [cached-wrappers]
+quest-paths-test = "Name the wrapper in text. It runs on a copy of a fixture, and never that."
 snek-ffi-c = "Generate C bindings and compile them."
 snek-ffi-libraries = "Generate bindings and compile libraries."
 snek-ffi-python = "Generate and test CPython bindings."
 snek-ffi-javascript = "Generate and test web and Node bindings."
 ffi = "Compile and test bindings."
+ffi-release-reproduce = "Pack bindings of committed MIR in two checkouts."
+ffi-release-consume = "Pack bindings of committed MIR and install them."
 emit = "Emit Rust from committed MIR."
 crates = "Test translated crates from committed MIR."
 
-# Shrink each list when its port, oracle, pin or Rust dialect marker goes away.
-[frozen]
-upstream = ["kodecs", "moq"]
-pins = [
-  "kodecs.h264",
-  "kodecs.h264-kernels",
-  "kodecs.syntax",
-  "moq.archive",
-  "moq.auth",
-  "moq.doorbell",
-  "moq.fanout",
-  "moq.handoff",
-  "moq.json",
-  "moq.msf",
-  "moq.mux",
-  "moq.net",
-  "moq.origin",
-  "moq.paths",
-  "moq.priority",
-  "moq.qmux",
-  "moq.quic-assembler",
-  "moq.quic-base",
-  "moq.quic-ids",
-  "moq.quic-recovery",
-  "moq.quic-streams",
-  "moq.quic-wire",
-  "moq.reconnect",
-  "moq.ring",
-  "moq.webrtc",
-  "moq.wire",
+# The steps whose programs only some tests use. A test runs after the step if, and only if, its command has one of these texts.
+[setup-users]
+ffi-examples = ["SNEK_FFI_REPLAY=", "SNEK_FFI_BIND="]
+
+# What an edit of each of these files has to reach, and what it may not, also by a setup step before that task. Nothing is written from
+# these: they fail once the lists above, or what this derives, say otherwise.
+
+# The examples of snek-ffi, which only the replays run.
+[[scope]]
+files = [
+  "snek-ffi/examples/bind.rs",
+  "snek-ffi/examples/replay/main.rs",
+  "snek-ffi/replay/by_language.rs",
 ]
-oracle = [
-  "rattle/av1_sequence",
-  "rattle/doorbell",
-  "rattle/flate",
-  "rattle/front_track",
-  "rattle/kio",
-  "rattle/kixel_net",
-  "rattle/kixel_node",
-  "rattle/kixel_relay",
-  "rattle/kixel_route",
-  "rattle/kodecs_h264",
-  "rattle/kuic_base",
-  "rattle/kuic_buffer",
-  "rattle/kuic_cids",
-  "rattle/kuic_conn",
-  "rattle/kuic_connection",
-  "rattle/kuic_core",
-  "rattle/kuic_demux",
-  "rattle/kuic_endpoint",
-  "rattle/kuic_fields",
-  "rattle/kuic_frame",
-  "rattle/kuic_frames_out",
-  "rattle/kuic_handshake",
-  "rattle/kuic_ids",
-  "rattle/kuic_keys",
-  "rattle/kuic_life",
-  "rattle/kuic_loss",
-  "rattle/kuic_multipath",
-  "rattle/kuic_numbers",
-  "rattle/kuic_packet",
-  "rattle/kuic_packets_in",
-  "rattle/kuic_packets_out",
-  "rattle/kuic_params",
-  "rattle/kuic_paths",
-  "rattle/kuic_probe",
-  "rattle/kuic_receive",
-  "rattle/kuic_recovery",
-  "rattle/kuic_route",
-  "rattle/kuic_send",
-  "rattle/kuic_sent",
-  "rattle/kuic_settings",
-  "rattle/kuic_spaces",
-  "rattle/kuic_stream_state",
-  "rattle/kuic_streams",
-  "rattle/kuic_tables",
-  "rattle/kuic_timing",
-  "rattle/kuic_tokens",
-  "rattle/kuic_varint",
-  "rattle/kuic_wire",
-  "rattle/moq_archive",
-  "rattle/moq_archive_objects",
-  "rattle/moq_auth",
-  "rattle/moq_coding",
-  "rattle/moq_data",
-  "rattle/moq_dial",
-  "rattle/moq_dialer",
-  "rattle/moq_drain",
-  "rattle/moq_framing",
-  "rattle/moq_front",
-  "rattle/moq_handoff",
-  "rattle/moq_ietf",
-  "rattle/moq_ietf_session",
-  "rattle/moq_jitter",
-  "rattle/moq_json",
-  "rattle/moq_json_window",
-  "rattle/moq_lite",
-  "rattle/moq_model",
-  "rattle/moq_msf",
-  "rattle/moq_mux_core",
-  "rattle/moq_mux_fmp4",
-  "rattle/moq_net",
-  "rattle/moq_origin",
-  "rattle/moq_pace",
-  "rattle/moq_priority",
-  "rattle/moq_reconnect",
-  "rattle/moq_record",
-  "rattle/moq_redial",
-  "rattle/moq_relay",
-  "rattle/moq_rotate",
-  "rattle/moq_route",
-  "rattle/moq_session",
-  "rattle/moq_track",
-  "rattle/moq_webrtc",
-  "rattle/moq_wire",
-  "rattle/mux_carry",
-  "rattle/mux_cut",
-  "rattle/mux_init",
-  "rattle/mux_sets",
-  "rattle/mux_size",
-  "rattle/mux_timing",
-  "rattle/origin_fronts",
-  "rattle/origin_index",
-  "rattle/origin_judge",
-  "rattle/origin_list",
-  "rattle/origin_route",
-  "rattle/origin_table",
-  "rattle/paths",
-  "rattle/qmux",
-  "rattle/qmux_connection",
-  "rattle/qmux_half",
-  "rattle/qmux_order",
-  "rattle/qmux_streams",
-  "rattle/qmux_wire",
-  "rattle/session_answer",
-  "rattle/session_asks",
-  "rattle/session_routes",
-  "rattle/slab",
-  "rattle/slab_store",
-  "rattle/track_resume",
-  "rattle/webrtc_ice",
-  "rattle/webrtc_mux",
-  "rattle/webrtc_rate",
-  "rattle/webrtc_sdp",
+reaches = [
+  "clippy",
+  "ffi-examples",
+  "ffi-release-consume",
+  "snek-ffi-c",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
 ]
-parity = [
-  "parity/archive",
-  "parity/auth",
-  "parity/av1",
-  "parity/crypto",
-  "parity/fanout",
-  "parity/flate",
-  "parity/handoff",
-  "parity/js",
-  "parity/json",
-  "parity/kodecs_syntax",
-  "parity/kuic",
-  "parity/kuic_connection",
-  "parity/kuic_endpoint",
-  "parity/kuic_ids",
-  "parity/kuic_recovery",
-  "parity/kuic_streams",
-  "parity/kuic_wire",
-  "parity/lock_free",
-  "parity/msf",
-  "parity/mux",
-  "parity/native",
-  "parity/native_moq",
-  "parity/net",
-  "parity/origin",
-  "parity/priority",
-  "parity/qmux",
-  "parity/reconnect",
-  "parity/relay",
-  "parity/size",
-  "parity/src",
-  "parity/tests",
-  "parity/webrtc",
-  "parity/wire",
-  "parity/worker",
+misses = [
+  "crates",
+  "ffi",
+  "ffi-release-reproduce",
+  "mir",
+  "mir2llvm-tv",
+  "prove",
+  "prove-end-to-end",
+  "runner-regressions",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "tools",
 ]
-ports = [
-  "rattle/av1_sequence",
-  "rattle/doorbell",
-  "rattle/h264_transform",
-  "rattle/ietf_namespaces",
-  "rattle/ietf_publish",
-  "rattle/ietf_requests",
-  "rattle/ietf_setup",
-  "rattle/ietf_tracks",
-  "rattle/jitter_clock",
-  "rattle/jitter_engine",
-  "rattle/jitter_steer",
-  "rattle/jitter_store",
-  "rattle/kodecs_h264",
-  "rattle/kuic_ack",
-  "rattle/kuic_base",
-  "rattle/kuic_buffer",
-  "rattle/kuic_cids",
-  "rattle/kuic_conn",
-  "rattle/kuic_connection",
-  "rattle/kuic_core",
-  "rattle/kuic_crypto",
-  "rattle/kuic_demux",
-  "rattle/kuic_endpoint",
-  "rattle/kuic_fields",
-  "rattle/kuic_frame",
-  "rattle/kuic_frames_out",
-  "rattle/kuic_handshake",
-  "rattle/kuic_ids",
-  "rattle/kuic_keys",
-  "rattle/kuic_life",
-  "rattle/kuic_loss",
-  "rattle/kuic_multipath",
-  "rattle/kuic_numbers",
-  "rattle/kuic_packet",
-  "rattle/kuic_packets_in",
-  "rattle/kuic_packets_out",
-  "rattle/kuic_packets_script",
-  "rattle/kuic_params",
-  "rattle/kuic_paths",
-  "rattle/kuic_probe",
-  "rattle/kuic_provider",
-  "rattle/kuic_receive",
-  "rattle/kuic_recovery",
-  "rattle/kuic_resend",
-  "rattle/kuic_route",
-  "rattle/kuic_seal",
-  "rattle/kuic_send",
-  "rattle/kuic_sent",
-  "rattle/kuic_settings",
-  "rattle/kuic_spaces",
-  "rattle/kuic_stream_state",
-  "rattle/kuic_streams",
-  "rattle/kuic_tables",
-  "rattle/kuic_timing",
-  "rattle/kuic_tokens",
-  "rattle/kuic_varint",
-  "rattle/kuic_wire",
-  "rattle/moq_archive",
-  "rattle/moq_archive_objects",
-  "rattle/moq_auth",
-  "rattle/moq_coding",
-  "rattle/moq_data",
-  "rattle/moq_dial",
-  "rattle/moq_dialer",
-  "rattle/moq_drain",
-  "rattle/moq_framing",
-  "rattle/moq_front",
-  "rattle/moq_handoff",
-  "rattle/moq_ietf",
-  "rattle/moq_ietf_session",
-  "rattle/moq_jitter",
-  "rattle/moq_json",
-  "rattle/moq_json_doc",
-  "rattle/moq_json_patch",
-  "rattle/moq_json_window",
-  "rattle/moq_lite",
-  "rattle/moq_model",
-  "rattle/moq_msf",
-  "rattle/moq_mux_core",
-  "rattle/moq_mux_fmp4",
-  "rattle/moq_net",
-  "rattle/moq_origin",
-  "rattle/moq_pace",
-  "rattle/moq_priority",
-  "rattle/moq_quic",
-  "rattle/moq_quic_checks",
-  "rattle/moq_reconnect",
-  "rattle/moq_record",
-  "rattle/moq_redial",
-  "rattle/moq_relay",
-  "rattle/moq_rotate",
-  "rattle/moq_route",
-  "rattle/moq_session",
-  "rattle/moq_track",
-  "rattle/moq_track_kt",
-  "rattle/moq_webrtc",
-  "rattle/moq_wire",
-  "rattle/moq_wire_c",
-  "rattle/moq_wire_kt",
-  "rattle/moq_wire_node",
-  "rattle/moq_wire_node_raw",
-  "rattle/moq_wire_py",
-  "rattle/moq_wire_pyraw",
-  "rattle/mux_carry",
-  "rattle/mux_catalog",
-  "rattle/mux_cut",
-  "rattle/mux_init",
-  "rattle/mux_order",
-  "rattle/mux_scale",
-  "rattle/mux_sets",
-  "rattle/mux_size",
-  "rattle/mux_timing",
-  "rattle/mux_write",
-  "rattle/origin_fronts",
-  "rattle/origin_index",
-  "rattle/origin_judge",
-  "rattle/origin_list",
-  "rattle/origin_route",
-  "rattle/origin_table",
-  "rattle/qmux",
-  "rattle/qmux_connection",
-  "rattle/qmux_half",
-  "rattle/qmux_order",
-  "rattle/qmux_streams",
-  "rattle/qmux_wire",
-  "rattle/rangemap",
-  "rattle/session_answer",
-  "rattle/session_asks",
-  "rattle/session_checks",
-  "rattle/session_control",
-  "rattle/session_datagrams",
-  "rattle/session_edge",
-  "rattle/session_feed",
-  "rattle/session_frames",
-  "rattle/session_lists",
-  "rattle/session_owed",
-  "rattle/session_parts",
-  "rattle/session_ranges",
-  "rattle/session_routes",
-  "rattle/session_serve",
-  "rattle/session_streams",
-  "rattle/session_tracks",
-  "rattle/session_wants",
-  "rattle/sessions_c",
-  "rattle/snek_moq_c",
-  "rattle/snek_moq_kt",
-  "rattle/snek_moq_py",
-  "rattle/track_datagrams",
-  "rattle/track_demand",
-  "rattle/track_engine",
-  "rattle/track_late",
-  "rattle/track_ledger",
-  "rattle/track_parts",
-  "rattle/track_resume",
-  "rattle/track_subscriber",
-  "rattle/webrtc_ice",
-  "rattle/webrtc_mux",
-  "rattle/webrtc_rate",
-  "rattle/webrtc_sdp",
+
+[[scope]]
+files = ["snek-ffi/examples/replay/c.rs"]
+reaches = ["snek-ffi-fuzz", "snek-ffi-fuzz-live"]
+
+# What only the whole `snek` has, and not the one that fetches and proves.
+[[scope]]
+files = ["mir2rs/src/lib.rs", "snek-release/src/lib.rs"]
+reaches = ["crates"]
+misses = [
+  "docs-status",
+  "fmt",
+  "mir",
+  "mir2llvm-tv",
+  "prove",
+  "runner-regressions",
+  "uploaded",
 ]
-rust-dialect = [
-  "mir2llvm/tests/hosted/src/main.rt",
-  "rattle/boundary/src/lanes.rt",
-  "rattle/boundary/src/loose.rt",
-  "rattle/boundary/src/numbers.rt",
-  "rattle/corpus/bench/src/main.rt",
-  "rattle/corpus/join/src/main.rt",
-  "rattle/corpus/operators/src/main.rt",
-  "rattle/flate/flate_bench/src/main.rt",
-  "rattle/flate/src/cases.rt",
-  "rattle/hosted/src/main.rt",
-  "rattle/interpret/src/main.rt",
-  "rattle/lines/src/main.rt",
-  "rattle/mirtext/src/main.rt",
-  "rattle/moq_priority/src/priority.rt",
-  "rattle/moq_priority/src/slab.rt",
-  "rattle/moq_priority/src/track.rt",
-  "rattle/snek_runner/src/main.rt",
+
+[[scope]]
+files = [
+  "snek-ffi/include/snek/std.h",
+  "snek-ffi/include/snek/std.hpp",
+  "snek-ffi/src/lib.rs",
+]
+reaches = [
+  "docs-status",
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "fmt",
+  "mir",
+  "mir2llvm-tv",
+  "prove",
+  "runner-regressions",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+  "uploaded",
+]
+
+# One language's own tests. `snek-ffi` has all of its folder, as a package of Cargo.
+[[scope]]
+files = ["snek-ffi/cut/cut.c", "snek-ffi/swift/handles.swift"]
+reaches = ["snek-ffi-c"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/go/tasks/tasks_test.go"]
+reaches = ["snek-ffi-c"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/python/tasks.py"]
+reaches = ["snek-ffi-python"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+]
+
+[[scope]]
+files = ["snek-ffi/kotlin/tasks.kt"]
+reaches = ["snek-ffi-kotlin"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/javascript/tasks.mjs"]
+reaches = ["snek-ffi-javascript"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+# What the suites share.
+[[scope]]
+files = [
+  "snek-ffi/go/go.mod",
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/replay/test.h",
+]
+reaches = ["snek-ffi-c", "snek-ffi-fuzz-live", "snek-ffi-libraries"]
+misses = ["snek-ffi-javascript", "snek-ffi-kotlin", "snek-ffi-python"]
+
+[[scope]]
+files = [
+  "snek-ffi/go/replay_test.go",
+  "snek-ffi/javascript/replay.mjs",
+  "snek-ffi/python/replay.py",
+  "snek-ffi/replay/test.h",
+]
+reaches = ["ffi-release-consume", "snek-ffi-fuzz-live"]
+
+[[scope]]
+files = ["snek-ffi/asan.sh"]
+reaches = [
+  "snek-ffi-drivers",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["snek-ffi/example.sh"]
+reaches = [
+  "ffi-release-consume",
+  "snek-ffi-c",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["mir2llvm/tests/replay.mjs", "mir2llvm/tests/shared.mjs"]
+reaches = [
+  "ffi",
+  "ffi-release-consume",
+  "snek-ffi-fuzz",
+  "snek-ffi-fuzz-live",
+  "snek-ffi-javascript",
+]
+
+# The facade of a driver, with the raw crates that its glue uses.
+[[scope]]
+files = [
+  "rattle/courier/driver.rs",
+  "rattle/courier_c/imports.axioms",
+  "rattle/courier_kt/imports.axioms",
+  "rattle/courier_node/imports.axioms",
+  "rattle/courier_py/imports.axioms",
+  "rattle/courier_raw/src/lib.rt",
+  "snek-ffi/drivers/calls.py",
+]
+reaches = ["snek-ffi-drivers"]
+misses = [
+  "ffi",
+  "ffi-release-consume",
+  "ffi-release-reproduce",
+  "snek-ffi-c",
+  "snek-ffi-javascript",
+  "snek-ffi-kotlin",
+  "snek-ffi-libraries",
+  "snek-ffi-python",
+]
+
+[[scope]]
+files = ["ffi/release/consume.sh"]
+reaches = ["ffi-release-consume", "ffi-release-consume-swift"]
+misses = ["ffi-release-reproduce", "snek-ffi-drivers"]
+
+[[scope]]
+files = ["ffi/release/reproduce.sh"]
+reaches = ["ffi-release-reproduce"]
+misses = [
+  "ffi-release-consume",
+  "ffi-release-consume-swift",
+  "snek-ffi-drivers",
 ]

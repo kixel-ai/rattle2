@@ -1,43 +1,18 @@
 name: ARMv7 native
 
-# Runs the native armv7 test target on the Raspberry Pi (`public-aarch32`) without QEMU.
+# Runs the native armv7 test target on the Raspberry Pi (`public-aarch32`) without QEMU. The one Pi can't keep up with each push to
+# main, so each run tests all that landed since the last.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - rattle/**
-      - ffi/**
-      - json/**
-      - kuic_buffer/**
-      - model/**
-      - mux/**
-      - native/**
-      - priority/**
-      - record/**
-      - slab/**
-      - stand-ins/**
-      - track/**
-      - wait/**
-      - worker/**
-      - mir2rs/**
-      - mir2rs-rt/**
-      - rattle-ir/**
-      - rattle-lower/**
-      - snek-manifest/**
-      - snek/**
-      - generated/**
-      - Cargo.*
-      - rust-toolchain.toml
-      - flake.*
-      - nix/shells/default.nix
-      - snek.toml
-      - .github/workflows/armv7.yml
   schedule:
-    - cron: '30 2 * * 0'
+    - cron: '30 */6 * * *'
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash # With `pipefail`, which the default lacks.
 
 concurrency:
   group: armv7-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
@@ -53,7 +28,51 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The runners' own store, never the GitHub Actions cache. The host pins mbx, so no `version` here.
+      - uses: jdx/mr-boxington-action@fa2438baea736deb5fc7c78eb80d1d1625f34bed # v1.10.2
+        id: mbx
+        with:
+          backend: local
+          empty-volume-fallback: false
+
+      # A runner keeps this workspace's targets between jobs, and Cargo trusts them. So drop those of another version of mbx.
+      # Runners collect garbage between jobs, and `gc.auto = false` in their config keeps it out of a build.
+      - name: Prepare the cache
+        env:
+          VERSION: ${{ steps.mbx.outputs.mbx-version }}
+        run: |
+          : "${VERSION:?the mbx action reported no version}"
+          stamp="$HOME/.cache/mbx-versions$RUNNER_WORKSPACE"
+          if [[ "$(cat "$stamp" 2>/dev/null)" != "$VERSION" ]]; then
+            mbx clean --under "$RUNNER_WORKSPACE"
+            mkdir -p "${stamp%/*}"
+            printf '%s\n' "$VERSION" > "$stamp"
+          fi
+          auto=$(env -i HOME="$HOME" PATH="$PATH" mbx settings get gc.auto)
+          if [[ "$auto" != false ]]; then
+            echo "::error::the runner's global mbx config must set gc.auto = false, but it reads '$auto'" >&2
+            exit 1
+          fi
+
+      # flake.nix puts this shim before the dev shell's Cargo. Without it, all would build cold and still pass.
+      - name: Cargo shim
+        run: |
+          mbx setup --yes
+          shim=$(mbx setup --status 2>/dev/null | sed -n '1s/.*: //p' || true)
+          if [[ ! -x "$shim" ]]; then
+            echo "::error::mbx setup installed no Cargo shim: $(mbx setup --status 2>&1)" >&2
+            exit 1
+          fi
+
       - name: Run native armv7 tests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: exec nix develop --command sh -eu -c 'rattle/snek.sh fetch && exec rattle/snek.sh test --strict-targets --target armv7'
+        # Build `snek` once, as quest.toml's `setup.snek` does, for both commands.
+        run: |
+          export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
+          exec nix develop --command env MBX_LEARNED_INCREMENTAL=false sh -eu -c '
+            cargo build -q --target-dir .tmp/targets/setup -p snek --bin snek
+            rattle/snek.sh fetch
+            exec rattle/snek.sh test --strict-targets --target armv7
+          '

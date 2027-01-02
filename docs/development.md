@@ -24,7 +24,7 @@ just fmt-rattle [--check] [PATH...] # format the .rt and .antt files changed sin
 just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
 just site                       # serve the website in site/public, which has no build step
 just deploy-site                # check its links, and publish it to snek.kixel.me (needs CLOUDFLARE_API_TOKEN). site.yml does this when site/ changes on `main`
-just toolchain                  # download pinned Rattle + stdlib and bootstrap the native runner on x86-64 Linux
+just toolchain                  # download pinned Rattle + stdlib and bootstrap the runner on each proving host
 just check moq_wire             # fast trial of proofs in seconds (`--only fn1,fn2` for specific functions; proves nothing)
 just check-changed              # trial crates changed relative to origin/main
 just lookup length append       # find lemmas, specs, and contracts in pinned Rattle libraries
@@ -34,7 +34,8 @@ just status                     # report crate standings after toolchain setup w
 just explain moq_wire           # explain why each step of a crate ran or was reused
 just prune --dry-run            # inspect or prune old entries in ~/.cache/snek
 just migrate FROM TO            # mechanically migrate Rust crate FROM to native Rattle TO (`--rust` for Rust dialect)
-just mir [CRATE]                # prove translated programs, update mir/ hashes and answers (`--upload` also uploads)
+just mir                        # prove the translated programs whose mir/ is stale, missing or in conflict, and write it again (`--upload` also uploads)
+just mir CRATE                  # prove CRATE and the stale programs that use it, and write their mir/ again
 just lines c_abi_models         # generate source line maps for `just c --debug` (x86-64/ARM64 Linux and ARM64 macOS)
 just upload [CRATE]             # upload proved MIR and line maps to mir-url (`SNEK_R2_*`)
 just fetch [CRATE]              # download missing MIR for hosts without Rattle (proves nothing)
@@ -42,8 +43,9 @@ just on azure-x64 bootstrap     # run any recipe on a synced copy on another hos
 ```
 
 The merge queue runs its gate on the ARM64 `public-linux-arm64` runner. The scheduled
-[`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs x86-64 proving, mir2rs code-generation tests,
-the permanent mir2rs instruction-count gate and AVX2 fallback tests on `public-async`.
+[`x86-64 nightly`](../.github/workflows/x86-nightly.yml) runs proofs, native runner regressions, proof status checks,
+standalone tests, mir2llvm translation and fuzzing, C, Python, Kotlin and JavaScript bindings,
+mir2rs code generation and instruction counts, and AVX2 fallback tests on `public-async`.
 It also runs the [nightly validation matrix](testing.md#validation-tiers), including all-target SMT validation
 and two fresh package builds. ARM64 package replay, live FFI fuzzing and proof stress tests still block the queue.
 
@@ -52,6 +54,12 @@ release commit. Wait for it to pass and dispatch [release.yml](../.github/workfl
 same main commit. If main advances, test the new commit first. The publisher checks GitHub Actions for
 the exact SHA and rejects skipped jobs. Branch builds only test packaging. A local `just ci-release`
 does not satisfy the publisher.
+
+The [hygiene gate](../scripts/hygiene.py) compares additions against the merge base with `origin/main`
+(or Quest’s `QUEST_BASE`). New handwritten Rattle crates must declare their permanent role in their `snek.toml`
+with a comment of the form `# permanent: toolchain`, `# permanent: runtime` or `# permanent: fixture`.
+When adding generated bindings, tag the source crate or each member of the source library, even for existing crates.
+Leave the generated files untouched. Remove graduated crates and their exemptions together. No separate list needs updating.
 
 ### Translation validation
 
@@ -67,7 +75,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The gate **SMT-validates** pre-optimization LLVM IR for [representative configurations](mir2llvm.md#each-function-against-its-mir) and checks coverage completeness. The nightly extends validation to all covered configurations for 55 crates and four MIR fixtures on native targets and for 34 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The gate **SMT-validates** pre-optimization LLVM IR for [representative configurations](mir2llvm.md#each-function-against-its-mir) and checks coverage completeness. The nightly extends validation to all covered configurations for 60 crates and four MIR fixtures on native targets and for 39 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -93,7 +101,7 @@ just test-fast [CRATE...]       # test generated Rust in debug on this host only
 just miri [-E 'package(slab)']  # run Miri on uncached crates or filtered tests
 just clippy [PACKAGE...]        # run Clippy with warnings denied on changed or named packages
 just test-prove                 # test snek against true/false contracts and damaged caches, as `just ci` does on Linux
-just test-runner                # test the native Rattle runner plus test-prove and test-external
+just test-runner                # test the native Rattle runner plus test-external and, on Linux, test-prove
 just test-fmt                   # test `snek fmt` with the pinned bundle's formatters
 just test-standalone [SNEK]     # test snek in an isolated repository with none of our scripts
 just test-external              # test snek on crates using [external] pinned repositories
@@ -174,7 +182,7 @@ just bootstrap                  # rebuild pinned Rattle compiler from source (ho
 just stdlib [PACKAGES]          # rebuild this host's stdlib bundle from source with the pinned compiler (~5 min; ARM64 needs `just packages` first)
 just packages                   # export compiler + helper MIR on x86-64 Linux for ARM64 bootstrap
 just stdlib-arm64               # also compile a new ARM64 Rattle binary via mir2llvm, and prove the bundle with that
-just paths                      # prove rattle/paths contracts and agreement theorems
+just paths                      # prove rattle/kixel_net contracts and agreement theorems
 just wait                       # prove rattle/wait and run its two-thread program
 just fanout                     # prove rattle/fanout and run its tests and two-thread program
 just lockdown                   # prove rattle/lockdown and verify Linux denies probed syscalls

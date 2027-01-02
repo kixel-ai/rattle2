@@ -464,7 +464,14 @@ fn records_or_a_baseline_that_nothing_can_check_fail_the_plan() {
 #[cfg(unix)]
 #[test]
 fn changed_follows_the_rattle_crates_that_a_package_is_made_of() {
+    changed_dependencies("rattle/*");
+    changed_dependencies("rattle");
+}
+
+#[cfg(unix)]
+fn changed_dependencies(pattern: &str) {
     let (fixture, snek) = generated("alpha", "pub fn g() {}\n");
+    fixture.edit("snek.toml", &format!("crates = [{pattern:?}]\n"));
     fixture.edit(
         "alpha/snek.toml",
         &format!("deps = [\"direct\"]\n{EXPORTS}"),
@@ -492,6 +499,28 @@ fn changed_follows_the_rattle_crates_that_a_package_is_made_of() {
     // One that went away.
     fixture.git(&["rm", "-rq", "rattle/direct"]);
     assert_eq!(changed(), 1);
+}
+
+/// A vendored repository's own `snek.toml` is no crate's, and no change there is one of a package.
+#[cfg(unix)]
+#[test]
+fn changed_never_reads_a_skipped_folder() {
+    let (fixture, snek) = generated("alpha", "pub fn g() {}\n");
+    for (pattern, skipped) in [("vendor/*", "vendor/codec"), ("vendor/codec", "vendor")] {
+        fixture.edit(
+            "snek.toml",
+            &format!("crates = [\"rattle/*\", {pattern:?}]\nskipped = [{skipped:?}]\n"),
+        );
+        fixture.edit("rattle/other/snek.toml", "");
+        fixture.edit("alpha/snek.toml", &format!("deps = [\"codec\"]\n{EXPORTS}"));
+        fixture.edit("vendor/codec/snek.toml", "crates = [\"rattle/*\"]\n");
+        fixture.edit("vendor/codec/src/lib.rt", "pub fn f() {}\n");
+        fixture.commit("feat(alpha): use a vendored crate", "");
+        fixture.edit("vendor/codec/src/lib.rt", "pub fn f() -> u32 { 1 }\n");
+        let plan = plan_of(&fixture, &snek, &["--changed", "HEAD"]).unwrap();
+        assert_eq!(plan["crates"], serde_json::json!([]), "{pattern}");
+        fixture.commit("fix: vendored", "");
+    }
 }
 
 /// Rewrite the archive with other contents or modes of its files.

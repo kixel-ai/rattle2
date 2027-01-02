@@ -1,0 +1,2 @@
+deps = []
+generated = { from = "slab", lang = "c" }

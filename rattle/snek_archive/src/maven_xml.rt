@@ -1,0 +1,285 @@
+//! Select leaf text by an absolute element path in a POM or maven-metadata.xml.
+//! DTDs, external entities, CDATA, mixed content in selected leaves and other document kinds are refused.
+use crate::Error;
+use crate::Error::{Limit, Xml};
+use crate::io::{Out, byte, take};
+
+fn consume(src: &mut &[u8], token: &[u8]) -> bool {
+    if src.starts_with(token) && token.len() <= src.len() {
+        *src = &src[token.len()..];
+        return true;
+    }
+    false
+}
+
+fn space(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+fn spaces(src: &mut &[u8]) -> bool {
+    let mut any = false;
+    while let Some((&b, tail)) = src.split_first() {
+        if !space(b) {
+            break;
+        }
+        *src = tail;
+        any = true;
+    }
+    any
+}
+
+fn name<'a>(src: &mut &'a [u8]) -> Result<&'a [u8], Error> {
+    let mut n = 0usize;
+    for &b in *src {
+        if !(b.is_ascii_alphabetic()
+            || b == b'_'
+            || (n > 0 && (b.is_ascii_digit() || b == b'-' || b == b'.')))
+        {
+            break;
+        }
+        n = n.checked_add(1).ok_or(Xml)?;
+    }
+    if n == 0 {
+        return Err(Xml);
+    }
+    take(src, n)
+}
+
+fn entity(src: &mut &[u8]) -> Result<u8, Error> {
+    if consume(src, b"amp;") {
+        return Ok(b'&');
+    }
+    if consume(src, b"lt;") {
+        return Ok(b'<');
+    }
+    if consume(src, b"gt;") {
+        return Ok(b'>');
+    }
+    if consume(src, b"apos;") {
+        return Ok(39);
+    }
+    if consume(src, b"quot;") {
+        return Ok(34);
+    }
+    Err(Xml)
+}
+
+fn attribute<'a>(src: &mut &'a [u8]) -> Result<&'a [u8], Error> {
+    spaces(src);
+    if !consume(src, b"=") {
+        return Err(Xml);
+    }
+    spaces(src);
+    let quote = byte(src)?;
+    if quote != 34 && quote != 39 {
+        return Err(Xml);
+    }
+    let start = *src;
+    for i in 0..start.len() {
+        if start[i] == quote {
+            *src = &start[i + 1..];
+            return Ok(&start[..i]);
+        }
+        if start[i] == b'<' || start[i] == b'&' {
+            return Err(Xml);
+        }
+    }
+    Err(Xml)
+}
+
+fn declaration(src: &mut &[u8]) -> Result<(), Error> {
+    if !consume(src, b"<?xml") {
+        return Ok(());
+    }
+    if !spaces(src) || !consume(src, b"version") || attribute(src)? != &b"1.0"[..] {
+        return Err(Xml);
+    }
+    if spaces(src) && consume(src, b"encoding") {
+        let encoding = attribute(src)?;
+        if encoding != &b"UTF-8"[..] && encoding != &b"utf-8"[..] {
+            return Err(Xml);
+        }
+        spaces(src);
+    }
+    if !consume(src, b"?>") {
+        return Err(Xml);
+    }
+    Ok(())
+}
+
+// Only the namespace and schema attributes of Maven documents are meaningful here.
+fn attributes(src: &mut &[u8], root: bool, pom: bool) -> Result<bool, Error> {
+    let mut seen = 0u8;
+    loop {
+        let separated = spaces(src);
+        let empty = consume(src, b"/>");
+        if empty || consume(src, b">") {
+            if seen & 4 != 0 && seen & 1 == 0 {
+                return Err(Xml);
+            }
+            return Ok(empty);
+        }
+        if !root || !separated {
+            return Err(Xml);
+        }
+        let bit = if consume(src, b"xmlns:xsi") {
+            if attribute(src)? != &b"http://www.w3.org/2001/XMLSchema-instance"[..] {
+                return Err(Xml);
+            }
+            1
+        } else if consume(src, b"xmlns") {
+            let uri = attribute(src)?;
+            if pom {
+                if uri != &b"http://maven.apache.org/POM/4.0.0"[..] {
+                    return Err(Xml);
+                }
+            } else if uri != &b"http://maven.apache.org/METADATA/1.1.0"[..] {
+                return Err(Xml);
+            }
+            2
+        } else if consume(src, b"xsi:schemaLocation") {
+            attribute(src)?;
+            4
+        } else if !pom && consume(src, b"modelVersion") {
+            attribute(src)?;
+            8
+        } else {
+            return Err(Xml);
+        };
+        if seen & bit != 0 {
+            return Err(Xml);
+        }
+        seen |= bit;
+    }
+}
+
+/// One caller-provided stack slot per nested element. Each matching value ends in NUL.
+/// The path includes the root, for example metadata/versioning/versions/version.
+pub fn read(
+    input: &[u8],
+    path: &[u8],
+    dst: &mut [u8],
+    stack: &mut [usize],
+) -> Result<usize, Error> {
+    let mut query = path;
+    name(&mut query)?;
+    while consume(&mut query, b"/") {
+        name(&mut query)?;
+    }
+    if !query.is_empty() || core::str::from_utf8(input).is_err() {
+        return Err(Xml);
+    }
+    for i in 0..input.len() {
+        let b = input[i];
+        if (b < 32 && !space(b))
+            || (b == 239
+                && (input[i..].starts_with(&[239, 191, 190])
+                    || input[i..].starts_with(&[239, 191, 191])))
+        {
+            return Err(Xml);
+        }
+    }
+    let mut src = input;
+    let mut out = Out { dst, at: 0 };
+    consume(&mut src, &[239, 187, 191]);
+    declaration(&mut src)?;
+    let mut depth = 0usize;
+    let mut seen = false;
+    let mut matched = 0usize;
+    let mut offset = 0usize;
+    let mut selected = false;
+    while !src.is_empty() {
+        if consume(&mut src, b"<!--") {
+            if selected {
+                return Err(Xml);
+            }
+            while !consume(&mut src, b"--") {
+                byte(&mut src)?;
+            }
+            if !consume(&mut src, b">") {
+                return Err(Xml);
+            }
+        } else if consume(&mut src, b"</") {
+            depth = depth.checked_sub(1).ok_or(Xml)?;
+            let start = *stack.get(depth).ok_or(Xml)?;
+            let mut opening = input.get(start..).ok_or(Xml)?;
+            let tag = name(&mut src)?;
+            if name(&mut opening)? != tag {
+                return Err(Xml);
+            }
+            spaces(&mut src);
+            if !consume(&mut src, b">") {
+                return Err(Xml);
+            }
+            if selected {
+                out.put(0)?;
+                selected = false;
+            }
+            if matched > depth {
+                offset = offset.checked_sub(tag.len()).ok_or(Xml)?;
+                if depth != 0 {
+                    offset = offset.checked_sub(1).ok_or(Xml)?;
+                }
+                matched = depth;
+            }
+        } else if consume(&mut src, b"<") {
+            if selected {
+                return Err(Xml);
+            }
+            let start = input.len().checked_sub(src.len()).ok_or(Xml)?;
+            let tag = name(&mut src)?;
+            let pom = tag == &b"project"[..];
+            if depth == 0 {
+                if seen || (!pom && tag != &b"metadata"[..]) {
+                    return Err(Xml);
+                }
+                seen = true;
+            }
+            let empty = attributes(&mut src, depth == 0, pom)?;
+            let mut tail = path.get(offset..).ok_or(Xml)?;
+            if matched == depth
+                && (depth == 0 || consume(&mut tail, b"/"))
+                && consume(&mut tail, tag)
+                && (tail.is_empty() || tail.starts_with(b"/"))
+            {
+                selected = tail.is_empty();
+                if empty {
+                    if selected {
+                        out.put(0)?;
+                        selected = false;
+                    }
+                } else {
+                    offset = path.len().checked_sub(tail.len()).ok_or(Xml)?;
+                    matched = depth.checked_add(1).ok_or(Limit)?;
+                }
+            }
+            if !empty {
+                *stack.get_mut(depth).ok_or(Limit)? = start;
+                depth = depth.checked_add(1).ok_or(Limit)?;
+            }
+        } else {
+            if src.starts_with(b"]]>") {
+                return Err(Xml);
+            }
+            let b = byte(&mut src)?;
+            if depth == 0 && !space(b) {
+                return Err(Xml);
+            }
+            let value = if b == b'&' {
+                entity(&mut src)?
+            } else if b == 13 {
+                consume(&mut src, &[10]);
+                10
+            } else {
+                b
+            };
+            if selected {
+                out.put(value)?;
+            }
+        }
+    }
+    if !seen || depth != 0 {
+        return Err(Xml);
+    }
+    Ok(out.at)
+}

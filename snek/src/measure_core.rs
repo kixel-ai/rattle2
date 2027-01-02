@@ -10,17 +10,12 @@ use std::collections::BTreeMap;
 pub fn go(
     host: &Host,
     plan: &Plan,
+    policy: Policy,
     jobs: usize,
     folders: &BTreeMap<String, String>,
     notes: bool,
 ) -> Result<BTreeMap<StepId, Outputs>> {
-    let mut session = Session::weighted(
-        plan,
-        host.toolchain.clone(),
-        Policy::Reuse,
-        jobs,
-        drive::weight,
-    );
+    let mut session = Session::weighted(plan, host.toolchain.clone(), policy, jobs, drive::weight);
     if notes {
         for (id, step) in plan.steps() {
             if step.command.iter().any(|word| word == "--notes") {

@@ -19,7 +19,9 @@ Move the remaining host-dependent validation sweeps off the ARM64 queue only aft
 
 ## Related
 
-- [Tier snek test targets between blocking gate and nightly/release sweeps](/quest/m9/tier-snek-test-targets-for-gate-vs-nightly.md) - shares both nightly workflows and the release guard
+- [Add scheduled deep differential fuzzing across MIR, Rattle, ThinLTO, and allocators](/quest/m12/scheduled-deep-differential-fuzzing.md) - separately planned deep nightly fuzzing workflow (currently waiting on `kixel-ai/dotfiles#2035`)
+- [Fast rattle-ir package loading, mir2rs build pipeline, and parallel C/FFI builds](/quest/m9/fast-rattle-ir-loading-and-build-pipeline.md) - supersedes unstarted `tier-snek-test-targets` with root-cause speedups and re-promotes `ffi-release-consume`/`reproduce` once fast
+- [Scale mir2llvm-tv solvers, memoize goal extraction, and deduplicate package loads](/quest/m9/scale-mir2llvm-tv-solvers-and-dedup-loads.md) - re-promotes `mir2llvm-tv-heavy` back to `tier = "gate"` once fast
 
 ## Hosts
 

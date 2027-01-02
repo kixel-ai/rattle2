@@ -1,0 +1,181 @@
+//! Sequence codes, extra bits and repeat offsets (RFC 8878 §3.1.1.3).
+use crate::bits::{Reverse, byte, number, take};
+use crate::Error;
+use crate::Error::{Invalid, Limit};
+use crate::fse::{LL, ML, OF, Table};
+use crate::literals::Tree;
+
+pub const LL_BASE: [usize; 36] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64,
+    128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536,
+];
+pub const LL_BITS: [usize; 36] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11,
+    12, 13, 14, 15, 16,
+];
+pub const ML_BASE: [usize; 53] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+    28, 29, 30, 31, 32, 33, 34, 35, 37, 39, 41, 43, 47, 51, 59, 67, 83, 99, 131, 259, 515, 1027,
+    2051, 4099, 8195, 16387, 32771, 65539,
+];
+pub const ML_BITS: [usize; 53] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+];
+
+#[derive(Drop)]
+pub struct Codes {
+    tree: Tree,
+    ll: Table,
+    of: Table,
+    ml: Table,
+    offsets: [usize; 3],
+}
+
+fn sequence_count(src: &mut &[u8]) -> Result<usize, Error> {
+    let first = byte(src)? as usize;
+    if first < 128 {
+        return Ok(first);
+    }
+    if first == 255 {
+        return number(src, 2)?.checked_add(32512).ok_or(Invalid);
+    }
+    let n = (first - 128) * 256 + byte(src)? as usize;
+    // Only a one-byte zero may end the section without a modes byte.
+    if n == 0 {
+        return Err(Invalid);
+    }
+    Ok(n)
+}
+
+impl Codes {
+    pub fn new() -> Self {
+        Self {
+            tree: Tree::new(),
+            ll: Table::new(),
+            of: Table::new(),
+            ml: Table::new(),
+            offsets: [1, 4, 8],
+        }
+    }
+
+    fn offset(&mut self, value: usize, empty: bool) -> Result<usize, Error> {
+        let [a, b, c] = self.offsets;
+        let distance = if value > 3 {
+            value - 3
+        } else {
+            match value + (if empty { 1 } else { 0 }) {
+                1 => return Ok(a),
+                2 => {
+                    self.offsets = [b, a, c];
+                    return Ok(b);
+                }
+                3 => c,
+                4 => a.checked_sub(1).ok_or(Invalid)?,
+                _ => return Err(Invalid),
+            }
+        };
+        if distance == 0 {
+            return Err(Invalid);
+        }
+        self.offsets = [distance, a, b];
+        Ok(distance)
+    }
+
+    pub fn block(
+        &mut self,
+        mut src: &[u8],
+        dst: &mut [u8],
+        mut at: usize,
+        window: usize,
+    ) -> Result<usize, Error> {
+        let mut scratch = [0u8; 131072];
+        let room = dst.len().checked_sub(at).ok_or(Limit)?;
+        let n = self
+            .tree
+            .decode(&mut src, &mut scratch[..room.min(131072)])?;
+        let mut literals = scratch.get(..n).ok_or(Invalid)?;
+        let count = sequence_count(&mut src)?;
+        if count == 0 {
+            if !src.is_empty() {
+                return Err(Invalid);
+            }
+        } else {
+            if count > room / 3 {
+                return Err(Limit);
+            }
+            let mode = byte(&mut src)? as usize;
+            if mode % 4 != 0 {
+                return Err(Invalid);
+            }
+            self.ll.mode(&mut src, mode >> 6, 35, &LL)?;
+            self.of.mode(&mut src, (mode >> 4) % 4, 31, &OF)?;
+            self.ml.mode(&mut src, (mode >> 2) % 4, 52, &ML)?;
+            let mut bits = Reverse::new(src)?;
+            let mut l = bits.read(self.ll.log)?;
+            let mut o = bits.read(self.of.log)?;
+            let mut m = bits.read(self.ml.log)?;
+            for i in 0..count {
+                let ll = *self.ll.states.get(l).ok_or(Invalid)?;
+                let of = *self.of.states.get(o).ok_or(Invalid)?;
+                let ml = *self.ml.states.get(m).ok_or(Invalid)?;
+                if ll.code >= 36 || ml.code >= 53 || of.code >= 32 {
+                    return Err(Invalid);
+                }
+                let value = (1usize << of.code) | bits.read(of.code as usize)?;
+                let run = ML_BASE[ml.code as usize]
+                    .checked_add(bits.read(ML_BITS[ml.code as usize])?)
+                    .ok_or(Invalid)?;
+                let len = LL_BASE[ll.code as usize]
+                    .checked_add(bits.read(LL_BITS[ll.code as usize])?)
+                    .ok_or(Invalid)?;
+                let distance = self.offset(value, len == 0)?;
+                at = append(dst, at, take(&mut literals, len)?)?;
+                if distance > window {
+                    return Err(Invalid);
+                }
+                at = copy_match(dst, at, distance, run)?;
+                if i + 1 < count {
+                    l = ll.next(&mut bits)?;
+                    m = ml.next(&mut bits)?;
+                    o = of.next(&mut bits)?;
+                }
+            }
+            if bits.left != 0 {
+                return Err(Invalid);
+            }
+        }
+        append(dst, at, literals)
+    }
+}
+
+pub fn append(dst: &mut [u8], at: usize, data: &[u8]) -> Result<usize, Error> {
+    if at > dst.len() || data.len() > dst.len() - at {
+        return Err(Limit);
+    }
+    let end = at + data.len();
+    dst[at..end].copy_from_slice(data);
+    Ok(end)
+}
+
+// Double the available prefix on overlapping matches.
+fn copy_match(dst: &mut [u8], at: usize, distance: usize, run: usize) -> Result<usize, Error> {
+    if distance == 0 || distance > at {
+        return Err(Invalid);
+    }
+    if at > dst.len() || run > dst.len() - at {
+        return Err(Limit);
+    }
+    let start = at - distance;
+    let end = at + run;
+    let mut p = at;
+    while p < end {
+        if p <= start || end > dst.len() {
+            return Err(Invalid);
+        }
+        let n = (p - start).min(end - p);
+        dst.copy_within(start..start + n, p);
+        p += n;
+    }
+    Ok(end)
+}

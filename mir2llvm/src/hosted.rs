@@ -3,6 +3,7 @@
 use crate::body::Body;
 use crate::code::{BOOL, POINTER, Scalar, U32, U64};
 use crate::emit::{self, Emitter};
+use crate::processor::{Arm64Feature, Feature, X64Feature};
 use crate::tools::{self, Image, run_within, save};
 use crate::{Input, Module, NativeOptions, NativeTarget, Options, Request, Target, whole};
 use rattle_ir::syntax::Int;
@@ -69,6 +70,9 @@ pub fn save_runtime(folder: &Path) -> Result<PathBuf> {
 
 /// What [`RUNTIME`] calls of a program.
 const ENTRIES: [&str; 3] = ["mir2llvm_main", "mir2llvm_run", "mir2llvm_destroy_locals"];
+/// The constant of a program with the features that its code was made for, by their places in [`Feature::ALL`]. [`RUNTIME`] tests for
+/// each before anything of the program runs. It is part of the program's own module, so no build can tell the two something else.
+const FEATURES: &str = "mir2llvm_features";
 pub(crate) const DESTROY: &str = "os::thread_local::destroy_all";
 
 fn check(
@@ -78,6 +82,15 @@ fn check(
     options: &NativeOptions,
 ) -> Result<Options> {
     let own = Options::from(options);
+    let processor = options.machine.processor();
+    let least = processor.over_baseline();
+    if processor != least {
+        return Err(format!(
+            "a hosted program can't be for `{}`, as LLVM takes that to have more than the program could test for at its start: name features instead, such as `{}`",
+            processor.name(),
+            least.features()
+        ));
+    }
     match options.target() {
         NativeTarget::LinuxX64 | NativeTarget::LinuxArm64 | NativeTarget::MacArm64 => {
             crate::check(program, request, &own, Some(main)).map(|()| own)
@@ -181,7 +194,13 @@ pub fn objects_with_lto(
             parts.push(save(folder.join(format!("unit{index}.ll")), &it.text)?);
         }
         parts.push(runtime);
-        let module = whole::link(&parts, ENTRIES.into_iter(), level, folder, limit)?;
+        let module = whole::link(
+            &parts,
+            ENTRIES.into_iter().chain([FEATURES]),
+            level,
+            folder,
+            limit,
+        )?;
         let object = folder.join("program.o");
         run_within(&mut tools::llc(&module, level, &object), limit)?;
         return Ok(vec![object]);
@@ -301,7 +320,7 @@ const INPUTS: &str = "mir2llvm_inputs";
 pub(crate) fn names() -> Vec<&'static str> {
     // All others start with `mir2llvm_`, which no export has.
     let hooks = HOOKS.iter().map(|it| it.0);
-    hooks.chain([INPUTS]).chain(ENTRIES).collect()
+    hooks.chain([INPUTS, FEATURES]).chain(ENTRIES).collect()
 }
 
 /// What `hosted.h` has to be.
@@ -331,7 +350,22 @@ pub fn header() -> String {
     text += &own("int", main, &[]);
     text += &own("void", run, &[Out, Out]);
     text += &own("void", destroy, &[]);
+    text += "\n// What the program's code needs of the processor besides its target's baseline, as bits of the list for its architecture.\n";
+    let _ = writeln!(text, "extern const unsigned {FEATURES};");
+    text += "\n// For each feature: its bit, a name for C and LLVM's name.\n";
+    text += &feature_list::<X64Feature>("X64");
+    text += &feature_list::<Arm64Feature>("ARM64");
     text
+}
+
+/// A macro that gives each feature to another one, so that C which lacks a test for one doesn't compile.
+fn feature_list<F: Feature>(architecture: &str) -> String {
+    let all = F::ALL.iter().enumerate().map(|(bit, it)| {
+        let name = it.name();
+        format!(" \\\n  X({bit}, {}, \"{name}\")", name.replace('.', "_"))
+    });
+    let all: String = all.collect();
+    format!("#define MIR2LLVM_{architecture}_FEATURES(X){all}\n")
 }
 
 impl Body<'_, '_> {
@@ -357,9 +391,6 @@ impl Body<'_, '_> {
             return Err(format!(
                 "no translation for the system call `{name}` on macOS"
             ));
-        }
-        if name == "pipe2" && self.code.options.target() == Target::Native(NativeTarget::MacArm64) {
-            return Err("no translation for the system call `pipe2` on macOS".into());
         }
         let Some((_, expected)) = CALLS.iter().find(|(it, _)| *it == name) else {
             return Err(format!("no translation for the system call `{name}`"));
@@ -407,8 +438,13 @@ impl Emitter<'_> {
         } else {
             String::new()
         };
+        let features = match self.options {
+            Options::Native(it) => it.machine.processor().bits(),
+            Options::Wasm32(_) => return Err("no hosted runtime for wasm32".into()),
+        };
         Ok(format!(
             "
+@{FEATURES} = constant i32 {features}
 define i32 @mir2llvm_main() #0 {{
   %code = call fastcc i8 {name}()
   %status = zext i8 %code to i32

@@ -149,7 +149,6 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
                     .get(&first)
                     .ok_or("missing representative function")?;
                 let other = &mut items[index].1;
-                other.doc += &written.doc;
                 other.paths.append(&mut written.paths);
                 continue;
             }
@@ -198,6 +197,16 @@ pub fn emit(unit: &ValidatedUnit, request: &Request) -> Result<Output> {
             "no export that could use AVX2 or FMA, so `avx2 = {mode}` does nothing. Vector users without an eligible export: {names}"
         ));
     }
+    for (item, written) in &mut items {
+        if let Item::Function(id) = *item
+            && emitter.clones.contains(item)
+            && written.attributes.starts_with(fold::INLINE_ALWAYS)
+        {
+            let name = emitter.function_name(id);
+            let text = emitter.forward(id, &name, &format!("super::{name}"))?;
+            written.forward = Some(text);
+        }
+    }
     let check = emitter.target_check()?;
     let library = emitter.modules_text();
     let (mir, map) = fold::write(
@@ -220,10 +229,12 @@ impl Emitter<'_, '_> {
                 let function = &self.unit.program[id];
                 let path = function.path;
                 let name = self.function_name(id);
-                let own = format!("{path}{}", self.types.names(&function.arguments));
-                let (text, lines) = self
-                    .function_text(&name, id)
-                    .map_err(|error| format!("in {own}: {error}"))?;
+                let (text, lines) = self.function_text(&name, id).map_err(|error| {
+                    format!(
+                        "in {path}{}: {error}",
+                        self.types.names(&function.arguments)
+                    )
+                })?;
                 let first = self.sharing.narrow(id);
                 Written {
                     text,
@@ -231,7 +242,6 @@ impl Emitter<'_, '_> {
                     attributes: self.attributes(path),
                     alias: (first != id)
                         .then(|| (Item::Function(first), self.function_name(first), name)),
-                    doc: format!("/// `{own}`\n"),
                     paths: vec![path.into()],
                     ..Written::default()
                 }
@@ -478,29 +488,29 @@ impl Emitter<'_, '_> {
     }
 
     fn addressed_text(&mut self, id: MonoFuncId) -> Result<Written> {
-        let it = &self.unit.program[id];
-        let (path, own) = (it.path, &it.arguments);
+        let name = self.numbered(format!("ptr{}", id.index()));
         let function = self.function_name(id);
-        let (types, result) = self.signature(path, own)?;
+        Ok(Written {
+            text: format!("#[inline(never)]\n{}", self.forward(id, &name, &function)?),
+            ..Written::default()
+        })
+    }
+
+    /// A function of this name with the signature of `id`, which only calls `target`.
+    fn forward(&mut self, id: MonoFuncId, name: &str, target: &str) -> Result<String> {
+        let it = &self.unit.program[id];
+        let (types, result) = self.signature(it.path, &it.arguments)?;
         let (mut parameters, mut arguments) = (Vec::new(), Vec::new());
         for (index, ty) in types.into_iter().enumerate() {
             parameters.push(format!("a{index}: {}", self.ty(ty)?));
             arguments.push(format!("a{index}"));
         }
-        let name = self.numbered(format!("ptr{}", id.index()));
-        Ok(Written {
-            text: format!(
-                "#[inline(never)]\npub unsafe fn {name}({}) -> {} {{\n    {function}({})\n}}\n",
-                parameters.join(", "),
-                self.ty(result)?,
-                arguments.join(", ")
-            ),
-            doc: format!(
-                "/// What each pointer to `{path}{}` leads to\n",
-                self.types.names(own)
-            ),
-            ..Written::default()
-        })
+        Ok(format!(
+            "pub unsafe fn {name}({}) -> {} {{\n{target}({})\n}}\n",
+            parameters.join(", "),
+            self.ty(result)?,
+            arguments.join(", ")
+        ))
     }
 
     pub fn signature(&self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
@@ -523,7 +533,7 @@ impl Emitter<'_, '_> {
             FuncKind::Body => return body::text(self, name, it),
             FuncKind::Heap(op) => self.allocator_text(name, path, op.name())?,
             FuncKind::Hook(RuntimeHook::HasKept) => {
-                format!("pub unsafe fn {name}(_size: usize) -> bool {{\n    false\n}}\n")
+                format!("pub unsafe fn {name}(_size: usize) -> bool {{\nfalse\n}}\n")
             }
             FuncKind::StandIn(of) => self.stand_in(
                 name,
@@ -556,7 +566,7 @@ impl Emitter<'_, '_> {
             }
             "deallocate" if has(&["raw_pointer", "usize", "usize"]) => {
                 return Ok(format!(
-                    "pub unsafe fn {name}(_: *mut u8, a: *mut u8, b: usize, c: usize) {{\n    rt::deallocate(a, b, c)\n}}\n"
+                    "pub unsafe fn {name}(_: *mut u8, a: *mut u8, b: usize, c: usize) {{\nrt::deallocate(a, b, c)\n}}\n"
                 ));
             }
             _ => return Err(format!("no translation for the allocator's `{operation}`")),
@@ -584,7 +594,7 @@ impl Emitter<'_, '_> {
             let _ = write!(parameters, "{name}: {ty}, ");
         }
         Ok(format!(
-            "pub unsafe fn {name}({parameters}) -> {result} {{\n    let block = {call};\n    \
+            "pub unsafe fn {name}({parameters}) -> {result} {{\nlet block = {call};\n\
              if block.is_null() {{ {result}::v1(rt::zeroed()) }} else {{ {result}::v0(block) }}\n}}\n"
         ))
     }
@@ -625,31 +635,24 @@ impl Emitter<'_, '_> {
                 }
                 _ => return Err("a dispatch arm has another purpose".into()),
             };
-            let _ = writeln!(arms, "        {} => {value},", table.index());
+            let _ = writeln!(arms, "{} => {value},", table.index());
         }
         let mut parameters = "table: *mut u8".to_string();
-        let (kind, result) = match &dispatch.purpose {
+        let result = match &dispatch.purpose {
             Purpose::Call(method) => {
                 for (index, &ty) in method.parameters.iter().enumerate() {
                     let _ = write!(parameters, ", a{index}: {}", self.ty(ty)?);
                 }
-                (format!("method {}", method.index), self.ty(method.result)?)
+                self.ty(method.result)?
             }
-            Purpose::Pointer(method) => (
-                format!("pointer to method {}", method.index),
-                "*mut u8".into(),
-            ),
-            Purpose::Constant(index, ty) => (format!("constant {index}"), self.ty(*ty)?),
+            Purpose::Pointer(_) => "*mut u8".into(),
+            Purpose::Constant(_, ty) => self.ty(*ty)?,
         };
         let name = self.numbered(format!("dyn{}", id.index()));
         Ok(Written {
             text: format!(
-                "pub unsafe fn {name}({parameters}) -> {result} {{\n    \
-                 match rt::table(table).id {{\n{arms}        _ => rt::abort(),\n    }}\n}}\n"
-            ),
-            doc: format!(
-                "/// The {kind} of a `dyn` of the trait `{}`\n",
-                dispatch.trait_name
+                "pub unsafe fn {name}({parameters}) -> {result} {{\n\
+                 match rt::table(table).id {{\n{arms}_ => rt::abort(),\n}}\n}}\n"
             ),
             ..Written::default()
         })
@@ -706,7 +709,6 @@ impl Emitter<'_, '_> {
         let ty = self.stored(ty)?;
         // Each static is a place of its own.
         Ok(Written {
-            doc: format!("/// `{path}`\n"),
             text: format!(
                 "pub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
             ),
@@ -720,10 +722,9 @@ impl Emitter<'_, '_> {
         let ty = item.ty.clone()?;
         let ty = self.stored(ty)?;
         let text = format!(
-            "std::thread_local! {{\n    /// `{path}`\n    pub static {name}: rt::Static<{ty}> = const {{ rt::Static::new(unsafe {{ rt::zeroed() }}) }};\n}}\n"
+            "std::thread_local! {{\npub static {name}: rt::Static<{ty}> = const {{ rt::Static::new(unsafe {{ rt::zeroed() }}) }};\n}}\n"
         );
         Ok(Written {
-            doc: String::new(),
             text,
             ..Written::default()
         })
@@ -1063,7 +1064,6 @@ impl Emitter<'_, '_> {
                     }
                     return Ok(name);
                 }
-                let own = self.types.name(id);
                 let name = match self.types.get(id) {
                     Type::Named(path, _) => format!("T{number}_{}", short(path)),
                     _ => format!("V{number}"),
@@ -1072,9 +1072,8 @@ impl Emitter<'_, '_> {
                 self.named.insert(key, name.clone());
                 let text = self
                     .definition(&name, id)
-                    .map_err(|error| format!("in the type {own}: {error}"))?;
+                    .map_err(|error| format!("in the type {}: {error}", self.types.name(id)))?;
                 self.definitions.push(Written {
-                    doc: format!("/// `{own}`\n"),
                     text,
                     ..Written::default()
                 });
@@ -1126,9 +1125,9 @@ impl Emitter<'_, '_> {
             let mut checks = check;
             for index in order {
                 if self.is_wide(variants[0][index]) {
-                    let _ = writeln!(text, "    pub a{index}: [rt::Aligned16<()>; 0],");
+                    let _ = writeln!(text, "pub a{index}: [rt::Aligned16<()>; 0],");
                 }
-                let _ = writeln!(text, "    pub f{index}: {},", fields[index]);
+                let _ = writeln!(text, "pub f{index}: {},", fields[index]);
                 let offset = number(layouts.each_ref().map(|it| it.offsets[0][index]));
                 let _ = write!(
                     checks,
@@ -1140,7 +1139,7 @@ impl Emitter<'_, '_> {
 
         let blob = blob(&layouts, self.sharing.has_pointer(id)?)?;
         let mut text = format!(
-            "#[derive(Clone, Copy)]\n#[repr(transparent)]\npub struct {name}({blob});\nconst _: () = {{ {check} }};\n\nimpl {name} {{\n"
+            "#[derive(Clone, Copy)]\n#[repr(transparent)]\npub struct {name}({blob});\nconst _: () = {{ {check} }};\nimpl {name} {{\n"
         );
         for (variant, fields) in names.iter().enumerate() {
             let parameters: Vec<String> = fields
@@ -1151,8 +1150,8 @@ impl Emitter<'_, '_> {
             let body = by_layout(layouts.each_ref().map(|it| writes(it, variant)));
             let _ = writeln!(
                 text,
-                "    #[inline(always)]\n    pub const unsafe fn v{variant}({}) -> Self {{\n        \
-                 let mut it = rt::uninit::<Self>();\n        let start = (&raw mut it).cast::<u8>();\n        {}\n        it\n    }}\n",
+                "#[inline(always)]\npub const unsafe fn v{variant}({}) -> Self {{\n\
+                 let mut it = rt::uninit::<Self>();\nlet start = (&raw mut it).cast::<u8>();\n{}\nit\n}}",
                 parameters.join(", "),
                 body
             );
@@ -1160,7 +1159,7 @@ impl Emitter<'_, '_> {
         let read = by_layout(Abi::ALL.map(|abi| reads(&layouts[abi as usize], abi.width())));
         let _ = writeln!(
             text,
-            "}}\n\nimpl rt::Enum for {name} {{\n    #[inline(always)]\n    unsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {{\n        {}\n    }}\n}}",
+            "}}\nimpl rt::Enum for {name} {{\n#[inline(always)]\nunsafe fn variant(start: *const u8, is_aligned: bool) -> u32 {{\n{}\n}}\n}}",
             read
         );
         Ok(text)
@@ -1171,10 +1170,13 @@ impl Emitter<'_, '_> {
 pub fn number([narrow4, narrow8, wide]: [u64; 3]) -> String {
     if narrow4 != narrow8 {
         format!("const {{ rt::pick_layout({narrow4}, {narrow8}, {wide}) }}")
-    } else if narrow8 == wide {
-        wide.to_string()
-    } else {
+    } else if narrow8 != wide {
         format!("const {{ rt::pick({narrow8}, {wide}) }}")
+    } else if u32::try_from(wide).is_err() {
+        // Even a layout shared by every ABI can exceed a narrow word. Cargo can cap literal overflow lints.
+        format!("const {{ rt::word({wide}) }}")
+    } else {
+        wide.to_string()
     }
 }
 

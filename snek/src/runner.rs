@@ -239,9 +239,7 @@ impl Asks {
             let chain = below.chain([one]).map(|it| self.at(it)).collect();
             let is_last = last.folder == aim.folder;
             let part = match (mode, declared) {
-                (Mode::Linked(_) | Mode::HostedLinked { .. }, Some(it)) if is_last => {
-                    Part::Linked(it.clone())
-                }
+                (Mode::Linked(_), Some(it)) if is_last => Part::Linked(it.clone()),
                 (
                     Mode::Joined {
                         image,
@@ -294,6 +292,7 @@ impl Started {
 /// The runner's program, as it was when this run started.
 pub struct Program {
     pub digest: Digest,
+    pub printers: BTreeMap<String, Digest>,
     path: PathBuf,
     root: PathBuf,
     host: Message,
@@ -314,7 +313,11 @@ impl Program {
     ) -> Result<Option<Self>> {
         // `snek prove snek_runner` replaces its own program.
         let path = store.scratch().join("runner");
-        let Some((digest, hints)) = setup::find(store, pins, sandbox, &path, selection, publish)?
+        let Some(setup::Installed {
+            digest,
+            hints,
+            printers,
+        }) = setup::find(store, pins, sandbox, &path, selection, publish)?
         else {
             return Ok(None);
         };
@@ -358,6 +361,10 @@ impl Program {
         host.0.extend_from_slice(&hints);
         let it = Program {
             digest,
+            printers: printers
+                .into_iter()
+                .map(|(name, bytes)| Ok((name.to_owned(), store.add_bytes(&bytes)?)))
+                .collect::<Result<_>>()?,
             path,
             root: repo.root.clone(),
             host,

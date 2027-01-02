@@ -3,6 +3,7 @@
 
 use std::env;
 use std::fs::{self, File};
+use std::simd::{Simd, sha256, u32x4, u32x8, u32x16};
 use std::io::{IoSlice, IoSliceMut, Read, Seek, Write};
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -57,12 +58,56 @@ fn files() {
     assert!(File::open("dir/b").is_err());
 }
 
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+    0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+    0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+// SHA-256 with the library's own steps, of the same block this many times. One block is the padded message `abc`.
+fn hash(blocks: usize) -> [u32; 8] {
+    let first: u32x16 = Simd::from_array([0x61626380, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24]);
+    let mut state: u32x8 = Simd::from_array([
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ]);
+    let mut block = 0;
+    while block < blocks {
+        let (mut words, mut now) = (first, state);
+        let mut round = 0;
+        while round < 64 {
+            let own: u32x4 = Simd::from_array([K[round], K[round + 1], K[round + 2], K[round + 3]]);
+            now = sha256::rounds(now, words.swizzle([0, 1, 2, 3]) + own);
+            let next = sha256::schedule(words);
+            words = words.shuffle(next.swizzle([0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]), [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+            round += 4;
+        }
+        state = state + now;
+        block += 1;
+    }
+    state.to_array()
+}
+
+fn show(digest: [u32; 8]) {
+    for word in digest {
+        print!("{word:08x}");
+    }
+    println!("");
+}
+
 fn main() {
     assert_eq!(env::args().nth(1).unwrap(), "two words");
     assert!(env::vars().any(|(k, v)| k == "HOSTED" && v == "a=b"));
     files();
     assert!(thread::available_parallelism().unwrap().get() > 0);
     threaded();
+    // For a measurement: how many blocks to hash.
+    if let Some(blocks) = env::args().nth(2) {
+        show(hash(blocks.parse().unwrap()));
+    }
 }
 
 // The interpreter models threads, time and printing, but lacks Linux file and affinity calls.
@@ -74,5 +119,6 @@ fn threaded() {
     assert_eq!(DROPS.load(SeqCst), 1);
     thread::sleep(Duration::from_millis(1));
     assert!(start.elapsed() >= Duration::from_millis(1));
+    show(hash(1));
     println!("hosted ok");
 }

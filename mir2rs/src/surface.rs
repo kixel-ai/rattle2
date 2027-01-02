@@ -41,36 +41,6 @@ impl Emitter<'_, '_> {
         Ok(surface.parts().into_iter().cloned().zip(own).collect())
     }
 
-    /// Whether a value of its own for MIR takes no more than moving this one. If it is also `shared`, two may be there
-    /// at once: none of its types can change through a `&`, as an opaque one might.
-    pub fn is_shallow(&mut self, surface: &Surface, id: Id, is_shared: bool) -> Result<bool> {
-        match (surface, self.types.get(id)) {
-            (Surface::Vec(element), Type::Named(_, arguments)) => {
-                return self.unit.is_exact(element, arguments[0]);
-            }
-            (Surface::Slice { is_mut, .. }, _) => return Ok(!(*is_mut && is_shared)),
-            (Surface::Named { .. }, _) => {
-                let kind = self.unit.exports.named_type(id)?.kind.clone();
-                let Kind::Value(it) = &*kind else {
-                    return Ok(!is_shared || self.unit.is_copy(id)?);
-                };
-                for part in it.variants.iter().flat_map(|(.., parts)| parts) {
-                    if !self.is_shallow(&part.surface, part.id, is_shared)? {
-                        return Ok(false);
-                    }
-                }
-                return Ok(true);
-            }
-            _ => {}
-        }
-        for (surface, own) in self.parts(surface, id)? {
-            if !self.is_shallow(&surface, own, is_shared)? {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     /// MIR's types for this `Vec`, its header and its allocator. The pin fixes what the header's numbers are: the
     /// capacity, and then the length.
     pub fn vec_types(&mut self, id: Id) -> Result<[String; 3]> {
@@ -332,7 +302,7 @@ impl Emitter<'_, '_> {
         Ok(true)
     }
 
-    /// MIR's value for what a `&` of Rust's leads to, if that [`is_shallow`](Self::is_shallow) and shared. Rust never has a
+    /// MIR's value for a [shared loan](rattle_lower::safe::Lending::Shared). Rust never has a
     /// second owner of a block, nor a pointer that could write to one.
     pub fn incoming_shared(&mut self, surface: &Surface, id: Id, place: &str) -> Result<String> {
         if self.is_copied(surface, id)? {

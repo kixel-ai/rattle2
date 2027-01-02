@@ -7,7 +7,7 @@ use crate::types::{Id, Type};
 use crate::view::{VIEW, view_name, view_surface};
 use rattle_lower::export::ExportedFunction;
 use rattle_lower::mono::{Dispatch, Purpose};
-use rattle_lower::safe::{Conversion, Inspect, Kind, Part, Value};
+use rattle_lower::safe::{Conversion, Inspect, Kind, Lending, Part, Value};
 use rattle_lower::stand_ins::CONDITIONAL;
 use snek_manifest::TAKEN_TYPES;
 use std::collections::BTreeSet;
@@ -345,8 +345,7 @@ impl Emitter<'_, '_> {
                     target,
                     ..
                 } if matches!(&**target, Surface::Named { .. }) => {
-                    let own = self.unit.target(target)?;
-                    !self.is_shallow(target, own, false)?
+                    matches!(self.unit.exports.lending(target)?, Lending::Deep(_))
                 }
                 _ => false,
             };
@@ -381,48 +380,43 @@ impl Emitter<'_, '_> {
         if !self.is_lent(target, own)? {
             return Ok(None);
         }
-        let is_enum = self
-            .value(target, own)?
-            .is_some_and(|value| self.is_enum(&value));
-        if is_enum
-            && matches!(&**target, Surface::Named { .. })
-            && !self.is_shallow(target, own, false)?
+        let lending = self.unit.exports.lending(target)?;
+        if let Lending::Deep(why) = &lending
+            && self
+                .value(target, own)?
+                .is_some_and(|value| self.is_enum(&value))
         {
             return Err(format!(
-                "a deep borrowed view of enum `{}` isn't supported",
+                "a deep borrowed view of enum `{}` isn't supported: {why} needs element conversion",
                 surface.rust()
             ));
         }
         self.unit.check(surface, id)?;
         if lifetime.as_ref().is_some_and(|it| it != "'_")
-            && (*is_mut || self.is_shallow(target, own, false)?)
+            && (*is_mut || !matches!(lending, Lending::Deep(_)))
         {
             return Err(format!(
                 "`{}` could be kept after the call, for which alone MIR has what it leads to",
                 surface.rust()
             ));
         }
-        if allow_view
-            && !is_mut
-            && matches!(&**target, Surface::Named { .. })
-            && !self.is_shallow(target, own, false)?
-        {
-            let view = view_surface(target, lifetime.as_deref().unwrap_or("'_"))?;
-            return Ok(Some(Lent {
-                name: String::new(),
-                value: format!("{place}.0.as_ptr().cast::<u8>()"),
-                back: None,
-                view: Some(view),
-            }));
-        }
-        if !self.is_shallow(target, own, false)? {
+        if let Lending::Deep(why) = lending {
+            if allow_view && !is_mut && matches!(&**target, Surface::Named { .. }) {
+                let view = view_surface(target, lifetime.as_deref().unwrap_or("'_"))?;
+                return Ok(Some(Lent {
+                    name: String::new(),
+                    value: format!("{place}.0.as_ptr().cast::<u8>()"),
+                    back: None,
+                    view: Some(view),
+                }));
+            }
             return Err(format!(
-                "each call would convert every element of a `Vec` in `{}`. Take it by value",
+                "each call would convert every element of {why} in `{}`. Use an element with exact layout or keep the value in an opaque handle",
                 surface.rust()
             ));
         }
         // For the call, MIR's value and Rust's lead to the same blocks.
-        if !is_mut && !self.is_shallow(target, own, true)? {
+        if !is_mut && matches!(lending, Lending::Exclusive) {
             return Err(format!(
                 "`{}` leads to an opaque type that isn't `Copy` or to a `&mut`, of which MIR can't have a second one",
                 surface.rust()
@@ -544,18 +538,15 @@ impl Emitter<'_, '_> {
                  impl{generics} core::panic::RefUnwindSafe for {name}{generics} {{}}\n\n"
             );
         }
-        if self.unit.exports.named_type(id)?.is_eq {
-            text += &self.equal_text(name, &generics, id)?;
-        }
+        text += &self.equal_text(name, &generics, id)?;
         Ok(text + &self.conversions(id)?)
     }
 
-    /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones unless the crate has its own.
+    /// Compare numeric fields directly or call the type's own translated comparison.
     fn equal_text(&mut self, name: &str, generics: &str, id: Id) -> Result<String> {
-        let all: Vec<_> = self
-            .unit
-            .exports
-            .named_type(id)?
+        let named = self.unit.exports.named_type(id)?;
+        let (is_copy, is_hash) = (named.is_copy, named.is_hash);
+        let all: Vec<_> = named
             .compared
             .iter()
             .map(|path| {
@@ -563,19 +554,43 @@ impl Emitter<'_, '_> {
                     .fold("self.0".to_string(), |s, i| format!("{s}.f{i}"))
             })
             .collect();
-        let equal: Vec<String> = all
-            .iter()
-            .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
-            .collect();
-        let equal = match equal.is_empty() {
-            true => "{ let _ = other; true }".to_string(),
-            false => equal.join(" && "),
+        let (equal, is_eq) = if named.is_eq {
+            let fields: Vec<_> = all
+                .iter()
+                .map(|it| format!("{it} == {}", it.replacen("self", "other", 1)))
+                .collect();
+            let equal = if fields.is_empty() {
+                "{ let _ = other; true }".into()
+            } else {
+                fields.join(" && ")
+            };
+            (equal, true)
+        } else if let Some(eq) = &named.shape.equality {
+            let function = self.function(&eq.method_path, &[])?;
+            let address = |it: &str| {
+                if is_copy {
+                    format!("(&raw const {it}.0).cast_mut().cast()")
+                } else {
+                    format!("{it}.0.get().cast()")
+                }
+            };
+            let call = format!("mir::{function}({}, {})", address("self"), address("other"));
+            (
+                format!(
+                    "// SAFETY: the two live handles supply shared borrows, which may alias.\n        unsafe {{ {call} }}"
+                ),
+                eq.is_eq,
+            )
+        } else {
+            return Ok(String::new());
         };
         let mut text = format!(
-            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n\
-             impl{generics} Eq for {name}{generics} {{}}\n\n"
+            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n"
         );
-        if !self.unit.exports.named_type(id)?.is_hash {
+        if is_eq {
+            text += &format!("impl{generics} Eq for {name}{generics} {{}}\n\n");
+        }
+        if !is_hash {
             return Ok(text);
         }
         let mut hash: Vec<String> = (all.iter())
@@ -672,16 +687,14 @@ impl Emitter<'_, '_> {
         let generics = lifetimes(&shape.lifetimes);
         let mut derived = Vec::new();
         let is_copy = self.unit.is_copy(id)?;
+        let [partial_eq, eq, hash] = value.traits.comparisons();
         for (is_there, name) in [
             (is_copy || value.traits.clone, "Clone"),
             (is_copy, "Copy"),
             (value.traits.rust_debug, "Debug"),
-            (value.traits.partial_eq, "PartialEq"),
-            (value.traits.partial_eq && value.traits.eq, "Eq"),
-            (
-                value.traits.partial_eq && value.traits.eq && value.traits.hash,
-                "Hash",
-            ),
+            (partial_eq, "PartialEq"),
+            (eq, "Eq"),
+            (hash, "Hash"),
         ] {
             if is_there {
                 derived.push(name);
@@ -1084,7 +1097,7 @@ impl Emitter<'_, '_> {
             let number = external_number(index);
             let _ = writeln!(
                 arms,
-                "        {number} => {}::call{index}(a0, a1),",
+                "{number} => {}::call{index}(a0, a1),",
                 self.modules.path(module)
             );
         }
@@ -1117,7 +1130,7 @@ impl Emitter<'_, '_> {
             .map_err(|error| format!("a stand-in can't give its result: {error}"))?;
         let (_, end) = path.split_once("::").ok_or("it isn't in a crate")?;
         Ok(format!(
-            "pub unsafe fn {name}({}) -> {} {{\n    rt::no_unwind(|| {{ let result = ::{module}::{end}({}); {result} }})\n}}\n",
+            "pub unsafe fn {name}({}) -> {} {{\nrt::no_unwind(|| {{ let result = ::{module}::{end}({}); {result} }})\n}}\n",
             parameters.join(", "),
             self.ty(own_result)?,
             arguments.join(", ")
@@ -1179,7 +1192,7 @@ impl Emitter<'_, '_> {
             );
             let _ = writeln!(
                 text,
-                "#[cfg(target_pointer_width = \"32\")]\ncompile_error!({message:?});\n"
+                "#[cfg(target_pointer_width = \"32\")]\ncompile_error!({message:?});"
             );
         }
         for name in crates {
@@ -1210,7 +1223,7 @@ impl Emitter<'_, '_> {
                 );
                 let _ = writeln!(
                     text,
-                    "#[cfg(not(all(target_pointer_width = \"64\", target_endian = \"little\")))]\ncompile_error!({message:?});\n"
+                    "#[cfg(not(all(target_pointer_width = \"64\", target_endian = \"little\")))]\ncompile_error!({message:?});"
                 );
             }
         }

@@ -16,6 +16,13 @@ RATTLE = answers.RATTLE
 OUT = Path("/tmp/ours")
 
 
+def source_file(name, file):
+    """Read a local crate or the pinned checkout of an external crate."""
+    file = f"{file}.rt"
+    local = Path("/ours") / name / "src" / file
+    return local if local.exists() else Path("/external") / name / "src" / file
+
+
 def main():
     crates = sys.argv[1:]
     OUT.mkdir()
@@ -28,12 +35,12 @@ def main():
             jobs.append(pool.submit(answers.build, it))
         for name in crates:
             is_last = name == crates[-1]
-            source = [*seen, f"/ours/{name}/src/{'main' if is_last else 'lib'}.rt"]
+            sources = [*seen, source_file(name, 'main' if is_last else 'lib').as_posix()]
             if not is_last:
                 interface = ["--interface", OUT / f"{name}.rti", "--codegen-interface", OUT / f"{name}.rtc"]
-                answers.run(RATTLE, "interface", "--crate-name", name, "--output", interface[1], "--codegen-output", interface[3], *source)
+                answers.run(RATTLE, "interface", "--crate-name", name, "--output", interface[1], "--codegen-output", interface[3], *sources)
                 seen += interface
-            jobs.append(pool.submit(answers.run, RATTLE, "mir", "--crate-name", name, "--output", OUT / f"{name}.mir", *source))
+            jobs.append(pool.submit(answers.run, RATTLE, "mir", "--crate-name", name, "--output", OUT / f"{name}.mir", *sources))
         for it in jobs:
             it.result()
     files = [answers.file(it, "mir") for it in standard] + [OUT / f"{it}.mir" for it in crates]

@@ -16,13 +16,56 @@ mod test;
 const READERS: usize = 8;
 
 fn key(pins: &Pins, sandbox: &Sandbox) -> Digest {
+    // A change to the hosted compiler must rebuild the installed ARM64 program.
+    let backend = if crate::is_native() {
+        ""
+    } else {
+        env!("SNEK_HOSTED_DIGEST")
+    };
     Digest::of_parts([
+        backend.as_bytes(),
         bundle::bootstrap_key().as_bytes(),
         sandbox.digest().as_bytes(),
         pins.compiler.as_bytes(),
         pins.commit.as_bytes(),
         pins.stdlib_hash.as_bytes(),
     ])
+}
+
+/// Setup installs the replacement printing tools beside the ARM64 runner.
+/// The bytes checked here are the ones that enter the proof plan.
+pub(super) struct Installed {
+    pub digest: Digest,
+    pub hints: Vec<u8>,
+    pub printers: BTreeMap<&'static str, Vec<u8>>,
+}
+
+impl Installed {
+    fn read(dir: &Path, digest: Digest, hints: Vec<u8>) -> Result<Self> {
+        let mut printers = BTreeMap::new();
+        for name in bundle::PRINTING {
+            let path = dir.join(name);
+            if path.try_exists()? {
+                printers.insert(name, fs::read(path)?);
+            }
+        }
+        Ok(Self {
+            digest,
+            hints,
+            printers,
+        })
+    }
+
+    fn seal(&self) -> Digest {
+        let parts = [self.digest.as_bytes(), self.hints.as_slice()];
+        Digest::of_parts(
+            parts.into_iter().chain(
+                self.printers
+                    .iter()
+                    .flat_map(|(name, bytes)| [name.as_bytes(), bytes.as_slice()]),
+            ),
+        )
+    }
 }
 
 /// A manually named runner needs no cache. Without hints it checks the same hash in one thread.
@@ -33,7 +76,7 @@ pub(super) fn find(
     to: &Path,
     selection: &crate::Selection,
     publish: bool,
-) -> Result<Option<(Digest, Vec<u8>)>> {
+) -> Result<Option<Installed>> {
     if selection.unsafe_rust_runner {
         return Ok(None);
     }
@@ -45,43 +88,25 @@ pub(super) fn find(
                 path.display()
             );
             fs::copy(path, to)?;
-            #[cfg(unix)]
-            {
-                let bytes = fs::read(to)?;
-                let machine = bytes
-                    .get(18..20)
-                    .and_then(|it| it.try_into().ok())
-                    .map(u16::from_le_bytes);
-                let expected = if cfg!(target_arch = "x86_64") {
-                    62
-                } else if cfg!(target_arch = "aarch64") {
-                    183
-                } else {
-                    0
-                };
-                ensure!(
-                    bytes.starts_with(b"\x7fELF\x02\x01") && machine == Some(expected),
-                    "--runner {} targets ELF machine {}, but this host needs {}; build snek_runner for this host",
-                    path.display(),
-                    machine.map_or_else(|| "unknown".to_owned(), |it| it.to_string()),
-                    expected
-                );
-            }
+            crate::repo::ensure_host_arch("--runner", to)
+                .with_context(|| format!("build {} for this host", path.display()))?;
             let digest = hash(to)?;
-            if crate::is_native() && publish {
+            if publish {
                 let dir = store.runner(key(pins, sandbox))?;
-                let (pinned, hints) = loaded(&dir, None)
+                let pinned = loaded(&dir, None)
                     .context("--runner needs a pinned runner for --write or --upload")?;
                 ensure!(
-                    digest == pinned,
+                    digest == pinned.digest,
                     "--runner differs from the pinned runner, refusing --write and --upload"
                 );
-                return Ok(Some((pinned, hints)));
+                return Ok(Some(pinned));
             }
-            Ok(Some((digest, Vec::new())))
+            Ok(Some(Installed {
+                digest,
+                hints: Vec::new(),
+                printers: BTreeMap::new(),
+            }))
         }
-        // Elsewhere the Rust decides, unless one that `mir2llvm` built is named, and `snek toolchain` installs none.
-        None if !crate::is_native() => Ok(None),
         None => {
             let dir = store.runner(key(pins, sandbox))?;
             loaded(&dir, Some(to)).map(Some).with_context(|| format!(
@@ -91,14 +116,14 @@ pub(super) fn find(
     }
 }
 
-fn loaded(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
+fn loaded(dir: &Path, to: Option<&Path>) -> Result<Installed> {
     fs::create_dir_all(dir.parent().context("a runner lives in the cache")?)?;
     let lock = crate::store::open_lock(dir.with_extension("lock"))?;
     lock.lock_shared()?;
     loaded_locked(dir, to)
 }
 
-fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
+fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<Installed> {
     let program = dir.join("snek_runner");
     // Verify the copy that will actually run. A concurrent setup may replace the one in the cache.
     if let Some(to) = to {
@@ -119,14 +144,14 @@ fn loaded_locked(dir: &Path, to: Option<&Path>) -> Result<(Digest, Vec<u8>)> {
         hints.len() == (READERS - 1) * 32,
         "wrong number of saved states"
     );
-    let seal = Digest::of_parts([digest.as_bytes(), &hints]);
+    let installed = Installed::read(dir, digest, hints)?;
     ensure!(
-        fs::read(dir.join("sha256"))? == seal.as_bytes(),
-        "the runner or its states changed"
+        fs::read(dir.join("sha256"))? == installed.seal().as_bytes(),
+        "the runner or its states changed, or a printing helper changed"
     );
     // A successful setup check or a run keeps the installed toolchain current.
     let _ = File::open(dir).and_then(|it| it.set_modified(SystemTime::now()));
-    Ok((digest, hints))
+    Ok(installed)
 }
 
 /// These are hints, never authority for a proof. The runner hashes every block and checks the entire chain, including the pin.
@@ -155,16 +180,15 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
 
 /// Whether [`install`] still has to prove and link one.
 pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
-    if !crate::is_native() || !toolchain::is_here(pins) {
-        return Ok(crate::is_native());
+    if !crate::can_prove() || !toolchain::is_here(pins) {
+        return Ok(crate::can_prove());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
     Ok(loaded(&store.runner(key(pins, &sandbox))?, None).is_err())
 }
 
 pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
-    // Elsewhere the Rust decides.
-    if !crate::is_native() {
+    if !crate::can_prove() {
         return Ok(());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
@@ -176,7 +200,7 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     if loaded_locked(&dir, None).is_ok() {
         return Ok(());
     }
-    eprintln!("proving the native snek runner with Rust");
+    eprintln!("bootstrapping the snek runner with Rust");
     let work = tempfile::tempdir_in(parent)?;
     let root = work.path();
     bundle::bootstrap(root)?;
@@ -197,12 +221,23 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         command
             .current_dir(root)
             .env_remove("CARGO_MANIFEST_DIR")
+            .env_remove("MIR2LLVM_HOSTED_ALLOCATOR")
+            .env_remove("MIR2LLVM_HOSTED_CGUS")
+            .env_remove("MIR2LLVM_HOSTED_FEATURES")
             .env("SNEK_BIN", &exe);
         command
     };
     output(command("git".as_ref()).args(["init", "-q"]))?;
-    let proof = command(exe.as_os_str())
-        .args(["prove", "--unsafe-rust-runner", "snek_runner"])
+    let mut bootstrap = command(exe.as_os_str());
+    bootstrap.args(["prove", "--unsafe-rust-runner"]);
+    let output = if crate::is_native() {
+        "snek_runner"
+    } else {
+        bootstrap.arg("--executable");
+        "snek_runner-unproved"
+    };
+    let proof = bootstrap
+        .arg("snek_runner")
         .output()
         .context("couldn't start the Rust bootstrap")?;
     // The goals are on stdout. The private checkout and its logs go away when this returns.
@@ -213,13 +248,24 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         String::from_utf8_lossy(&proof.stdout)
     );
 
-    let program = root.join(".tmp/proofs/snek_runner");
+    let program = root.join(".tmp/proofs").join(output);
+    crate::repo::ensure_host_arch("bootstrapped snek_runner", &program)?;
     let hints = states(pins)?;
-    let seal = Digest::of_parts([hash(&program)?.as_bytes(), &hints]);
     let installed = tempfile::Builder::new()
         .prefix(".install.")
         .tempdir_in(parent)?;
+    // A proof after setup must work without LLVM, even when the bundle
+    // predates this writer. Never use our own tools for a different pin.
+    if !crate::is_native() && own.stdlib == pins.stdlib {
+        let mut stage = command(exe.as_os_str());
+        stage.args(["stage-printers", "--unsafe-rust-runner"]);
+        for name in bundle::PRINTING {
+            stage.arg(crate::repo::helper_source_hash(name)?.to_string());
+        }
+        crate::repo::output(stage.arg(installed.path()))?;
+    }
     crate::repo::write(&installed.path().join("states"), &hints)?;
+    let seal = Installed::read(installed.path(), hash(&program)?, hints)?.seal();
     fs::rename(program, installed.path().join("snek_runner"))?;
     crate::repo::write(&installed.path().join("sha256"), seal.as_bytes())?;
     publish(installed, &dir)

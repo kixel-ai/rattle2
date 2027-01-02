@@ -60,7 +60,7 @@ Prefer the safe bulk and SIMD primitives that express the operation directly. `S
 
 ### Secrets stay foreign
 
-MIR contracts do not express constant time or the requirement that a write survives optimization. `select_unpredictable` is a branch-prediction hint, not a constant-time primitive. `[T]::fill`, `Vec::clear` and `truncate` do not guarantee that old secret bytes are wiped. Keep secret comparisons and zeroization in Rust using the appropriate volatile write and compiler fence, and inspect the generated machine code. Functional zeroing through Rattle's `zeroize_bytes` is proved where supported, while dead-store retention and constant-time behavior remain tested claims.
+MIR contracts do not express constant time or the requirement that a write survives optimization. `select_unpredictable` is a branch-prediction hint, not a constant-time primitive. `[T]::fill`, `Vec::clear` and `truncate` do not guarantee that old secret bytes are wiped. Keep secret comparisons and zeroization in Rust using the appropriate volatile write and compiler fence, and inspect the generated machine code. The pinned compiler lacks `zeroize_bytes`, planned for m21 ([kixel-ai/rattle#39](https://github.com/kixel-ai/rattle/issues/39)). Dead-store retention and constant-time behavior remain tested claims.
 
 ### Memory
 
@@ -91,7 +91,7 @@ For translation, use `just mir --upload CRATE` after a changed Rattle crate. `mi
 
 ## Native builds
 
-Native Rattle is the verified x86-64 Linux backend. Measure the final generated Rust or LLVM artifact for a performance claim, since proof results and backend optimizations are separate. Start with algorithm and layout, then allocation and branches, then SIMD and threads. Profile-guided and whole-program builds can change speed without changing a theorem. Record the target, workload and command beside a durable result. Native tools such as stack and trace reports are tested observations, not proofs. `just rs-bench` and `just bench` provide the supported measurements.
+Rattle's own built-in verified machine-code backend (`x86-model`) targets x86-64 Linux, while `snek`'s `mir2llvm` backend compiles portable 64-bit MIR to native libraries (64-bit Linux, Apple, Android, Windows x64/ARM64), hosted executables (x86-64/ARM64 Linux, ARM64 macOS), and WebAssembly (`wasm32`, using runtime 32-bit overflow checks since Rattle's proof covers 64-bit MIR), and `mir2rs` targets Rust crates. Measure the final generated native, LLVM, or Rust artifact for a performance claim, since proof results and backend optimizations are separate. Start with algorithm and layout, then allocation and branches, then SIMD and threads. Profile-guided and whole-program builds can change speed without changing a theorem. Record the target, workload and command beside a durable result. Native tools such as stack and trace reports are tested observations, not proofs. `just rs-bench` and `just bench` provide the supported measurements.
 
 ## Pitfalls
 

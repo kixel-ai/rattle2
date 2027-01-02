@@ -1,0 +1,13 @@
+#![never_panics]
+
+mod document;
+mod edit;
+mod parse;
+mod scalar;
+mod string;
+
+pub use document::{Document, Error, Table, Value};
+pub use edit::DocumentMut;
+
+#[cfg(test)]
+mod test;

@@ -316,7 +316,7 @@ _2 = rt::Int::add(_2, _7);</code></pre>
 			</div>
 			<dl>
 				<div><dt>Proven</dt><dd>The MIR does what its contracts say, for every input. Where code calls out, such as to a cipher or to Python, the proof assumes that the other side keeps to a written contract.</dd></div>
-				<div><dt>Validated</dt><dd>SMT solvers check that LLVM IR matches the MIR before optimization for reachable functions in 55 crates on native targets and 34 of those crates on wasm32.</dd></div>
+				<div><dt>Validated</dt><dd>SMT solvers check that LLVM IR matches the MIR before optimization for reachable functions in 60 crates on native targets and 39 of those crates on wasm32.</dd></div>
 				<div><dt>Tested</dt><dd>Everything after that: LLVM, the runtime, the Rust and each binding, against recorded answers from Rattle’s own interpreter.</dd></div>
 				<div><dt>Refused</dt><dd>Whatever snek can’t translate, by name.<samp>error: `boundary::asked`: Go has no binding for a callback yet</samp></dd></div>
 			</dl>

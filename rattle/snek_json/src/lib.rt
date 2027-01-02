@@ -1,0 +1,12 @@
+#![never_panics]
+
+mod codec;
+mod read;
+mod write;
+
+pub use codec::{Error, Event, Fault, Limits, Text, Value};
+pub use read::Reader;
+pub use write::Writer;
+
+#[cfg(test)]
+mod test;

@@ -1211,18 +1211,128 @@ fn aliases() {
     }
 }
 
-/// `index.json` only goes with the module that it was made with.
+/// A module has one description of itself, whose schema its binding knows.
 #[test]
 fn the_contract() {
-    let out = [(); 2].map(|()| tempfile::tempdir().expect("a folder"));
-    for (name, out) in ["varint", "fir"].into_iter().zip(&out) {
-        let folder = source(name);
-        let exports = Crate::read(&folder).expect("its MIR").exports;
-        let source = Source::read(&folder, exports).expect("its sources");
-        build(&source, Level::Speed, out.path());
-    }
-    let given = json!({ "run": "shared", "folder": out[0].path(), "first": out[0].path(), "second": out[1].path() });
+    let folder = source("varint");
+    let exports = Crate::read(&folder).expect("its MIR").exports;
+    let source = Source::read(&folder, exports).expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Speed, out.path());
+    let given = json!({ "run": "shared", "contract": out.path() });
     for seen in everywhere(&Engine::ALL, &given) {
         assert_eq!(seen, json!(true));
+    }
+}
+
+/// What ships of the JavaScript is the same program as its source, by Bun's parser.
+#[test]
+fn stripped_javascript_is_its_source() {
+    let folder = source("varint");
+    let exports = Crate::read(&folder).expect("its MIR").exports;
+    let source = Source::read(&folder, exports).expect("its sources");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Size, out.path());
+    let given = json!({ "run": "stripped", "files": [
+        [own().join("web.mjs"), out.path().join("index.mjs")],
+        [own().join("../snek-ts/src/shared.mjs"), out.path().join("shared.mjs")],
+    ] });
+    assert_eq!(everywhere(&[Engine::Bun], &given), [json!(true)]);
+}
+
+// ---- Size
+
+/// What a page may load for MoQ's messages, gzipped: https://github.com/kixel-ai/snek/issues/173.
+const BUDGET: u64 = 40 * 1024;
+
+/// The files of a package that a page loads, and the declarations that it doesn't.
+const LOADED: [&str; 3] = ["index.wasm", "index.mjs", "shared.mjs"];
+const DECLARATIONS: [&str; 2] = ["index.d.ts", "index.d.mts"];
+
+/// The size of each loaded file by `gzip -9`, as text, or as an error if they have more bytes than this in all.
+fn within(budget: u64, folder: &Path) -> Result<(u64, String), String> {
+    let mut found: Vec<String> = fs::read_dir(folder)
+        .expect("a package")
+        .map(|it| it.expect("a file").file_name().into_string().expect("text"))
+        .collect();
+    found.sort();
+    let mut known = [&LOADED[..], &DECLARATIONS].concat();
+    known.sort_unstable();
+    if found != known {
+        return Err(format!(
+            "the package has {found:?}, and the budget is of {known:?}"
+        ));
+    }
+    let mut total = 0;
+    let mut report = String::new();
+    for name in LOADED {
+        // Without the file's name and time, which would be in the output.
+        let zipped = Command::new("gzip")
+            .args(["-9", "-n", "-c"])
+            .arg(folder.join(name))
+            .output()
+            .expect("gzip");
+        assert!(zipped.status.success(), "{zipped:?}");
+        let size = zipped.stdout.len() as u64;
+        total += size;
+        writeln!(report, "{name:>12} {size:>7}").expect("room");
+    }
+    writeln!(report, "{:>12} {total:>7} of {budget}", "total").expect("room");
+    match total <= budget {
+        true => Ok((total, report)),
+        false => Err(format!(
+            "{} bytes over the budget\n{report}",
+            total - budget
+        )),
+    }
+}
+
+/// The smallest package of these functions of `moq_wire::messages`.
+fn messages(wanted: impl Fn(&str) -> bool) -> (usize, tempfile::TempDir) {
+    let folder = source("moq_wire");
+    let mut exports = Crate::read(&folder).expect("its MIR").exports;
+    exports.retain(|it| it.strip_prefix("moq_wire::messages::").is_some_and(&wanted));
+    let count = exports.len();
+    let source = Source::read(&folder, exports).expect("its sources");
+    // As `snek js` does, which sorts the exports.
+    let source = Source::join(vec![source]).expect("one crate");
+    let out = tempfile::tempdir().expect("a folder");
+    build(&source, Level::Size, out.path());
+    (count, out)
+}
+
+#[test]
+fn messages_fit_their_budget() {
+    let (count, out) = messages(|it| {
+        ["read_", "write_"]
+            .iter()
+            .any(|start| it.starts_with(start))
+    });
+    assert_eq!(
+        count, 14,
+        "a reader and a writer for each of seven messages"
+    );
+    let (total, report) = within(BUDGET, out.path()).unwrap_or_else(|it| panic!("{it}"));
+    // Tests that pass show nothing that they print, but what goes to the stream itself.
+    std::io::Write::write_all(&mut std::io::stderr(), report.as_bytes()).expect("stderr");
+
+    // It is of each byte, and of each file.
+    assert!(within(total, out.path()).is_ok());
+    let error = within(total - 1, out.path()).expect_err("a byte too many");
+    assert!(error.starts_with("1 bytes over the budget\n"), "{error}");
+    fs::write(out.path().join("more.mjs"), "").expect("a file");
+    let error = within(BUDGET, out.path()).expect_err("an unknown file");
+    assert!(error.contains("more.mjs"), "{error}");
+}
+
+/// The generic functions have every message of each version, which is more than the budget.
+#[test]
+fn a_package_over_the_budget_is_refused() {
+    let (count, out) = messages(|it| ["read", "write"].contains(&it));
+    assert_eq!(count, 2);
+    let error = within(BUDGET, out.path()).expect_err("a package over the budget");
+    assert!(error.contains(" over the budget\n"), "{error}");
+    for name in LOADED {
+        assert!(error.contains(name), "{error}");
     }
 }

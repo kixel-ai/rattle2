@@ -132,3 +132,63 @@ fn callback_fallback_follows_constructed_value() {
         &Type::Result(Box::new(opaque), Box::new(Type::Int(Int::U8)))
     ));
 }
+
+#[test]
+fn callback_handles_need_constructed_fallbacks() {
+    let mut library =
+        crate::read(std::path::Path::new("../rattle/lent"), crate::Caller::C).unwrap();
+    let api = &mut library.api;
+    let bytes = api.objects.len();
+    for (name, form) in [
+        ("Buffer", Form::List(Type::Int(Int::U8))),
+        ("Text", Form::String),
+    ] {
+        api.objects.push(crate::ir::Object {
+            path: vec!["lent".into(), name.into()],
+            docs: String::new(),
+            form,
+            sync: true,
+            lifetimes: 0,
+            methods: vec![],
+        });
+    }
+    let never = api.enums.len();
+    api.enums.push(Enum {
+        path: vec!["lent".into(), "Never".into()],
+        docs: String::new(),
+        variants: vec![],
+        methods: vec![],
+        is_kind: false,
+    });
+    let mut generate = |ok| {
+        library.api.functions[0].params = vec![Param {
+            name: "callback".into(),
+            ty: Type::Closure(Box::new(Closure {
+                is_mut: false,
+                params: vec![],
+                ok,
+                err: None,
+            })),
+        }];
+        let generated = files(&library);
+        assert_eq!(outline(&library).as_ref().err(), generated.as_ref().err());
+        generated.map(|files| files[0].1.clone())
+    };
+    has(&generate(Type::Object(bytes)).unwrap(), "_Buffer_zeroed(0)");
+    has(
+        &generate(Type::Object(bytes + 1)).unwrap(),
+        "_Text_clone(text, &copy)",
+    );
+    for ty in [
+        Type::Tuple(vec![Type::Object(bytes), Type::Int(Int::U32)]),
+        Type::Result(
+            Box::new(Type::Int(Int::U32)),
+            Box::new(Type::Object(bytes + 1)),
+        ),
+        Type::Enum(never),
+    ] {
+        assert!(
+            generate(ty).is_err_and(|error| error.contains("no valid C++ callback failure result"))
+        );
+    }
+}

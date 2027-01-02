@@ -175,3 +175,38 @@ fn only_unlisted_test_proofs_are_fresh() {
     let error = check().unwrap_err();
     assert!(error.contains("ForTestsExtra.antt"), "{error}");
 }
+
+fn overlapping_roots() -> tempfile::TempDir {
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "snek.toml",
+        "crates = ['rattle/foo*foo', 'other/foo']",
+    );
+    write(root.path(), "rattle/foo/snek.toml", "model-only = true");
+    write(root.path(), "rattle/foofoo/snek.toml", "model-only = true");
+    write(root.path(), "other/foo/snek.toml", "[rs]\nexports = []");
+    root
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn cargo_ignores_overlapping_glob_ends() {
+    let root = overlapping_roots();
+    let package = root.path().join("generated/foo");
+    write(&package, "Cargo.toml", "[package]\nname = 'foo'");
+    assert_eq!(
+        find(&package, "foo").unwrap(),
+        root.path().join("other/foo")
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "it makes folders, which Miri refuses")]
+fn library_and_models_ignore_overlapping_glob_ends() {
+    use rattle_lower::library::config;
+    let root = overlapping_roots();
+    let path = root.path();
+    assert_eq!(config::named(path, "foo").unwrap(), path.join("other/foo"));
+    assert_eq!(config::model_only_in(path).unwrap(), ["foofoo"]);
+}

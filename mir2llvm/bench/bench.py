@@ -58,6 +58,19 @@ FACTS = {
 }
 
 
+def external_folders():
+    """The pinned source checkouts that local benchmark crates may depend on."""
+    root = tomllib.loads((ROOT / "snek.toml").read_text())
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "snek" / "git"
+    found = {}
+    for name, pin in root.get("external", {}).items():
+        path = cache / pin["rev"] / pin["path"]
+        if not (path / "snek.toml").is_file():
+            raise SystemExit(f"the external {name} is absent at {path}; run `snek fetch --sources`")
+        found[name] = path
+    return found
+
+
 # The environment of what this thread runs, if it isn't ours.
 LOCAL = threading.local()
 
@@ -223,6 +236,7 @@ def text_of(path):
 def crates_below(crate, program_deps=False):
     """The folders of a crate and all that it uses, those first."""
     folders = {it.parent.name: it.parent for it in ROOT.glob("rattle/**/snek.toml")}
+    folders.update(external_folders())
     seen = []
 
     def visit(name, include_program_deps=False):
@@ -311,13 +325,9 @@ def package(crate, folder):
         known.append(own)
     program = folders[-1].name
     bodies = [f"/stdlib/crates/{it}.rtb" for it in LIBRARY] + [f"/proofs/{it.name}.rtb" for it in folders]
-    tools = "/stdlib"
-    if X64:
-        # Only the library for ARM64 comes with these two.
-        tools = "/tools"
-        binds += ["--ro-bind", ROOT / ".tmp/proofs", tools]
-    script.append(f"{tools}/join /tmp/all {program} {' '.join(bodies)}")
-    script.append(f"{tools}/mirtext program /tmp/all {program}::main os::thread_local::destroy_all >/proofs/program.json")
+    binds += ["--ro-bind", ROOT / ".tmp/proofs", "/tools"]
+    script.append(f"/tools/join /tmp/all {program} {' '.join(bodies)}")
+    script.append(f"/tools/mirtext program /tmp/all {program}::main os::thread_local::destroy_all >/proofs/program.json")
     output(*sandbox("--proofs-in", into, *binds), "bash", "-euc", "\n".join(script))
     return into / "program.json"
 
@@ -608,15 +618,19 @@ def main():
         del words[at : at + 2]
     if not words or words[0] not in ("run", "compile") or any(it not in CRATES for it in words[1:]):
         sys.exit(__doc__)
+    # Benchmark builds read Rattle sources for the whole dependency closure.
+    # Populate the pinned external checkouts before resolving that closure.
+    subprocess.run([str(ROOT / "rattle/snek.sh"), "fetch", "--sources"], check=True, stdout=subprocess.DEVNULL)
+    external_folders()
     OUT.mkdir(parents=True, exist_ok=True)
     of = subject()
     print("\n".join(f"{name}: {it}" for name, it in of.items()), end="\n\n")
     if words[0] == "run":
         logged()
-    if X64 and not MAC:
-        # `package` runs these, which Rattle compiles.
-        for it in ("mirtext", "corpus"):
-            output("rattle/sandbox.sh", "--offline", "--proofs", "python3", "-I", "/ours/steps.py", it)
+    if not MAC:
+        if not X64:
+            output("rattle/snek.sh", "toolchain")
+        output("rattle/corpus/stage.sh", "corpus")
     head = {
         "run": "| Crate | Compiler | Bytes of code | Binary bytes | Instructions | Cycles | ns | Peak RSS |\n|---|---|---:|---:|---:|---:|---:|---:|",
         "compile": "| Crate | Compiler | 10⁹ instructions | CPU ms | Each step |\n|---|---|---:|---:|---|",

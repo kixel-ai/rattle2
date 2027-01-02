@@ -14,6 +14,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use core::num::NonZeroUsize;
 use rattle_ir::modules::is_for_tests;
 use rattle_ir::stdlib::{IMPLICIT, LIBRARY, names as library};
 
@@ -471,8 +472,32 @@ pub struct Printing {
     pub cases: Option<BTreeMap<String, Digest>>,
 }
 
+/// The choices for a standalone hosted program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostedCodegen {
+    /// `system`, or the kind of another allocator and the path of its object.
+    pub allocator: String,
+    /// The hash of that object, or nothing for the system's.
+    pub allocator_digest: String,
+    /// How many modules the program is compiled as.
+    pub cgus: NonZeroUsize,
+    /// What the code may use besides the target's baseline, as `mir2llvm` writes it: `+sha,+avx2`. The program tests for it at its start.
+    pub features: String,
+}
+
+impl Default for HostedCodegen {
+    fn default() -> Self {
+        Self {
+            allocator: "system".into(),
+            allocator_digest: String::new(),
+            cgus: NonZeroUsize::MIN,
+            features: String::new(),
+        }
+    }
+}
+
 /// The steps, each after those that it needs, and what they show.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Plan {
     steps: Vec<Step>,
     index: BTreeMap<Step, StepId>,
@@ -485,9 +510,7 @@ pub struct Plan {
     hosted: bool,
     /// Explicit standalone hosted code-generation choices. Internal helper
     /// builds intentionally use the system allocator and independent objects.
-    hosted_allocator: String,
-    hosted_allocator_digest: String,
-    hosted_cgus: usize,
+    hosted_codegen: HostedCodegen,
     /// Extra diagnostics for native x86-64 O3 commands.
     o3_notes: bool,
     /// Refuse the native O3 fallback path.
@@ -676,25 +699,6 @@ impl Draft {
     }
 }
 
-impl Default for Plan {
-    fn default() -> Self {
-        Self {
-            steps: Vec::new(),
-            index: BTreeMap::new(),
-            aims: Vec::new(),
-            newest: 0,
-            exports: Vec::new(),
-            libraries: BTreeMap::new(),
-            hosted: false,
-            hosted_allocator: "system".into(),
-            hosted_allocator_digest: String::new(),
-            hosted_cgus: 1,
-            o3_notes: false,
-            o3_no_fallback: false,
-        }
-    }
-}
-
 impl Plan {
     /// A plan with no steps.
     pub fn new() -> Self {
@@ -707,17 +711,10 @@ impl Plan {
         self
     }
 
-    /// Sets the standalone hosted allocator and code-generation choices. The
-    /// allocator digest is part of every executable step's cache key.
-    pub fn hosted_codegen(
-        mut self,
-        allocator: impl Into<String>,
-        allocator_digest: impl Into<String>,
-        cgus: usize,
-    ) -> Self {
-        self.hosted_allocator = allocator.into();
-        self.hosted_allocator_digest = allocator_digest.into();
-        self.hosted_cgus = cgus.max(1);
+    /// Sets the choices for standalone hosted programs, which are all part of
+    /// every executable step's cache key.
+    pub fn hosted_codegen(mut self, codegen: HostedCodegen) -> Self {
+        self.hosted_codegen = codegen;
         self
     }
 
@@ -759,26 +756,26 @@ impl Plan {
         if !proven {
             command.push("--unproved".to_owned());
         }
-        let (lto, allocator, digest, cgus) = if standalone {
-            let optimized = level.is_none_or(|it| matches!(it, Level::O3 | Level::Default));
-            let lto = if optimized && self.hosted_cgus > 1 {
-                "thin"
-            } else {
-                "none"
-            };
-            (
-                lto,
-                self.hosted_allocator.as_str(),
-                self.hosted_allocator_digest.as_str(),
-                self.hosted_cgus,
-            )
+        // A helper runs on this host alone, and takes none of the choices.
+        let internal = HostedCodegen::default();
+        let own = if standalone {
+            &self.hosted_codegen
         } else {
-            ("none", "system", "", 1)
+            &internal
         };
-        command.extend(words(["--lto", lto, "--allocator", allocator, "--cgus"]));
-        command.push(cgus.to_string());
-        if !digest.is_empty() {
-            command.extend(words(["--allocator-digest", digest]));
+        let optimized = level.is_none_or(|it| matches!(it, Level::O3 | Level::Default));
+        let lto = if optimized && own.cgus.get() > 1 {
+            "thin"
+        } else {
+            "none"
+        };
+        command.extend(words(["--lto", lto, "--allocator", &own.allocator]));
+        command.extend(["--cgus".to_owned(), own.cgus.to_string()]);
+        if !own.allocator_digest.is_empty() {
+            command.extend(words(["--allocator-digest", &own.allocator_digest]));
+        }
+        if !own.features.is_empty() {
+            command.extend(words(["--features", &own.features]));
         }
         command
     }
@@ -1293,7 +1290,7 @@ impl Plan {
         let expansion_step = self.expansion(last, own, below);
         let expansion = own.file("expansion");
         let package = format!("proofs/{}.hosted.json", own.stem);
-        let entry = format!("{}::main", own.name);
+        let entry = format!("{}::hosted", own.name);
         let mirtext = self.tool("mirtext", tools);
         let root = root_of(last, Role::Program);
         let mut command = words(["hosted-mirtext", "package"]);
@@ -1312,13 +1309,17 @@ impl Plan {
                 (format!("crates/{}/{file}", last.name()), From::File(digest))
             }),
         );
-        for it in crates.iter().filter(|it| it.folder != last.folder) {
-            let Some(planned) = below.iter().find(|planned| planned.name == it.name()) else {
-                continue;
-            };
+        for (it, planned) in crates.iter().zip(below) {
             let root = root_of(it, Role::Library);
             let interface = planned.file("rti");
-            command.extend([planned.name.clone(), root, interface.clone()]);
+            let expansion = planned.file("expansion");
+            command.extend([
+                planned.name.clone(),
+                root,
+                expansion.clone(),
+                interface.clone(),
+            ]);
+            inputs.insert(expansion, From::Step(self.expansion(it, planned, below)));
             inputs.extend(it.below("src").into_iter().map(|(file, digest)| {
                 (format!("crates/{}/{file}", it.name()), From::File(digest))
             }));
@@ -1353,14 +1354,15 @@ impl Plan {
         self.aim(&last.folder, Claim::Unproved, vec![step, hosted]);
     }
 
-    /// Expands a program root for a full `mirtext package` invocation.
-    fn expansion(&mut self, last: &Crate, own: &Planned, below: &[Planned]) -> StepId {
+    /// Every crate can define private ownership in a macro. Expand each
+    /// against its own dependencies, sharing the step across programs.
+    fn expansion(&mut self, last: &Crate, own: &Planned, all: &[Planned]) -> StepId {
         let expansion = own.file("expansion");
         let mut draft = Draft::new(Kind::Expand, "expand", own, &expansion);
         draft.named(own, &[]);
-        source_words(&mut draft, below);
+        source_words(&mut draft, &below(last, all));
         draft
-            .add(vec![root_of(last, Role::Program)])
+            .add(vec![root_of(last, own.role)])
             .sees(&at(last), last.below("src"));
         self.push(draft.done(vec![expansion]))
     }
@@ -1728,13 +1730,7 @@ impl Plan {
         };
 
         let expansion = own.file("expansion");
-        let mut draft = Draft::new(Kind::Expand, "expand", &own, &expansion);
-        draft.named(&own, &[]);
-        source_words(&mut draft, below);
-        draft
-            .add(vec![root_of(last, Role::Program)])
-            .sees(&at(last), last.below("src"));
-        let expanded = self.push(draft.done(vec![expansion.clone()]));
+        let expanded = self.expansion(last, &own, below);
 
         let mirtext = self.tool("mirtext", tools);
         let printed = own.file("printed");
@@ -1769,9 +1765,11 @@ impl Plan {
             .reads(own.interface, own.file("rti"))
             .reads(Some(expanded), expansion)
             .reads(Some(mirtext), "proofs/mirtext".to_owned());
-        // `mirtext` says what the public types of those are too.
-        for it in below {
-            draft.reads(it.interface, it.file("rti"));
+        for (it, planned) in crates.iter().zip(below) {
+            let expanded = self.expansion(it, planned, below);
+            draft
+                .reads(planned.interface, planned.file("rti"))
+                .reads(Some(expanded), planned.file("expansion"));
         }
         let outputs = slices.iter().map(|it| it.2.clone());
         let print = self.push(draft.done([printed.clone()].into_iter().chain(outputs).collect()));
@@ -1814,6 +1812,23 @@ impl Plan {
             },
             needs,
         );
+    }
+
+    /// Build only the hosted tools needed to print and interpret MIR. Keep
+    /// LLVM work out of the plan sent to the certificate runner.
+    pub fn printing_helpers(&mut self, tools: &Tools) -> Vec<(&'static str, StepId)> {
+        if !self.hosted {
+            return Vec::new();
+        }
+        ["mirtext", "interpret"]
+            .into_iter()
+            .filter(|name| {
+                !tools.hosted_helpers.contains_key(*name)
+                    && (tools.hosted_packages.contains_key(*name)
+                        || tools.stale_helpers.contains_key(*name))
+            })
+            .map(|name| (name, self.tool(name, tools)))
+            .collect()
     }
 
     /// Compiles rattle/mirtext or rattle/interpret, which no proof covers.

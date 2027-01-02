@@ -190,7 +190,7 @@ fn recording_checks_the_checkout_and_host_before_writing() {
     let repo = Repo::at(it.root()).unwrap();
     let error = record(&repo, &[]).unwrap_err().to_string();
     assert!(
-        error.contains("record/choose.py") && error.contains("proofs/rt/CRATE/mir/cases.txt"),
+        error.contains("record/choose.py") && error.contains("proofs/rt/c/mir/cases.txt"),
         "{error}"
     );
     as_snek(&it);

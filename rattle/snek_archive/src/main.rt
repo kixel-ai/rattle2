@@ -1,0 +1,116 @@
+//! Archive codecs write only into caller memory.
+#![never_panics]
+
+mod io;
+pub mod entries;
+pub mod tar;
+pub mod zip;
+mod deflate;
+pub mod framing;
+pub mod base64;
+pub mod sha1;
+pub mod semver;
+pub mod maven_xml;
+pub mod error;
+
+pub use error::Error;
+use entries::Entry;
+
+fn packed(data: &[u8], mode: u8) -> Result<usize, Error> {
+    let mut body = [0u8; 512];
+    let mut out = io::Out {
+        dst: &mut body,
+        at: 0,
+    };
+    out.bytes(b"file")?;
+    out.bytes(data)?;
+    let mut slots = [Entry {
+        mode: 420,
+        name_end: 4,
+        hard_link: false,
+        start: 0,
+        data: 4,
+        end: out.at,
+    }];
+    let mut wire = [0u8; 2048];
+    let n = if mode == 4 {
+        tar::tar(&body, &mut slots, &mut wire)?
+    } else {
+        zip::zip(&body, &mut slots, &mut wire, mode == 6)?
+    };
+    let mut decoded = [0u8; 512];
+    let bytes = wire.get(..n).ok_or(Error::Limit)?;
+    if mode == 4 {
+        tar::untar(bytes, &mut decoded, &mut slots)?;
+    } else {
+        zip::unzip(bytes, &mut decoded, &mut slots)?;
+    }
+    if slots[0].body(&decoded)? != data {
+        return Err(Error::Invalid);
+    }
+    Ok(framing::crc32(bytes) as usize)
+}
+
+fn run(src: &[u8]) -> Result<u64, Error> {
+    let (&mode, data) = src.split_first().ok_or(Error::Invalid)?;
+    let mut buf = [0u8; 512];
+    let mut decoded = [0u8; 512];
+    let n = match mode {
+        0 => return Ok(framing::crc32(&sha1::sha1(data)) as u64),
+        1 => {
+            let n = base64::encode(data, &mut buf, true, false)?;
+            base64::decode(buf.get(..n).ok_or(Error::Limit)?, &mut decoded, true, false)?
+        }
+        2 => {
+            let n = framing::gzip(data, &mut buf)?;
+            framing::gunzip(buf.get(..n).ok_or(Error::Limit)?, &mut decoded)?
+        }
+        3 => {
+            let n = framing::zlib(data, &mut buf)?;
+            framing::unzlib(buf.get(..n).ok_or(Error::Limit)?, &mut decoded)?
+        }
+        4 | 5 | 6 => return Ok(packed(data, mode)? as u64),
+        7 => {
+            let order = semver::compare(data, b"1.0.0")?;
+            if semver::satisfies(b"^1.0", data)? {
+                return Ok(4);
+            }
+            if order < 0 {
+                return Ok(1);
+            }
+            return Ok(2);
+        }
+        8 => maven_xml::read(data, b"project/version", &mut decoded, &mut [0; 8])?,
+        9 => {
+            use semver::Op;
+            let mut parts = semver::VersionReq::parse(data)?.comparators();
+            let mut summary = 1u64;
+            while let Some(c) = parts.next()? {
+                let op = match c.op {
+                    Op::Eq => 1u64,
+                    Op::Gt => 2,
+                    Op::Ge => 3,
+                    Op::Lt => 4,
+                    Op::Le => 5,
+                    Op::Caret => 6,
+                    Op::Tilde => 7,
+                    Op::Wildcard => 8,
+                };
+                summary = summary
+                    .wrapping_mul(100)
+                    .wrapping_add((op * 10).wrapping_add(c.fields as u64));
+            }
+            return Ok(summary);
+        }
+        _ => return Err(Error::Invalid),
+    };
+    Ok(framing::crc32(decoded.get(..n).ok_or(Error::Limit)?) as u64)
+}
+
+pub fn replay(src: &[u8]) -> u64 {
+    run(src).unwrap_or(0)
+}
+
+fn main() -> u8 {
+    if replay(&[0, 1]) == 0 { 1 } else { 0 }
+}

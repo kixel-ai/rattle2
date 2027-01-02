@@ -2,7 +2,7 @@
 
 use crate::syntax::Format;
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
 /// The library's `Vec`, as MIR names it.
@@ -187,6 +187,14 @@ pub enum Variance {
     Invariant,
 }
 
+/// The implementation for every lifetime of this type, with no further bounds.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Equality {
+    pub method_path: String,
+    pub is_eq: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shape {
@@ -195,6 +203,9 @@ pub struct Shape {
     /// The function that drops a value and all that it holds.
     #[serde(deserialize_with = "Option::deserialize")]
     pub drop: Option<String>,
+    /// The MIR of `PartialEq::eq`, independently of whether the type implements `Eq`.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub equality: Option<Equality>,
     /// Whether `Drop` came from `#[derive(Drop)]` rather than a written impl.
     pub is_derived_drop: bool,
     /// The public fields that its invariant mentions.
@@ -276,7 +287,8 @@ pub struct Declaration {
 #[serde(deny_unknown_fields)]
 pub struct Interface {
     pub functions: BTreeMap<String, Signature>,
-    /// The public functions of the crates it uses that its MIR has, exported or not. A Rust function can stand in for one, and has to
+    /// The public functions of the crates it uses that its exports, conversions and destructors reach, exported or not. What only a type
+    /// of the interface leads to is in its MIR and not here. A Rust function can stand in for one, and has to
     /// do what this says. One that isn't here, such as a trait's method or what a macro makes, has no declaration that could be compared.
     pub declared: BTreeMap<String, Declaration>,
     /// The compiler's names in MIR of `Drop` and the closures' traits.
@@ -285,6 +297,8 @@ pub struct Interface {
     pub fn_mut_trait: String,
     /// Layout-sensitive constructs by crate, including uses folded before MIR.
     pub needs_64bit: Vec<String>,
+    /// Types outside `types` whose own `Owns` can hide an invariant.
+    pub private_owns: BTreeSet<String>,
     pub impls: Vec<Impl>,
     /// The functions that one of our crates only declares, in an `unsafe extern "Rattle"`. Whoever defines one is a stranger to that
     /// crate, whose proof takes the contract as given. MIR has the definition, by the path that [`declared`] gives.

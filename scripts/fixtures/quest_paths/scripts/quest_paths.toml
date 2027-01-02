@@ -1,0 +1,48 @@
+words = ["wait"]
+quoted = []
+forwards = []
+
+[packages]
+mir2llvm = ["mir2llvm/examples/**", "mir2llvm/src/**", "mir2llvm/tests/**"]
+
+[mir]
+unlisted = "Each test after it has the MIR that it reads."
+
+[mir2llvm-web]
+names = ["mir2llvm/tests/web.rs"]
+
+[snek-ffi-c]
+files = ["snek-ffi/go/**"]
+glue = ["c"]
+
+[snek-ffi-python]
+files = ["snek-ffi/python/**"]
+glue = ["py"]
+
+[snek-ffi-javascript]
+files = ["snek-ffi/javascript/**"]
+libraries = ["snek-ffi/javascript/jobs"]
+glue = ["node"]
+
+[ffi]
+glue = ["py"]
+
+[ffi-release-reproduce]
+glue = ["c", "py"]
+
+[cached-wrappers]
+snek-ffi-c = "Bind and compile C."
+ffi-release-reproduce = "Pack bindings."
+
+[setup-users]
+ffi-examples = ["SNEK_FFI_REPLAY="]
+
+[[scope]]
+files = ["snek-ffi/examples/replay.rs"]
+reaches = ["clippy", "ffi-examples", "snek-ffi-c", "snek-ffi-python"]
+misses = ["ffi", "snek-ffi-javascript"]
+
+[[scope]]
+files = ["snek-ffi/python/tasks.py"]
+reaches = ["snek-ffi-python"]
+misses = ["ffi", "snek-ffi-c", "snek-ffi-javascript"]

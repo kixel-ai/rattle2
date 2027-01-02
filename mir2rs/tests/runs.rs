@@ -790,17 +790,17 @@ fn hints_become_attributes() {
         translate(&mir, &["f".to_string()])
     };
     for (hint, expected) in [
-        ("hint inline", "`f`\n#[inline]\npub"),
-        ("hint inline_always", "`f`\n#[inline(always)]\npub"),
-        (
-            "hint inline_never cold",
-            "`f`\n#[inline(never)]\n#[cold]\npub",
-        ),
-        ("hint cold", "`f`\n#[cold]\npub"),
-        ("", "`f`\npub"),
+        ("hint inline", "#[inline]\n"),
+        ("hint inline_always", "#[inline(always)]\n"),
+        ("hint inline_never cold", "#[inline(never)]\n#[cold]\n"),
+        ("hint cold", "#[cold]\n"),
+        ("", ""),
     ] {
         let text = with(hint).expect(hint);
-        assert!(text.contains(expected), "{hint}: {text}");
+        assert!(
+            text.contains(&format!("}};\n{expected}pub unsafe fn f(")),
+            "{hint}: {text}"
+        );
     }
     let error = with("hint sometimes").expect_err("no such hint");
     assert!(error.contains("a hint has no rule"), "{error}");
@@ -955,8 +955,7 @@ fn what_only_has_another_name_is_there_once() {
         type A::Key { variant(u64) }";
     let text = translate(mir, &["f".to_string()]).expect("a translation");
     assert_eq!(items(&text), (3, 1));
-    // Each can still be found by what it is.
-    assert!(text.contains("/// `size<A::Id>`\n/// `size<A::Key>`\npub unsafe fn"));
+    assert_eq!(text.matches("_1 = 8;").count(), 1);
     assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(1));"#), "16\n");
 }
 
@@ -977,7 +976,9 @@ fn only_what_does_the_same_is_there_once() {
         type A::Outer<t0> { term t1 = A::Inner<t0> variant(t1, t1) }
         type A::Inner<t0> { variant(t0) }";
     let text = translate(mir, &["f".to_string()]).expect("a translation");
-    assert_eq!(items(&text), (5, 4));
+    // The layout queries need neither Rust storage type.
+    assert_eq!(items(&text), (5, 0));
+    assert!(text.contains("_3 = 8;\n_4 = 16;"));
     // 5 + 1, 5 - 1, and 16 bytes less 8.
     assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(5));"#), "60408\n");
 }
@@ -1043,7 +1044,10 @@ fn functions_that_ask_for_equal_sizes_are_there_once_on_32_bits() {
         let line = format!("#[cfg(target_pointer_width = \"{bits}\")]\n{next}");
         text.matches(&line).count()
     };
-    assert_eq!((cfg(32, "pub use self::"), cfg(64, "/// `")), (2, 2));
+    assert_eq!(
+        (cfg(32, "pub use self::"), cfg(64, "pub unsafe fn ")),
+        (2, 2)
+    );
     assert_eq!(
         run(mir, &["f"], r#"println!("{}", mir::f(0));"#),
         "171717\n"
@@ -2044,6 +2048,38 @@ fn a_nonzero_that_wraps_to_zero_aborts_on_32_bits() {
         let mut narrow = Command::new("wasmtime");
         gives_no_zero(narrow.args(["main.wasm", export]).current_dir(path), false);
     }
+}
+
+#[test]
+fn a_folded_size_must_fit_the_targets_word_even_with_capped_lints() {
+    let mir = "
+        fn size() -> usize {
+            term t0 = [u32; 1073741824]
+            let _0: usize
+            _0 = size_of t0
+            return _0
+        }";
+    let (folder, program) = build(
+        mir,
+        &["size"],
+        "assert_eq!(mir::size() as u64, 1u64 << 32);",
+    );
+    succeeds(&mut Command::new(program), folder.path());
+    let output = Command::new("rustc")
+        .args([
+            "--edition=2024",
+            "--target=wasm32-wasip1",
+            "--cap-lints=allow",
+            "main.rs",
+        ])
+        .current_dir(folder.path())
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && errors.contains("a number is too large for a 32-bit target"),
+        "{errors}"
+    );
 }
 
 #[test]

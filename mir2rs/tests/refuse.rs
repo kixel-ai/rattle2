@@ -1230,6 +1230,54 @@ fn real_types_that_safe_rust_cannot_have() {
     refused("boundary::crossing::Loud", &loud, own_drop);
 }
 
+/// An export that only borrows one of these has its definition now, and the rules of borrowed views still refuse it. Without the
+/// definition none is made up.
+#[test]
+fn real_types_that_are_borrowed_and_never_read() {
+    let folder = std::path::Path::new("../rattle/boundary");
+    // Its own has more about the other exports.
+    let config = tempfile::tempdir().expect("a folder");
+    std::fs::write(config.path().join("snek.toml"), "[rs]\nexports = []\n").expect("a file");
+    let export = |path: &str, is_there: bool| {
+        let mut package = rattle_ir::proof::package(folder).expect("its package");
+        let name = path.rsplit("::").next().expect("its name");
+        let one = format!("public_fn c::f {{\nparameter x \"&{name}\" \"{path}\"\n}}\n");
+        let one = rattle_fixtures::interface("boundary", &one).expect("a function");
+        let mir = "fn boundary::f(_0: non_null) -> unit { return 0:unit }";
+        let mir = rattle_ir::parse::parse(mir).expect("a function");
+        package
+            .program
+            .join(mir)
+            .expect("nothing else is called so");
+        if !is_there {
+            let own = package.program.definitions.remove(path);
+            own.expect("the definition that `mirtext` writes");
+        }
+        let function = one.functions.into_values().next().expect("a function");
+        let export = "boundary::f".to_string();
+        package.interface.functions.insert(export.clone(), function);
+        let package = rattle_ir::pkg::UnverifiedPackage::for_testing(package);
+        let library =
+            rattle_lower::library::Library::for_testing(config.path(), package, Some(&[export]));
+        mir2rs::files(&library.expect("valid test library"), mir2rs::Goal::Speed).map(|_| ())
+    };
+    for name in ["Sole", "Sash", "Drawer"] {
+        let path = format!("boundary::unread::{name}");
+        export(&path, true).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let error = export(&path, false).expect_err(name);
+        let message = format!("the type {path} isn't in the input");
+        assert!(error.contains(&message), "{error}");
+    }
+    for (path, message) in [
+        ("boundary::crossing::Event", "leads to an opaque type"),
+        ("boundary::crossing::Small", "has the invariant `below`"),
+        ("boundary::crossing::Loud", "it has a destructor of its own"),
+    ] {
+        let error = export(path, true).expect_err(message);
+        assert!(error.contains(message), "{error}");
+    }
+}
+
 /// `Vec` as Rattle has it.
 const VEC: &str =
     "type alloc::vec::Vec<t0, t1, t2> { term t3 = alloc::vec::Header<t0> variant(t3, t1) }
@@ -2578,6 +2626,50 @@ const LENDS: &str = "on \"T\" \"c::T\"\nreceiver \"&self\" \"c::T\"\nresult \"&T
 const LENT: &str = "field \"a\" \"Vec<u8>\" public\nfield \"b\" \"Option<u32>\" public";
 
 #[test]
+fn owned_and_borrowed_vector_receivers() {
+    let mut package =
+        rattle_ir::proof::package(std::path::Path::new("../rattle/boundary")).unwrap();
+    // Give the real Message a view as well. Only the view can return a borrow
+    // of itself: the owned receiver's MIR header dies at the end of the call.
+    let identity = rattle_fixtures::package(
+        "boundary",
+        r#"public_fn boundary::impl-Message::same {
+            on "Message" "boundary::values::Message"
+            receiver "&self" "boundary::values::Message"
+            result "&Message" "boundary::values::Message"
+        }"#,
+        "fn \"boundary::impl-Message::same\"(_0: non_null) -> non_null { return _0 }",
+    )
+    .unwrap();
+    package
+        .interface
+        .functions
+        .extend(identity.interface.functions);
+    package.program.join(identity.program).unwrap();
+    let exports = [
+        "boundary::values::impl-Message::number",
+        "boundary::impl-Message::same",
+    ]
+    .map(str::to_owned);
+    let errors = rustc::errors(
+        package,
+        &exports,
+        &[
+            "fn own(m: Message) -> u64 { m.number() }".into(),
+            "fn shared(m: std::sync::Arc<Message>) -> u64 { m.number() }".into(),
+            "fn view(m: MessageRef<'_>) -> u64 { m.same().number() }".into(),
+            "fn escape(m: &Message) { m.same(); }".into(),
+        ],
+    );
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let (line, error) = errors.first().unwrap();
+    assert!(
+        *line == 3 && error.contains("no method named `same`"),
+        "{errors:?}"
+    );
+}
+
+#[test]
 fn views_that_rust_cannot_have() {
     let own = "variant(t3, t5)";
     let api = lends(LENDS, "", LENT, own).expect("a view");
@@ -3035,6 +3127,23 @@ fn no_boundary_alloc_allows_the_views_fixture() {
     let (_, api) = files.iter().find(|(name, _)| *name == "api.rs").unwrap();
     assert!(api.contains("pub struct EntryRef"));
     assert!(!api.contains("Entry__into_mir") && !api.contains("Entry__from_mir"));
+}
+
+#[test]
+fn owned_receiver_names_the_vector_that_would_need_a_copy() {
+    // Without Store::entry there is no view. Entry.bytes and Entry.tiles can
+    // lend their blocks, but Item contains a String with a different layout.
+    let package = rattle_ir::proof::package(std::path::Path::new("../rattle/views")).unwrap();
+    let error = rustc::generate(package, &["views::impl-Entry::number".into()])
+        .expect_err("a Vec<Item> cannot lend its block to MIR");
+    for detail in [
+        "views::impl-Entry::number",
+        "Entry.items",
+        "Vec<views::Item>",
+        "would convert every element",
+    ] {
+        assert!(error.contains(detail), "missing {detail}: {error}");
+    }
 }
 
 #[test]

@@ -1,4 +1,4 @@
-// The binding over the linear memory of a module that `mir2llvm` made. Load the Wasm and the JSON of one trusted build with it.
+// The binding over the linear memory of a module that `mir2llvm` made. Its `snek.index` section says what is in there.
 //
 // A value that JavaScript has no type for is a handle: a block of the module's memory that this alone knows the address of. A call or
 // `make` that takes a handle by value consumes it, but for a slice, which it borrows. Any other stays until `dispose`, and nothing else
@@ -12,18 +12,15 @@ const WEB_ABI_VERSION = 2;
 const regionPools = new WeakMap();
 
 export async function load() {
-	const at = (name) => new URL(name, import.meta.url);
-	if (at("").protocol === "file:") {
+	const at = new URL("index.wasm", import.meta.url);
+	if (at.protocol === "file:") {
 		const fs = "node:fs/promises";
 		const { readFile } = await import(/* webpackIgnore: true */ /* @vite-ignore */ fs);
-		return instantiate(await readFile(at("index.wasm")), await readFile(at("index.json"), "utf8"));
+		return instantiate(await readFile(at));
 	}
-	const [wasm, json] = await Promise.all(["index.wasm", "index.json"].map(async (name) => {
-		const response = await fetch(at(name));
-		if (!response.ok) throw new Error(`${name}: ${response.status}`);
-		return response;
-	}));
-	return instantiate(await wasm.arrayBuffer(), await json.text());
+	const response = await fetch(at);
+	if (!response.ok) throw new Error(`index.wasm: ${response.status}`);
+	return instantiate(await response.arrayBuffer());
 }
 
 const isPlain = (t) => t === "unit" || t === "boolean" || isFloat(t) || t.integer !== undefined || t.array !== undefined;
@@ -33,14 +30,12 @@ const isDirect = (t) => isPlain(t) && t.integer?.[0] !== 128 && !t.array;
 // Whether a typed array has the bytes of its numbers in the order that WebAssembly's memory has.
 const isLittle = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 
-export async function instantiate(wasm, json) {
-	if (typeof json !== "string") throw new TypeError("expected index.json as text");
+export async function instantiate(wasm) {
 	const module = await WebAssembly.compile(wasm);
-	const canonicalSections = WebAssembly.Module.customSections(module, "snek.index");
-	if (canonicalSections.length !== 1 || decode(new Uint8Array(canonicalSections[0])) !== json)
-		throw new Error("index.wasm and index.json metadata mismatch");
-	const { schema, functions, types, layouts, memories, bindings, arena: hasArena, ...marks } = JSON.parse(json);
-	if (schema !== WEB_ABI_VERSION) throw new Error("unsupported index.json schema");
+	const sections = WebAssembly.Module.customSections(module, "snek.index");
+	if (sections.length !== 1) throw new Error(`expected one snek.index section, not ${sections.length}`);
+	const { schema, functions, types, layouts, memories, bindings, arena: hasArena, ...marks } = JSON.parse(decode(sections[0]));
+	if (schema !== WEB_ABI_VERSION) throw new Error("unsupported snek.index schema");
 	const { exports: own } = await WebAssembly.instantiate(module);
 	const [opaque, isPrivate, copyTypes, borrowed, writable] =
 		[marks.opaque, marks.private, marks.copy, marks.borrowed, marks.writable].map((it) => new Set(it));

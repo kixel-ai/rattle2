@@ -1,8 +1,17 @@
-"""Tests quest_paths.py: its patterns, and this checkout with one dependency or path more or less each."""
+"""Tests quest_paths.py: its patterns, and the small checkout in fixtures/quest_paths with one dependency or path more or less each.
 
+    python3 scripts/quest_paths_test.py          test it
+    python3 scripts/quest_paths_test.py --write  write the lists of that checkout's quest.toml
+
+It copies that checkout to a temporary folder and reads nothing else of this repository, whose own lists `quest_paths.py --check` checks.
+"""
+
+import json
 import random
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -16,7 +25,20 @@ else:
     import quest_paths
     from quest_paths import Checkout, Refused, covers, files_of, generate, least
 
-ROOT = Path(__file__).resolve().parent.parent
+FIXTURE = Path(__file__).resolve().parent / "fixtures/quest_paths"
+FOLDER = tempfile.TemporaryDirectory()
+ROOT = Path(FOLDER.name).resolve() / "checkout"
+
+
+def copied(to):
+    """A copy of that checkout, which is a repository of its own."""
+    shutil.copytree(FIXTURE, to)
+    shutil.copy(Path(quest_paths.__file__), to / "scripts")
+    subprocess.run(["git", "init", "-q", to], check=True)
+    return to
+
+
+copied(ROOT)
 
 
 @cache
@@ -34,7 +56,7 @@ class Edited(Checkout):
 
     def __init__(self, edits):
         self.edits = edits
-        extra = tomllib.loads(edits.get(quest_paths.EXTRA) or ROOT.joinpath(quest_paths.EXTRA).read_text())
+        extra = tomllib.loads(edits.get(quest_paths.EXTRA) or text_of(quest_paths.EXTRA))
         super().__init__(ROOT, extra.pop("quoted"), extra.pop("forwards"))
         self.extra = extra
 
@@ -56,12 +78,21 @@ class Edited(Checkout):
 
 
 def edit(path, old, new):
-    text = ROOT.joinpath(path).read_text()
+    text = text_of(path)
     assert old in text, f"{path} has no {old}"
     return {path: text.replace(old, new, 1)}
 
 
 class Patterns(unittest.TestCase):
+    def test_crate_glob_ends_do_not_overlap(self):
+        for leaf, wanted in [("foo", False), ("foofoo", True), ("foo-bar-foo", True)]:
+            self.assertEqual(Checkout.crate_pattern_matches(f"rattle/{leaf}", "rattle/foo*foo"), wanted)
+
+    def test_crate_globs_skip_hidden_and_build_folders(self):
+        for leaf in [".fixtures", "target", ""]:
+            self.assertFalse(Checkout.crate_pattern_matches(f"rattle/{leaf}", "rattle/*"))
+        self.assertTrue(Checkout.crate_pattern_matches("rattle/targets", "rattle/*"))
+
     def test_what_one_covers(self):
         for wide, narrow, wanted in [
             ("a/**", "a/b/c", True),
@@ -116,7 +147,7 @@ class Lists(unittest.TestCase):
 
     def test_the_lists_are_written(self):
         text, _ = self.now
-        self.assertEqual(text, ROOT.joinpath("quest.toml").read_text())
+        self.assertEqual(text, text_of("quest.toml"))
 
     def test_writing_again_changes_nothing(self):
         text, _ = self.now
@@ -130,49 +161,63 @@ class Lists(unittest.TestCase):
         is_ours = False
         for i, line in enumerate(lines):
             if head := re.match(r"\[(setup|tests)\.([\w-]+)\]", line):
-                is_ours = head[2] in ("clippy", "snek-ffi-c", "mir2llvm", "ffi-tools")
+                is_ours = head[2] not in ("lint", "remote-sync")
             if is_ours and re.fullmatch(r'  "[^"]+",\n', line):
                 count += 1
-                if count % 25 == 0:
-                    without = "".join(lines[:i] + lines[i + 1 :])
-                    self.assertNotEqual(without, text)
-                    extra = tomllib.loads(ROOT.joinpath(quest_paths.EXTRA).read_text())
-                    del extra["quoted"], extra["forwards"]
-                    self.assertEqual(generate(of, without, extra), text)
-        self.assertGreater(count, 100)
+                without = "".join(lines[:i] + lines[i + 1 :])
+                self.assertNotEqual(without, text)
+                extra = tomllib.loads(text_of(quest_paths.EXTRA))
+                del extra["quoted"], extra["forwards"]
+                self.assertEqual(generate(of, without, extra), text)
+        self.assertGreater(count, 80)
 
-    def test_setup_scope(self):
-        text, paths = self.now
-        tasks = tomllib.loads(text)
-        steps = tasks["setup"] | tasks["tests"]
+    def test_a_scope(self):
+        """What an edit has to reach and may not, by a list, by the step before it, and by one that somebody wrote."""
+        scope = lambda files, reaches, misses=(): {quest_paths.EXTRA: text_of(quest_paths.EXTRA) + (
+            f"\n[[scope]]\nfiles = {files}\nreaches = {reaches}\nmisses = {list(misses)}\n"
+        )}
+        for file, reaches, misses in [
+            ("snek-ffi/python/replay.py", "snek-ffi-python", "snek-ffi-c"),
+            ("snek-ffi/src/lib.rs", "snek-ffi-javascript", "lint"),
+            ("snek-ffi/examples/bind.rs", "snek-ffi-c", "ffi"),
+            ("rattle/on.sh", "remote-sync", "clippy"),
+            ("rattle/steps.py", "mir", "snek-ffi"),
+        ]:
+            Edited(scope([file], [reaches], [misses])).lists()
+            self.refuses(scope([file], [misses]), f"an edit of {file} has to reach [{misses}], and doesn't")
+            self.refuses(scope([file], [reaches], [reaches]), f"an edit of {file} may not reach [{reaches}], and does")
+        # What a task excludes doesn't reach it, though its patterns have that.
+        readme = "rattle/slab/README.md"
+        Edited(scope([readme], ["snek-ffi-python"], ["snek-ffi-c"])).lists()
+        for wrong, wanted in [
+            (scope(["rattle/gone.sh"], ["lint"]), "has rattle/gone.sh, which isn't a file here"),
+            (scope(["rattle/on.sh"], ["gone"]), "has gone, which is no task"),
+            (scope(["rattle/on.sh"], []), "needs `files` and `reaches`"),
+            (scope([], ["lint"]), "needs `files` and `reaches`"),
+            ({quest_paths.EXTRA: scope(["rattle/on.sh"], ["lint"])[quest_paths.EXTRA] + "mises = []\n"}, "needs `files` and `reaches`"),
+        ]:
+            self.refuses(wrong, wanted)
 
-        def inherits(name, step):
-            return name == step or any(inherits(it, step) for it in steps[name].get("after", []))
+    def test_a_scope_finds_a_list_that_is_too_wide_or_too_narrow(self):
+        wide = edit(quest_paths.EXTRA, '"snek-ffi/go/**"', '"snek-ffi/**"')
+        self.refuses(wide, "an edit of snek-ffi/python/tasks.py may not reach [snek-ffi-c], and does")
+        narrow = edit(quest_paths.EXTRA, '"snek-ffi/python/**"', '"snek-ffi/python/replay.py"')
+        self.refuses(narrow, "an edit of snek-ffi/python/tasks.py has to reach [snek-ffi-python], and doesn't")
 
-        def reads(name, file):
-            return any(inherits(name, it) and any(covers(p, file) for p in patterns) for it, patterns in paths.items())
-
-        for name, task in tasks["tests"].items():
-            consumes = "SNEK_FFI_REPLAY=" in task["run"] or "SNEK_FFI_BIND=" in task["run"]
-            self.assertEqual(inherits(name, "ffi-examples"), consumes, name)
-        for file in ("snek-ffi/examples/bind.rs", "snek-ffi/examples/replay/main.rs", "snek-ffi/replay/by_language.rs"):
-            for name in ("ffi-examples", "clippy", "snek-ffi-python", "snek-ffi-c"):
-                self.assertTrue(reads(name, file), (name, file))
-            for name in ("mir", "prove", "runner-regressions", "prove-end-to-end", "tools", "mir2llvm-tv", "crates",
-                         "snek-ffi-javascript", "ffi", "ffi-release-reproduce", "snek-ffi-fuzz"):
-                self.assertFalse(reads(name, file), (name, file))
-        self.assertTrue(reads("snek-ffi-fuzz", "snek-ffi/examples/replay/c.rs"))
-        for name in ("mir", "prove", "uploaded", "runner-regressions", "docs-status", "fmt", "mir2llvm-tv"):
-            for file in ("mir2rs/src/lib.rs", "snek-release/src/lib.rs"):
-                self.assertFalse(reads(name, file), (name, file))
-                self.assertTrue(reads("crates", file))
-            for file in ("snek-ffi/src/lib.rs", "snek-ffi/include/snek/std.h", "snek-ffi/include/snek/std.hpp"):
-                self.assertTrue(reads(name, file), (name, file))
+    def test_the_users_of_a_setup_step(self):
+        wanted = "has to run after [setup.ffi-examples] if, and only if, it has SNEK_FFI_REPLAY="
+        text = text_of("quest.toml")
+        at = text.index("[tests.snek-ffi-python]")
+        without = text[:at] + text[at:].replace('after = ["mir", "ffi-examples"]', 'after = ["mir"]', 1)
+        self.refuses({"quest.toml": without}, f"[tests.snek-ffi-python] {wanted}")
+        at = text.index("[tests.ffi]")
+        needless = text[:at] + text[at:].replace('after = ["mir"]', 'after = ["mir", "ffi-examples"]', 1)
+        self.refuses({"quest.toml": needless}, f"[tests.ffi] {wanted}")
+        self.refuses(edit(quest_paths.EXTRA, "ffi-examples = [", 'gone = ["x"]\nffi-examples = ['), "has gone, which is no setup step")
 
     def test_driver_inputs(self):
-        for suffix in ("", "_raw", "_c", "_kt", "_node", "_node_raw", "_py", "_pyraw"):
-            self.assertIn(f"rattle/courier{suffix}/**", self.now[1]["snek-ffi-drivers"])
-        self.refuses({"snek-ffi/drivers/test.sh": "rattle/snek.sh fetch slab\n"},
+        task = '[tests.snek-ffi-drivers]\ntier = "gate"\ncache = false\nrun = ".tmp/debug/snek status slab"\n\n[tests.lint]'
+        self.refuses(edit("quest.toml", "[tests.lint]", task),
                      "[tests.snek-ffi-drivers] misses rattle/courier_raw/**")
 
     def test_clippy_workspace(self):
@@ -181,22 +226,24 @@ class Lists(unittest.TestCase):
         self.assertEqual(lint["workspace"], "cargo")
         self.assertIn("**/*clippy.toml", lint["inputs"])
         # Quest treats paths in other packages as belonging to their owners, even for a Rust include.
-        self.assertIn("mir2llvm-fuzz/src/rng.rs", lint["inputs"])
-        source = "snek-ffi-fuzz/src/main.rs"
+        self.assertIn("mir2rs/src/**", lint["inputs"])
+        self.assertNotIn("snek-release/src/lib.rs", lint["inputs"])
+        source = "mir2llvm-fuzz/src/main.rs"
         extra = '\nconst IT: &str = include_str!("../../snek-release/src/lib.rs");\n'
         changed, _ = Edited({source: text_of(source) + extra}).lists()
         self.assertIn("snek-release/src/lib.rs", tomllib.loads(changed)["tests"]["clippy"]["inputs"])
         for wrong in ("--workspace", "-p snek", "$QUEST_CARGO_PACKAGES -p snek"):
             self.refuses(edit("quest.toml", "$QUEST_CARGO_PACKAGES", wrong), "unsupported workspace")
-        self.refuses(edit("quest.toml", '[tests.tools]', '[tests.tools]\nworkspace = "cargo"'), "unsupported workspace")
+        self.refuses(edit("quest.toml", "[tests.snek-ffi]", '[tests.snek-ffi]\nworkspace = "cargo"'), "unsupported workspace")
         self.refuses(edit("quest.toml", 'workspace = "cargo"', 'workspace = "cargo"\nexclude_units = ["snek"]'), "unsupported workspace")
 
     def test_supplied_binary_only_skips_guarded_builds(self):
         checkout = Edited({})
-        for script in ("rattle/test_runner.sh", "rattle/test_runner_regressions.sh"):
-            commands, _ = checkout.commands(f"SNEK_BIN=/tmp/snek {script}")
-            self.assertNotIn("cargo build", commands)
-        commands, _ = checkout.commands("SNEK_BIN=/tmp/snek rattle/test.sh")
+        commands, _ = checkout.commands("SNEK_BIN=/tmp/snek rattle/test_guarded.sh")
+        self.assertNotIn("cargo build", commands)
+        commands, _ = checkout.commands("rattle/test_guarded.sh")
+        self.assertIn("cargo build", commands)
+        commands, _ = checkout.commands("SNEK_BIN=/tmp/snek rattle/test_unguarded.sh")
         self.assertIn("cargo build -q -p snek", commands)
 
     def test_a_dependency_of_cargo(self):
@@ -218,8 +265,8 @@ class Lists(unittest.TestCase):
                 self.assertTrue(any(covers(new, it) for new in more["ffi-tools"] | more.get(task, set())), f"{task} {it}")
 
     def test_a_dependency_of_rattle(self):
-        more, gone = self.changed(edit("rattle/slab_store/snek.toml", "deps = [", 'deps = ["varint", '))
-        for task in ["snek-ffi-c", "snek-ffi-python", "snek-ffi-kotlin", "ffi-release-reproduce", "ffi"]:
+        more, gone = self.changed(edit("rattle/slab_store/snek.toml", "deps = [", 'deps = ["varint"'))
+        for task in ["snek-ffi-c", "snek-ffi-python", "ffi-release-reproduce", "ffi"]:
             self.assertIn("rattle/varint/**", more[task], task)
         self.assertNotIn("snek-ffi", more)
         self.assertEqual(gone, {})
@@ -231,25 +278,32 @@ class Lists(unittest.TestCase):
 
     def test_a_crate_of_a_library(self):
         new = '\n[[crates]]\ncrate = "varint"\nexports = []\n'
-        own = ROOT.joinpath("ffi/library.toml").read_text() + new
+        own = text_of("ffi/library.toml") + new
         more, gone = self.changed({"ffi/library.toml": own})
-        for task in ["snek-ffi-libraries", "snek-ffi-python", "ffi"]:
+        for task in ["snek-ffi-python", "ffi"]:
             self.assertIn("rattle/varint/**", more[task], task)
         self.assertEqual(gone, {})
 
+    def test_a_feature_named_as_a_library(self):
+        checkout = Edited({})
+        for text in ["cargo build -p snek --features ffi,rs", "cargo build -p snek -F ffi", '"$SNEK_BIN" ffi slab']:
+            self.assertEqual(checkout.libraries_in(text), set(), text)
+        for text in ["cargo build -p snek --features rs && it ffi", '"$SNEK_BIN" ffi ffi', "crates=(slab ffi)"]:
+            self.assertEqual(checkout.libraries_in(text), {"ffi"}, text)
+
     def test_a_library_that_only_the_toml_names(self):
         """`snek-ffi/javascript/test.sh` puts its path together."""
-        path = "snek-ffi/javascript/tasks/library.toml"
-        own = ROOT.joinpath(path).read_text() + '\n[[crates]]\ncrate = "varint"\nexports = []\n'
+        path = "snek-ffi/javascript/jobs/library.toml"
+        own = text_of(path) + '\n[[crates]]\ncrate = "varint"\nexports = []\n'
         more, gone = self.changed({path: own})
         self.assertIn("rattle/varint/**", more["snek-ffi-javascript"])
         self.assertEqual(gone, {})
-        new = edit(quest_paths.EXTRA, '"snek-ffi/javascript/tasks"', '"snek-ffi/javascript"')
+        new = edit(quest_paths.EXTRA, '"snek-ffi/javascript/jobs"', '"snek-ffi/javascript"')
         self.refuses(new, "[snek-ffi-javascript] in scripts/quest_paths.toml has snek-ffi/javascript, which has no library.toml")
 
     def test_a_crate_that_a_script_binds(self):
         """What `[setup.ffi-paths]` refused only once the script ran."""
-        more, _ = self.changed(edit("snek-ffi/test.sh", "crates=(boundary", "crates=(varint boundary"))
+        more, _ = self.changed(edit("snek-ffi/test.sh", "crates=(slab", "crates=(varint slab"))
         self.assertEqual(more, {"snek-ffi-c": {"rattle/varint/**"}})
         more, _ = self.changed(edit("quest.toml", "ffi/release/reproduce.sh slab", "ffi/release/reproduce.sh varint"))
         self.assertIn("rattle/varint/**", more["ffi-release-reproduce"])
@@ -258,19 +312,19 @@ class Lists(unittest.TestCase):
         """`wait` is one of `words`, which count where a name can only be a crate, and nowhere else."""
         wanted = {"snek-ffi-c": {"rattle/wait/**"}}
         of = lambda it: {name: more & {"rattle/wait/**"} for name, more in self.changed(it)[0].items() if more & {"rattle/wait/**"}}
-        end = ROOT.joinpath("snek-ffi/test.sh").read_text()
-        self.assertEqual(of(edit("snek-ffi/test.sh", "crates=(boundary", "crates=(wait boundary")), wanted)
+        end = text_of("snek-ffi/test.sh")
+        self.assertEqual(of(edit("snek-ffi/test.sh", "crates=(slab", "crates=(wait slab")), wanted)
         for line in ["crates+=(wait)", '"$SNEK_BIN" ffi wait --lang c', "rattle/snek.sh c wait --out it", "cat rattle/wait/snek.toml"]:
             self.assertEqual(of({"snek-ffi/test.sh": f"{end}\n{line}\n"}), wanted, line)
         for line in ["echo a wait of it", "# crates=(wait)"]:
             self.assertEqual(of({"snek-ffi/test.sh": f"{end}\n{line}\n"}), {}, line)
-        web = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
+        web = text_of("mir2llvm/tests/web.rs")
         self.assertEqual(set(of({"mir2llvm/tests/web.rs": web + '\nconst IT: &str = "wait";\n'})), {"mir2llvm-web"})
         self.assertEqual(of({"mir2llvm/tests/web.rs": web + '\nconst IT: &str = "a wait";\n'}), {})
 
     def test_a_crate_in_the_folder_of_another(self):
-        inner = min(it for it in Edited({}).crates if it.startswith("flate/"))
-        web = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
+        inner = "flate/flate_bench"
+        web = text_of("mir2llvm/tests/web.rs")
         for name in [inner, inner.rsplit("/", 1)[-1]]:
             more, _ = self.changed({"mir2llvm/tests/web.rs": f'{web}\nconst IT: &str = "{name}";\n'})
             wanted = f"rattle/{inner}/**"
@@ -286,18 +340,17 @@ class Lists(unittest.TestCase):
             ('nix build --no-link "$PWD#pythons"', "nix/pythons.nix"),
             ('nix build --no-link "$PWD#deno"', "flake.nix"),
         ]:
-            own = ROOT.joinpath("quest.toml").read_text()
+            own = text_of("quest.toml")
             at = own.index(emit)
             more, _ = self.changed({"quest.toml": f"{own[:at]}{command} && {own[at:]}"})
             self.assertIn(file, more["snek-ffi"] | self.now[1]["snek-ffi"], command)
             if file != "flake.nix":
                 self.assertIn(file, more["snek-ffi"], command)
-        for script in ["snek-ffi/programs.sh", "ffi/release/consume.sh"]:
-            self.refuses({script: ROOT.joinpath(script).read_text().replace("#go", "#gone")}, "has the output `gone`")
+        self.refuses(edit("snek-ffi/programs.sh", "#go", "#gone"), "has the output `gone`")
 
     def test_what_a_task_excludes(self):
         """A crate's README, unless something includes it."""
-        own = ROOT.joinpath("mir2llvm/tests/web.rs").read_text()
+        own = text_of("mir2llvm/tests/web.rs")
         path = "rattle/varint/README.md"
         self.refuses({"mir2llvm/tests/web.rs": f'{own}\nconst IT: &str = include_str!("../../{path}");\n'}, f"but reads {path}")
         # Nor what only a pattern of its list has.
@@ -314,28 +367,27 @@ class Lists(unittest.TestCase):
         self.refuses(edit("snek/build.rs", '"rattle/steps.py"', '"rattle/gone.py"'), "bundles rattle/gone.py")
 
     def test_what_rust_includes(self):
-        own = ROOT.joinpath("snek-ts/src/lib.rs").read_text() + '\nconst IT: &str = include_str!("../../rattle/varint/README.md");\n'
-        path = next(iter(sorted(it for it in Edited({}).files if it.startswith("rattle/varint/src/"))))
+        own = text_of("snek-ts/src/lib.rs") + '\nconst IT: &str = include_str!("../../rattle/varint/README.md");\n'
+        path = "rattle/varint/src/lib.rt"
         more, _ = self.changed({"snek-ts/src/lib.rs": own.replace("rattle/varint/README.md", path)})
         self.assertIn(path, more["ffi-tools"])
 
     def test_what_javascript_imports(self):
         """Also through another, and not one that is only made later."""
-        for name in ["ffi", "snek-ffi-fuzz"]:
-            for it in ["shared", "replay"]:
-                self.assertTrue(any(covers(own, f"mir2llvm/tests/{it}.mjs") for own in self.now[1][name]), (name, it))
-        near, far = "snek-ffi/javascript/snek-moq/test.ts", "mir2llvm/tests/shared.mjs"
+        for it in ["shared", "replay"]:
+            self.assertIn(f"mir2llvm/tests/{it}.mjs", self.now[1]["snek-ffi-javascript"])
+        near, far = "snek-ffi/javascript/consumer.ts", "mir2llvm/tests/shared.mjs"
         more, _ = self.changed({far: text_of(far) + '\nexport * from "./web/lists.mjs";\nawait import("./made.mjs");\n'})
-        self.assertLessEqual({f"mir2llvm/tests/web/{it}.mjs" for it in ["lists", "arrays", "binding"]}, more["ffi"])
+        self.assertLessEqual({f"mir2llvm/tests/web/{it}.mjs" for it in ["lists", "arrays"]}, more["ffi"])
         self.assertNotIn("mir2llvm/tests/made.mjs", more["ffi"])
-        more, _ = self.changed({near: text_of(near) + '\nnew URL("../../../quest.toml", import.meta.url);\n'})
+        more, _ = self.changed({near: text_of(near) + '\nnew URL("../../quest.toml", import.meta.url);\n'})
         self.assertIn("quest.toml", more["ffi"])
 
     def test_the_modules_of_a_file(self):
         """Each of those in a row, but for one whose path is given, which the includes have."""
         file, kit = "mir2llvm/tests/kit/mod.rs", "mir2llvm/tests/kit"
         declared = set(re.findall(r"(?m)^(?:pub )?mod (\w+);", text_of(file)))
-        self.assertGreater(len(declared), 5)
+        self.assertEqual(declared, {"cases", "lines", "shims", "tools"})
         self.assertEqual(Edited({}).modules(file), {f"{kit}/{it}.rs" for it in declared})
         own = 'mod cases;\n#[path = "x.rs"]\n#[cfg(test)]\nmod lines;\n#[cfg(test)]\npub(crate) mod shims;\nmod tools;\n'
         self.assertEqual(Edited({file: own}).modules(file), {f"{kit}/{it}.rs" for it in ["cases", "shims", "tools"]})
@@ -403,7 +455,7 @@ class Lists(unittest.TestCase):
         of = lambda it: Edited(edit("quest.toml", "[tests.lint]", new.format(it))).lists()[1]["other"]
         found = of("--manifest-path mir2llvm-fuzz/Cargo.toml")
         self.assertEqual(found, of("-p mir2llvm-fuzz"))
-        for it in ["mir2llvm", "mir2rs", "mir2llvm-tv"]:
+        for it in ["mir2llvm", "mir2rs"]:
             self.assertTrue(any(covers(own, f"{it}/src/lib.rs") for own in found), it)
 
     def test_a_crate_that_a_task_gives_to_snek(self):
@@ -432,13 +484,13 @@ class Lists(unittest.TestCase):
         ]:
             own = edit("quest.toml", clippy, new)["quest.toml"].replace('workspace = "cargo"\n', "")
             self.refuses({"quest.toml": own}, wanted)
-        self.refuses(edit("rattle/slab_store/snek.toml", "deps = [", 'deps = ["gone", '), "no crate is in rattle/gone")
-        own = ROOT.joinpath(quest_paths.EXTRA).read_text()
+        self.refuses(edit("rattle/slab_store/snek.toml", "deps = [", 'deps = ["gone"'), "no crate is in rattle/gone")
+        own = text_of(quest_paths.EXTRA)
         for more, wanted in [
             ("[gone]\n", "has [gone], which is no task"),
             ("[lint]\nfiles = []\n", "runs neither Cargo nor `snek`"),
-            ("[native]\nfile = []\n", "has the unknown key file"),
-            ('[native]\nfiles = ["gone/**"]\n', "has gone/**, which no file matches"),
+            ("[snek-ffi]\nfile = []\n", "has the unknown key file"),
+            ('[snek-ffi]\nfiles = ["gone/**"]\n', "has gone/**, which no file matches"),
         ]:
             self.refuses({quest_paths.EXTRA: own + "\n" + more}, wanted)
         for more, wanted in [("cratez = []", "has the unknown key cratez"), ("crates = []", "so its crates would say nothing")]:
@@ -458,12 +510,12 @@ class Lists(unittest.TestCase):
 
     def test_a_conflict_in_a_list(self):
         text, _ = self.now
-        line = '  "mir2llvm/web.mjs",\n'
+        line = '  "rattle/steps.py",\n'
         self.assertIn(line, text)
         conflict = f"<<<<<<< ours\n{line}=======\n  \"other/**\",\n>>>>>>> theirs\n"
         self.assertEqual(Edited({"quest.toml": text.replace(line, conflict, 1)}).lists()[0], text)
         # Or one with both whole lists.
-        whole = quest_paths.ARRAY.search(text, text.index("[tests.emit]"))[0]
+        whole = quest_paths.ARRAY.search(text, text.index("[tests.snek-ffi-javascript]"))[0]
         conflict = f"<<<<<<< ours\n{whole}=======\npaths = [\"other/**\"]\n>>>>>>> theirs\n"
         self.assertEqual(Edited({"quest.toml": text.replace(whole, conflict, 1)}).lists()[0], text)
         other = text.replace("[tests.lint]", "<<<<<<< ours\n[tests.lint]\n=======\n[tests.lints]\n>>>>>>> theirs", 1)
@@ -472,7 +524,7 @@ class Lists(unittest.TestCase):
     def test_a_conflict_in_a_list_by_hand(self):
         """Nothing would write what theirs has there."""
         text, _ = self.now
-        for task in ["lint", "format", "remote-sync"]:
+        for task in ["lint", "remote-sync"]:
             at = re.search(rf"(?m)^\[(tests|setup)\.{task}\]", text).start()
             whole = quest_paths.ARRAY.search(text, at)[0]
             lines = whole.splitlines(keepends=True)
@@ -489,67 +541,70 @@ class Lists(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "there is no task lnt"):
             every("lnt")
 
-    def test_new_shadow_signals(self):
-        for change, wanted in [
-            ({"snek.toml": text_of("snek.toml") + "\n[upstream.extra]\n"}, "new upstream entry extra"),
-            (edit("snek.toml", "[upstream.moq.pins]", '[upstream.moq.pins]\nnew = "abc"'), "new pins entry moq.new"),
-            ({"rattle/clock/snek.toml": "[oracle]\n"}, "new oracle entry rattle/clock"),
-            (edit("mir2llvm-tv/coverage.toml", "shadow-exempt = [", 'shadow-exempt = ["rattle/clock",'), "new ports entry rattle/clock"),
-        ]:
-            self.refuses(change, wanted)
+    def test_flake_outputs_are_independent(self):
         checkout = Edited({})
-        for path in ["parity/new", "rattle/moq_extra", "rattle/hls", "rattle/qmux2", "rattle/h265_extra", "rattle/opus"]:
-            with self.subTest(path=path), self.assertRaisesRegex(Refused, path):
-                checkout.folders.add(path)
-                checkout.check_frozen(checkout.extra["frozen"])
-            checkout.folders.remove(path)
+        common = {"flake.nix", "flake.lock", "nix/shells/default.nix"}
+        self.assertEqual(checkout.of_flake("nix build .#deno"), common)
+        self.assertEqual(checkout.of_flake("nix build .#pythons"), common | {"nix/pythons.nix"})
+        paths = self.now[1]
+        for name, own, other in [("snek-ffi-c", "go", "kotlin"), ("ffi-release-reproduce", "kotlin", "go")]:
+            self.assertTrue(common <= paths[name])
+            self.assertIn(f"nix/shells/{own}.nix", paths[name])
+            for path in (f"nix/shells/{other}.nix", "nix/shells/android.nix", "nix/pythons.nix"):
+                self.assertNotIn(path, paths[name])
+        self.assertIn("nix/shells/llvm.nix", checkout.of_flake("nix develop .#android"))
 
-    def test_graduation_requires_pruning(self):
-        checkout = Edited({})
-        frozen = checkout.extra["frozen"]
-        for key, values in frozen.items():
-            with self.subTest(key=key), self.assertRaisesRegex(Refused, f"stale frozen.{key} entry gone"):
-                checkout.check_frozen(frozen | {key: [*values, "gone"]})
-        missing = Edited({"mir2llvm-tv/coverage.toml": 'shadow-exempt = ["rattle/gone"]'})
-        with self.assertRaisesRegex(Refused, "missing folder: rattle/gone"):
-            missing.check_frozen(frozen)
+    def test_docstrings_are_not_commands(self):
+        commands, _ = Edited({"rattle/steps.py": text_of("docstrings.txt")}).commands("python3 rattle/steps.py")
+        quest_paths.check_cache("example", commands, False)
+        given = text_of("string_commands.txt").splitlines()
+        self.assertEqual(len(given), 2)
+        for command in given:
+            commands, _ = Edited({"rattle/steps.py": command}).commands("python3 rattle/steps.py")
+            with self.subTest(command=command), self.assertRaisesRegex(Refused, "needs cache = false"):
+                quest_paths.check_cache("example", commands, False)
 
-    def test_rust_dialect(self):
-        for marker in ("#![dialect(Rust)]", "#! [ dialect ( Rust ) ]"):
-            self.refuses({"rattle/clock/src/lib.rt": marker}, "new rust-dialect entry rattle/clock/src/lib.rt")
-        self.refuses({"rattle/lines/src/main.rt": "// removed"}, "stale frozen.rust-dialect entry rattle/lines/src/main.rt")
+    def test_host_commands_even_in_cached_wrappers(self):
+        for binary in ("snek", '"$SNEK_BIN"', '"${SNEK_BIN}"', "rattle/snek.sh", "cargo run -p snek --"):
+            for command in ("toolchain", "fetch", "upload"):
+                with self.subTest(binary=binary, command=command), self.assertRaisesRegex(Refused, "needs cache = false"):
+                    quest_paths.check_cache("example", f"{binary} {command}", True)
 
     def test_host_state_requires_uncached_tests(self):
+        """These commands are in files of the fixture, as quest_paths.py reads this test as a script of the task that runs it."""
         checkout = Edited({})
-        for command in [
-            "snek prove --check", 'snek "prove"', "rattle/snek.sh pins", "rattle/test_runner.sh",
-            "cargo run -p snek -- prove",
-            "cargo test -p snek runner:: -- --ignored", "ls ~/.cache/snek", 'ls "$HOME/.cache/snek"',
-        ]:
+        commands = text_of("host_state.txt").splitlines()
+        self.assertEqual(len(commands), 8)
+        prove = commands[0]
+        for command in commands:
             with self.subTest(command=command), self.assertRaisesRegex(Refused, "tests.other.*needs cache = false"):
                 task = f"[tests.other]\nrun = '{command}'\n"
-                generate(checkout, task, {"frozen": checkout.extra["frozen"]})
+                generate(checkout, task, {})
         # Even a task allowed to translate with snek.sh cannot use proofs in a nested script.
-        for command in ("rattle/snek.sh prove --check", "rattle/snek.sh fetch", "rattle/snek.sh toolchain"):
+        wrapped = text_of("wrapped_host_state.txt").splitlines()
+        self.assertEqual(len(wrapped), 3)
+        for command in wrapped:
             self.refuses({"snek-ffi/programs.sh": command}, "[tests.snek-ffi-c] needs cache = false")
-        script = {"rattle/test_on.sh": "python3 rattle/steps.py", "rattle/steps.py": 'subprocess.run(["snek", "prove"])'}
+            # As in a script of a release, which used to fetch in each of its checkouts.
+            self.refuses({"ffi/release/reproduce.sh": command}, "[tests.ffi-release-reproduce] needs cache = false")
+        steps = "subprocess.run({})".format(json.dumps(prove.split()[:2]))
+        script = {"rattle/test_on.sh": "python3 rattle/steps.py", "rattle/steps.py": steps}
         self.refuses(script, "[tests.remote-sync] needs cache = false")
-        task = '[tests.other]\ncache = true\nrun = "snek prove"\n'
+        task = f'[tests.other]\ncache = true\nrun = "{prove}"\n'
         with self.assertRaisesRegex(Refused, "tests.other.*needs cache = false"):
-            generate(checkout, task, {"frozen": checkout.extra["frozen"]})
+            generate(checkout, task, {})
         uncached = task.replace("true", "false")
-        self.assertEqual(generate(checkout, uncached, {"frozen": checkout.extra["frozen"]}), uncached)
+        self.assertEqual(generate(checkout, uncached, {}), uncached)
 
     def test_the_command(self):
         """It fails without a line, says which, and then writes it."""
         with tempfile.TemporaryDirectory() as folder:
-            subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", ROOT, folder], check=True)
-            listed = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, check=True).stdout
-            subprocess.run(["cp", "--parents", "-Pt", folder, *[it for it in listed.decode().split("\0") if it and ROOT.joinpath(it).exists()]], cwd=ROOT, check=True)
-            file = Path(folder, "quest.toml")
+            folder = copied(Path(folder) / "checkout")
+            file = folder / "quest.toml"
             text = file.read_text()
-            run = lambda *given: subprocess.run([f"{folder}/scripts/quest_paths.py", *given], capture_output=True, text=True)
-            self.assertEqual(run("--check").returncode, 0, run("--check").stderr)
+            run = lambda *given: subprocess.run([folder / "scripts/quest_paths.py", *given], capture_output=True, text=True)
+            done = run("--check")
+            self.assertEqual(done.returncode, 0, done.stderr)
             line = '  "rattle/slab_store/**",\n'
             file.write_text(text.replace(line, "", 1))
             done = run("--check")
@@ -559,6 +614,9 @@ class Lists(unittest.TestCase):
             self.assertEqual(run().returncode, 0)
             self.assertEqual(file.read_text(), text)
 
-
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--write"]:
+        subprocess.run([ROOT / "scripts/quest_paths.py"], check=True)
+        shutil.copy(ROOT / "quest.toml", FIXTURE)
+    else:
+        unittest.main()

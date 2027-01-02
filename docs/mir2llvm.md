@@ -63,6 +63,25 @@ continue to use the host `malloc` ABI. A custom allocator cannot be combined
 with `--asan`. The allocator choice and ThinLTO mode are part of `snek`'s
 hosted executable cache key.
 
+Hosted executables are for the target's baseline processor unless a caller names
+[features](../mir2llvm/tests/hosted/README.md#processor-features), with `--features`
+or `MIR2LLVM_HOSTED_FEATURES`. Such a program checks the processor at its start, and
+ends with the name of what is missing. This is **tested** only.
+
+On 2027-01-01, the [hosted fixture](../mir2llvm/tests/hosted/src/main.rt) hashed 8,388,608 blocks
+(512 MiB) with the library's `sha256::rounds` and `sha256::schedule`, as one unit at `-O2` without
+facts. Each number is the median of seven alternating trials of CPU time, pinned to one CPU on Linux,
+less that of a run that hashes nothing. All gave one digest.
+
+| Processor | Feature | Baseline | With it | Change | Instructions in the code |
+|---|---|---:|---:|---:|---|
+| x86-64 Linux, Ryzen 9 9950X | `+sha` | 408 MB/s | 1,464 MB/s | 3.58× | `sha256rnds2`, `sha256msg1`, `sha256msg2` |
+| ARM64 Linux, Neoverse-V3 | `+sha2` | 235 MB/s | 685 MB/s | 2.91× | `sha256h`, `sha256h2`, `sha256su0`, `sha256su1` |
+| ARM64 macOS, Apple M5 Pro | `+sha2` | 279 MB/s | 866 MB/s | 3.10× | `sha256h`, `sha256h2`, `sha256su0`, `sha256su1` |
+
+These are the library's steps, which are vectors also in the baseline. The scalar loops of
+[`rattle/sha256`](../rattle/sha256/README.md) have neither, and no feature changes them much.
+
 The **proven** claim remains Rattle's unchanged 64-bit MIR. If a
 `library/heap` crate is compiled, Rattle proves that crate's MIR as well.
 `mir2llvm-tv` **validates** the pre-`opt` translation where its coverage says
@@ -103,22 +122,22 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 **JNI assumptions.** A `jlong` used as an address and accepted by the entry guards designates valid host storage of the required size and access, with separate output buffers. Kotlin keeps direct buffers and lenders alive through the call. The JVM supplies a valid `JNIEnv` whose `JNINativeInterface` slot 230 is [`GetDirectBufferAddress`](https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html#getdirectbufferaddress). It returns the direct buffer address or null without unwinding. Rattle's 64-bit MIR proofs remain conditional on the foreign contracts in [courier_kt](../rattle/courier_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms) and [slab_kt](../rattle/slab_kt/imports.axioms).
 
-**55 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 34 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**60 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 39 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C and JNI bindings, and the same on each other native target | 136,846 | 500 | 29 |
-| `wasm32` including web wrappers | 79,962 | 192 | 80 |
+| `linux-x64` including C and JNI bindings, and the same on each other native target | 139,850 | 516 | 29 |
+| `wasm32` including web wrappers | 82,333 | 207 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The validator fails on a missing or stale entry for the configurations it checks.
 
-**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 88 crates:
+**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 92 crates:
 
 | | Crates | What the check requires |
 |---|---:|---|
-| Covered | 55 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
+| Covered | 60 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
 | `excluded` | 0 | An exclusion requires the checker to stop for the recorded reason on every target |
-| `shadow-exempt` | 33 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
+| `shadow-exempt` | 32 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 
 - **Nine exports of `boundary` have no LLVM**, as `mir2llvm` refuses them: they take a closure from C or use one of Rust's stand-ins. For wasm32 it refuses seven more, which wake a thread, have an `Atomic<u64>` or [a constant past 32 bits](#what-it-refuses-at-32-bits).
 - **Ten exports of `kuic_connection` have no LLVM on either target.** They depend on the [Rust stand-in for `kuic_provider`](../rattle/kuic_connection/README.md). The nightly checks each export still lacks a translation. It never substitutes the proof model for the provider.
@@ -126,11 +145,11 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 - **More exports have no LLVM on wasm32**, as they wait for or wake a thread, have an `Atomic<u64>`, or use an instruction that it lacks. Both exports of `loudness` need `mul_add`, so that crate has nothing validated there.
 - An **unreached** item is never called or named on a path MIR allows, usually because a generic argument rules out a branch. There is no verdict about its body.
 
-The gate runs the validator’s unit tests and negative controls. `just tv --check-coverage --fast` checks the four files and all covered crates but `moq_model`, `moq_route` and `kuic_connection`, on Linux x64 and wasm32, with the C bindings also on Linux ARM64 and Windows x64. It adds the configurations below that name a crate. The nightly runs `just tv --all-targets` across 639 configurations with 350,426 goals, of which 1,252 are different and go to the solvers.
+The gate runs the validator’s unit tests and negative controls. `just tv --check-coverage --fast` checks the four files and all covered crates but `moq_model`, `moq_route` and `kuic_connection`, on Linux x64 and wasm32, with the C bindings also on Linux ARM64 and Windows x64. It adds the configurations below that name a crate. The nightly runs `just tv --all-targets`.
 
-- **Native targets.** The reader checks each exact triple and data layout, then uses that target's scalar extensions and C ABI. The quick set has `spike`, `boundary`, `wire_simd`, `h264_transform` and `moq_wire` on Linux ARM64, and `spike` on the other eight native triples. The full one has every covered crate on all ten.
+- **Native targets.** The reader checks each exact triple and data layout, then uses that target's scalar extensions and C ABI. The quick set has `spike`, `boundary`, `simd_tiles`, `wire_simd`, `h264_transform` and `moq_wire` on Linux ARM64, and `spike` on the other eight native triples. The full one has every covered crate on all ten.
 - **C bindings.** Each wrapper runs symbolically, and passes on every byte that its MIR signature says, to and from C. That includes a **callback**, where the glue calls the C function at an address that it got: the call's types, extensions and arguments are held to the MIR declaration, and a tag that C writes through a reference is only read after the call and has to be one that there is. A register of C's may have undefined bytes only where a struct has padding, and a load with a `!range` has to be shown to be in it. It takes C's `_Bool` for 0 or 1. For `boundary_py`, `cpython_cases`, `cpython_models`, `slab_py`, `waits_py`, `kept_node` and `slab_node` this covers the exported functions and imports of `[c]`. The [module and method tables](../mir2llvm/src/python.rs) of CPython and the [entries](../mir2llvm/src/node.rs) of Node-API that `snek c --python` and `--node` add are **tested** alone.
-- **SIMD.** `wire_simd` and `h264_transform` run on Linux x64 with `--cpu x86-64-v3` and on wasm32 with `--features +simd128`. [Symbolic swizzles](../mir2llvm-tv/tests/targets.rs) exercise the instructions even when a crate uses only fixed shuffles. The validator reads the IR before `opt`, so it says nothing of [`llc`'s bug with `simd128`](#for-the-web). AArch64 `tbl1` (8 or 16 output lanes) and `llvm.wasm.swizzle` return zero for indices outside the 16-byte table. SSSE3 `pshuf.b.128` (also tested with explicit `+ssse3`) uses the low four bits and zeroes lanes with the top bit set.
+- **SIMD.** `wire_simd`, `h264_transform` and `simd_tiles` run on Linux x64 with `--cpu x86-64-v3` and on wasm32 with `--features +simd128`. [Symbolic swizzles](../mir2llvm-tv/tests/targets.rs) exercise the instructions even when a crate uses only fixed shuffles. The validator reads the IR before `opt`, so it says nothing of [`llc`'s bug with `simd128`](#for-the-web). AArch64 `tbl1` (8 or 16 output lanes) and `llvm.wasm.swizzle` return zero for indices outside the 16-byte table. SSSE3 `pshuf.b.128` (also tested with explicit `+ssse3`) uses the low four bits and zeroes lanes with the top bit set.
 - **Four units.** `boundary` and `moq_wire` run through [the splitter](../mir2llvm/src/units.rs) on Linux x64 and ARM64. [The checker](../mir2llvm-tv/src/llvm/units.rs) requires one strong definition per symbol, `hidden` for shared items and `internal` for private ones, except for declared exports. It checks cross-unit declarations and compares `available_externally hidden` copies of functions and vtables byte for byte with their definitions after linkage. The first unit with a vtable owns it. The merged definitions then go through the same MIR walk, table and reachability checks as a single module. [Negative controls](../mir2llvm-tv/tests/units.rs) corrupt the split output.
 
 Pass a path such as `just tv --all-targets rattle/boundary` to restrict it to one subject. The report's target column includes any CPU, features or unit count.
@@ -534,7 +553,7 @@ That is a library at `-O3` after stripping, and **all of it is tables for a way 
 
 **This is the backend of `snek js`**, as we recommended and [the maintainer accepted](https://github.com/kixel-ai/snek/pull/558#issuecomment-8133626148). `Target::Wasm32` writes the same MIR for `wasm32-unknown-unknown`, with a linear memory and an allocator of its own, and on MoQ's cores [it is smaller and faster at once](#beside-mir2rs):
 
-- **23% to 56% fewer gzipped bytes** for a package of the same exports, with all of its JavaScript, at `-Oz`.
+- **24% to 56% fewer gzipped bytes** for a package of the same exports, with all of its JavaScript, at `-Oz`.
 - **1.6 to 5.1 times as fast** on the recorded cases of MoQ's five larger cores at `-Oz`, and 2.5 to 8.4 at `-O3`, which is as fast as `mir2rs` through `rustc`.
 - **It takes what the former WebAssembly GC backend refuses:** `HashMap`, `dyn`, function pointers and all operators on `i128` and `u128` but casts from floats. Nothing has to infer what a pointer leads to, or replace a function of Rattle's library.
 - **It refuses a `#[non_exhaustive]` type whose fields or variants it exposes.** An opaque handle can carry the attribute.
@@ -626,22 +645,24 @@ By the name of the construct, and of the function that has it:
 
 ### Beside `mir2rs`
 
-`just web-bench` measures all of this, and stops if an answer isn't Rattle's interpreter's. The size table below uses the pinned ARM64 Linux measurements for `mir2llvm` (with the Rattle runtime steps) and `mir2rs`. A merged-head rerun on x86-64 Linux reproduced the current `mir2llvm` size columns, including 37,218 / 50,526 for `moq_auth` at `-Oz` and 84,995 / 103,073 for `moq_wire` at `-Oz`. The timing tables and the former backend's sizes come from an earlier x86-64 Linux run with a load of 39 to 67 on 64 threads, when `mir2llvm` used the C runtime. On that shared host differences below a quarter say little.
+`just web-bench` measures all of this, and stops if an answer isn't Rattle's interpreter's. The package sizes are of x86-64 Linux with LLVM 23.1.6, Binaryen 133 and gzip 1.15, on 2027-01-01. The sizes of the modules below them are the pinned ARM64 Linux measurements for `mir2llvm` (with the Rattle runtime steps) and `mir2rs`. The timing tables and the former backend's sizes come from an earlier x86-64 Linux run with a load of 39 to 67 on 64 threads, when `mir2llvm` used the C runtime. On that shared host differences below a quarter say little.
 
-**Whole packages of the exports that `snek js` gives by default**, `gzip -9` of the Wasm, and of all four files that a page loads. The former WebAssembly GC backend has one kind, which `wasm-opt -O3` made:
+**Whole packages of the exports that `snek js` gives by default**, `gzip -9` of the Wasm, and of all three files that a page loads. The former WebAssembly GC backend has one kind, which `wasm-opt -O3` made. Its packages had a fourth file, whose JSON is now only in the Wasm:
 
 | | Exports | the former WebAssembly GC backend | `mir2llvm -Oz` | `mir2llvm -O3` | Smaller at `-Oz` |
 |---|---:|---:|---:|---:|---:|
-| `moq_auth` | 41 | 55,153 / 65,466 | 37,218 / 50,526 | 48,693 / 62,001 | 23% |
-| `moq_wire` | 24, and 10 for the former | 129,748 / 145,483 | 84,995 / 103,073 | 113,683 / 131,761 | 29%, with 14 more exports |
-| `moq_wire`, read only | 1 | 55,354 / 67,693 | 34,078 / 48,859 | 44,783 / 59,564 | 28% |
-| `moq_wire`, read and write only | 2 | 75,490 / 88,009 | 44,332 / 59,261 | 61,041 / 75,970 | 33% |
-| `moq_wire`, per-message read and write | 14 | — | 26,486 / 39,906 | 33,360 / 46,780 | — |
-| `moq_route` | 55 | 627,815 / 639,271 | 268,173 / 282,431 | 568,184 / 582,442 | 56% |
-| `moq_track` | 73 | 165,355 / 176,014 | 99,048 / 112,680 | 146,918 / 160,550 | 36% |
-| `qmux` | 52 | 149,936 / 160,473 | 82,828 / 96,346 | 115,480 / 128,998 | 40% |
+| `moq_auth` | 41 | 55,153 / 65,466 | 39,848 / 49,852 | 50,933 / 60,937 | 24% |
+| `moq_wire` | 24, and 10 for the former | 129,748 / 145,483 | 93,300 / 103,304 | 121,954 / 131,958 | 29%, with 14 more exports |
+| `moq_wire`, read only | 1 | 55,354 / 67,693 | 38,971 / 48,975 | 49,749 / 59,753 | 28% |
+| `moq_wire`, read and write only | 2 | 75,490 / 88,009 | 48,846 / 58,850 | 66,227 / 76,231 | 33% |
+| `moq_wire`, per-message read and write | 14 | — | 29,754 / 39,758 | 36,694 / 46,698 | — |
+| `moq_route` | 55 | 627,815 / 639,271 | 272,170 / 282,174 | 571,886 / 581,890 | 56% |
+| `moq_track` | 73 | 165,355 / 176,014 | 102,741 / 112,745 | 150,325 / 160,329 | 36% |
+| `qmux` | 52 | 149,936 / 160,473 | 86,266 / 96,270 | 118,705 / 128,709 | 40% |
 
-The `moq_wire` package with only its generic `read` and `write` exports is 44,332 bytes of Wasm and 59,261 bytes with the four files that a page loads, gzipped for wasm32 at `-Oz`. That is above [#173](https://github.com/kixel-ai/snek/issues/173)'s 40 kB lite-07 target. The package therefore also exports additive `read_*` and `write_*` entrypoints for GROUP, DATAGRAM, SETUP, ANNOUNCE, SUBSCRIBE, TRACKS and GOAWAY. Those fourteen per-message exports measure 26,486 bytes of Wasm and 39,906 bytes with the four files. The generic exports remain for compatibility.
+The `moq_wire` package with only its generic `read` and `write` exports is 48,846 bytes of Wasm and 58,850 bytes with the three files that a page loads, gzipped for wasm32 at `-Oz`. That is above [#173](https://github.com/kixel-ai/snek/issues/173)'s 40 kB (40,960 bytes) lite-07 target. The package therefore also exports additive `read_*` and `write_*` entrypoints for GROUP, DATAGRAM, SETUP, ANNOUNCE, SUBSCRIBE, TRACKS and GOAWAY. Those fourteen per-message exports measure 29,754 bytes of Wasm, 8,298 of `index.mjs` and 1,706 of `shared.mjs`, 39,758 bytes in all. The generic exports remain for compatibility.
+
+**`just ci` fails if those fourteen exceed the target.** [`messages_fit_their_budget`](../mir2llvm/tests/web.rs) builds that package, prints the size of each file, and refuses one that it doesn't know. Another test has it refuse the package of the generic exports. The JavaScript ships [without its indentation and the comments on lines of their own](../snek-ts/src/lib.rs), which needs no other tool. Names and line breaks stay, so an error's stack is readable, and a test has Bun's parser compare it with its source.
 
 **Modules of only the recorded cases**, `-Oz` / `-O3`, with the JavaScript that lends a slice. That is 820 bytes, but the former backend's column was measured with an earlier 415. This is the only comparison with `mir2rs`, which has no JavaScript for objects:
 
@@ -725,7 +746,7 @@ Three kinds of claim, which never add up to one:
 | **Validated** by [`mir2llvm-tv`](#each-function-against-its-mir), with Z3 and Bitwuzla | From that MIR to LLVM's text for wasm32 before `opt`, with addresses, layouts and `usize` of 32 bits. Covered web wrappers and `Description` layouts are checked independently, including tags, offsets and strides. Where each `strict` operator has a result, both sides do the same. Where one has none, LLVM gets to `llvm.trap`, with nothing undefined before it |
 | **Tested** alone | [`libcall.rs`](../mir2llvm/src/libcall.rs), [`wasm32.c`](../mir2llvm/src/wasm32.c), `clang`, `llvm-link`, `opt`, `llc`, `wasm-ld`, `wasm-opt`, [`web.mjs`](../mir2llvm/web.mjs), what a package has for JavaScript and TypeScript, and the runs in Node, Bun and Chromium |
 
-**`just ci-release` validates 34 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The checker also validates unsigned `repr.valid` intervals at construction, transmute, store, and static-initializer sites. Remaining 32-bit assumptions about `NonNull`, `bool`, memory and indices stay conditional. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
+**`just ci-release` validates 39 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The checker also validates unsigned `repr.valid` intervals at construction, transmute, store, and static-initializer sites. Remaining 32-bit assumptions about `NonNull`, `bool`, memory and indices stay conditional. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
 
 **How it goes past a test.** LLVM has a branch to the function's one `llvm.trap` for each operator that may have no result: a sum, a shift, a division, a cast or a negation, and one for all lanes of a vector. At each, the checker has two goals. Where MIR has a result, the condition holds, so a trap never replaces an answer. And where the condition holds, MIR has a result, so nothing goes on with a wrong one. What LLVM does before the branch may not count on the operator, so a `udiv` or a `load` that comes too early is refuted. MIR's own `abort` is another call, and neither stands for the other.
 

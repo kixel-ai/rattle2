@@ -14,6 +14,92 @@ type Result<T> = std::result::Result<T, String>;
 const FN: &str = "core::ops::Fn";
 const FN_MUT: &str = "core::ops::FnMut";
 
+/// What the interface alone says about exposing a shape. MIR can still rule a value out.
+pub enum ValueShape {
+    Value,
+    Opaque(Option<String>),
+    Refused(String),
+}
+
+pub const LINEAR: &str = "it is linear, and safe Rust can forget a value. Give it `Copy` or `Drop`";
+
+impl crate::interface::Shape {
+    /// Rust refuses unsupported declarations and enums. Other backends can inspect their layouts.
+    pub fn value_shape(&self, for_rust: bool) -> ValueShape {
+        if for_rust && let Some(it) = self.generics.first() {
+            return ValueShape::Refused(format!(
+                "no translation for its generic parameter or bound `{it}`"
+            ));
+        }
+        if for_rust && let Some(field) = self.exposed.first() {
+            return ValueShape::Refused(format!(
+                "its invariant mentions its public field `{field}`"
+            ));
+        }
+        if self.variants.is_none() && (self.fields.is_empty() || self.has_private()) {
+            return ValueShape::Opaque(None);
+        }
+        let invalid = |reason| {
+            if for_rust && self.variants.is_some() {
+                ValueShape::Refused(reason)
+            } else {
+                ValueShape::Opaque(Some(reason))
+            }
+        };
+        if self.has_owns {
+            return invalid(
+                "its own `Owns` can be an invariant, which safe Rust could break".into(),
+            );
+        }
+        if let Some(ghost) = self.ghosts.first() {
+            return invalid(format!(
+                "it has the invariant `{ghost}`, which safe Rust could break"
+            ));
+        }
+        for variant in self.variants.iter().flatten() {
+            if let Some(ghost) = variant.ghosts.first() {
+                return invalid(format!(
+                    "its variant `{}` has the invariant `{ghost}`, which safe Rust could break",
+                    variant.name
+                ));
+            }
+        }
+        if !self.derives.iter().any(|it| it == "Copy") {
+            if self.drop.is_none() {
+                return invalid(LINEAR.into());
+            }
+            if !self.is_derived_drop {
+                return invalid("it has a destructor of its own, which Rust wouldn't run".into());
+            }
+        }
+        ValueShape::Value
+    }
+
+    /// The part of Rust value classification available to release checks without MIR layouts.
+    pub fn is_rust_value(&self) -> bool {
+        matches!(self.value_shape(true), ValueShape::Value)
+            && self
+                .fields
+                .iter()
+                .chain(self.variants.iter().flatten().flat_map(|v| &v.fields))
+                .all(|field| self.field_surface(&field.ty).is_ok())
+    }
+
+    /// A field must be storable by value, even when a parameter of its type could be borrowed.
+    pub fn field_surface(&self, ty: &Type) -> Result<Surface> {
+        let surface = Surface::read_for_rust(ty, None)?;
+        if surface.has_reference() || matches!(surface, Surface::Callback(_)) {
+            let place = if self.variants.is_some() {
+                "an enum"
+            } else {
+                "a struct"
+            };
+            return Err(format!("no translation for `{ty}` in {place}"));
+        }
+        Ok(surface)
+    }
+}
+
 /// A type in a signature, which reads the same in Rattle and in Rust apart from `MaybeNan`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Surface {

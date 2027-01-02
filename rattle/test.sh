@@ -45,10 +45,8 @@ mkdir -p "$work/cache/snek/rattle/$RATTLE_COMMIT"
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/roots"
 for shared in roots "$RATTLE_COMMIT/src"; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/$shared" "$work/cache/snek/rattle/$shared"; done
 library "$work/cache/snek/rattle/$RATTLE_COMMIT"
-# Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
-if [ "$(uname -m)" = x86_64 ]; then
-	cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
-fi
+# Keep the toolchain's runner but none of the receipts of other runs.
+cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
 cp snek.toml "$work/one"
 # Its object store is a folder served by a curl stub.
@@ -179,7 +177,7 @@ else
 	sandboxes "whose root is gone" 2
 
 	# Only the scripts build the loader cache. A concurrent status never needs it.
-	if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/new/snek/runners"; fi
+	ln -s "$work/cache/snek/runners" "$work/new/snek/runners"
 	library "$new"
 	roots=$work/new/snek/rattle/roots
 	cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
@@ -354,7 +352,7 @@ grep -q '^fn test_shipped::main() -> u8 {$' "$work/program.mir" || fail "it is n
 # A host that only fetched it has the same bytes, and nothing proven.
 elsewhere() { XDG_CACHE_HOME=$work/elsewhere "$snek" "$@" >"$work/log" 2>&1; }
 mkdir -p "$work/elsewhere/snek"
-if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"; fi
+ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"
 ln -s "$work/cache/snek/rattle" "$work/elsewhere/snek/rattle"
 elsewhere fetch || fail "a fetch"
 says 'fetched the MIR of shipped, which proves nothing here'
@@ -456,6 +454,110 @@ elsewhere fetch || fail "a fetch of what --affected wrote and uploaded"
 "$snek" prove --write --affected rattle/test_double >"$work/log" 2>&1 || fail "--affected with nothing stale"
 says '0 steps ran'
 silent 'are proved too'
+# Without a crate, both prove just what is stale, and a file that Git left in conflict is. That of a person stays so.
+published() { (cd "$work/store" && sha256sum ./*.zst); }
+conflicted() {
+	sed 's/[0-9a-f]\{8\}/00000000/' "$1" >"$work/theirs"
+	if git merge-file -q "$1" /dev/null "$work/theirs"; then fail "no conflict in $1"; fi
+	grep -q '^=======$' "$1" || fail "no conflict in $1"
+}
+stale() {
+	"$snek" list --stale >"$work/log" 2>&1 || fail "list --stale"
+	diff <(printf '%s' "$1") "$work/log" >&2 || fail "it lists other stale programs"
+}
+fresh='is of these sources, so this proved nothing'
+rm -rf "$work/fresh" && cp -r rattle "$work/fresh"
+stale ''
+published >"$work/published"
+: >"$work/store/log"
+for flag in --stale --affected; do
+	"$snek" prove --write "$flag" --upload >"$work/log" 2>&1 || fail "$flag with nothing stale"
+	says "$fresh"
+	# shellcheck disable=SC2016 # They quote a command.
+	says 'run `snek upload`, or `snek upload --check`'
+	silent 'steps ran'
+	"$snek" prove --write "$flag" --json >"$work/outcome" 2>"$work/log" || fail "$flag --json with nothing stale"
+	jq -e '.ok and .ran == [] and .wrote == []' "$work/outcome" >/dev/null || fail "$flag --json gives no outcome"
+done
+[ ! -s "$work/store/log" ] || fail "a run with nothing stale asked the store"
+# The programs are as they were, so the proofs are in the cache, and the store has the MIR, which it keeps.
+for flag in --stale --affected; do
+	for file in sources rpkg; do
+		conflicted "$beside/$file.sha256"
+		stale 'shipped
+'
+		"$snek" prove --write "$flag" --upload >"$work/log" 2>&1 || fail "$flag of a conflicted $file.sha256"
+		says 'so they are proved: shipped'
+		says '0 steps ran'
+		says "wrote rattle/test_shipped/mir/$file.sha256"
+		says 'the store has the MIR of all 1'
+		silent 'rattle/test_program:'
+		diff -r rattle "$work/fresh" >&2 || fail "$flag wrote other files over a conflicted $file.sha256"
+	done
+done
+rm -r "$beside"
+stale 'shipped
+'
+"$snek" prove --write --stale >"$work/log" 2>&1 || fail "--stale of a program without MIR"
+diff -r rattle "$work/fresh" >&2 || fail "--stale wrote other files where there were none"
+published | diff "$work/published" - >&2 || fail "--stale changed what the store has"
+# Both sides of the inputs of an interpreted function are someone's, so then nothing is proved, nor written for the other program.
+mkdir -p rattle/test_cases/{src,proofs,mir}
+cp rattle/test_double/proofs/Lib.antt rattle/test_cases/proofs/
+printf '%s\n' '[rs]' 'exports = ["test_cases::len"]' 'interpreted = ["test_cases::len"]' >rattle/test_cases/snek.toml
+cat >rattle/test_cases/src/main.rt <<'RATTLE'
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    0
+}
+
+pub fn len(input: &[u8]) -> u64 {
+    input.len() as u64
+}
+RATTLE
+cases=rattle/test_cases/mir/cases.txt
+printf '%s\n' 'len 00 miri' 'len 01020304' >"$cases"
+stale 'test_cases
+'
+"$snek" prove --write --stale >"$work/log" 2>&1 || fail "--stale of a new program"
+says 'so they are proved: test_cases'
+grep -qx 'len 01020304 4' "$cases" || fail "--stale wrote no answer"
+stale ''
+conflicted "$cases"
+cp "$cases" "$work/cases"
+rm "$beside/rpkg.sha256"
+for flag in --stale --affected; do
+	stale 'test_cases
+shipped
+'
+	if "$snek" prove --write "$flag" --upload >"$work/log" 2>&1; then fail "$flag took a conflicted cases.txt"; fi
+	says "$cases"
+	# shellcheck disable=SC2016 # It quotes a format.
+	says 'is no `FUNCTION INPUT ANSWER`'
+	cmp "$cases" "$work/cases" || fail "$flag changed a conflicted cases.txt"
+	[ ! -e "$beside/rpkg.sha256" ] || fail "$flag wrote MIR beside a conflict"
+done
+# With `-merge`, as we have it, Git takes one side and leaves no marker, but its index still has both.
+printf '%s\n' 'len 00 miri' 'len 01020304' >"$cases"
+for stage in 1 2 3; do printf '100644 %s %s\t%s\n' "$(git hash-object -w "$cases")" "$stage" "$cases"; done |
+	git update-index --index-info
+cp "$cases" "$work/cases"
+for words in "--stale" "--affected" "--affected test_cases" "test_cases"; do
+	# shellcheck disable=SC2086 # They are words.
+	if "$snek" prove --write $words >"$work/log" 2>&1; then fail "$words took one side of cases.txt"; fi
+	says "two sides: $cases"
+	cmp "$cases" "$work/cases" || fail "$words changed one side of cases.txt"
+done
+git add "$cases"
+"$snek" prove --write --stale >"$work/log" 2>&1 || fail "--stale of resolved cases"
+grep -qx 'len 01020304 4' "$cases" || fail "--stale wrote no answer to resolved cases"
+stale ''
+git rm -qf --cached "$cases"
+rm -r rattle/test_cases
+rm "$beside/rpkg.sha256"
+"$snek" prove --write --stale >"$work/log" 2>&1 || fail "--stale after the conflict"
+diff -r rattle "$work/fresh" >&2 || fail "--stale wrote other files after the conflict"
 sed -i 's/2 \* x as u64/x as u64 * 2/' "$double"
 rm -r "$beside" && cp -r "$work/beside" "$beside"
 cp "$work/lines" "$lines"

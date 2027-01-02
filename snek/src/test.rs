@@ -65,6 +65,41 @@ fn prove_and_bench_accept_hosted_as_an_explicit_backend() {
 }
 
 #[test]
+fn a_stale_only_run_names_no_crate() {
+    for words in [
+        "snek prove --write --stale",
+        "snek prove --write --stale --upload",
+        "snek prove --write --stale --json",
+    ] {
+        let command = parse(words).command;
+        assert!(
+            matches!(command, Task::Prove { stale: true, .. }),
+            "{words}"
+        );
+    }
+    assert!(matches!(
+        parse("snek list --stale").command,
+        Task::List { stale: true, .. }
+    ));
+    for words in [
+        "snek prove --stale",
+        "snek prove --check --stale",
+        "snek prove --o3 --stale",
+        "snek prove --image image --stale",
+        "snek prove --affected",
+        "snek prove --check --affected",
+        "snek prove --check --affected a",
+        "snek prove --executable --affected a",
+        "snek prove --write --stale a",
+        "snek prove --write --stale --affected",
+        "snek prove --write --stale --bootstrap-cases",
+        "snek list --stale a",
+    ] {
+        assert!(Cli::try_parse_from(words.split(' ')).is_err(), "{words}");
+    }
+}
+
+#[test]
 fn a_trial_takes_more_than_one_prefix() {
     for (words, expected) in [
         ("snek check a", &[][..]),
@@ -160,12 +195,18 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
         .collect();
     assert_eq!(programs, [None, Some("snek_runner")]);
     let out = tempfile::tempdir()?;
-    for name in ["helper", "snek_runner", "snek_runner.mir"] {
+    for name in [
+        "helper",
+        "snek_runner",
+        "snek_runner.mir",
+        "snek_runner-unproved",
+    ] {
         fs::write(out.path().join(name), b"old")?;
     }
     let older = take_outputs(&plan, out.path())?;
     assert!(!out.path().join("snek_runner").exists());
     assert!(!out.path().join("snek_runner.mir").exists());
+    assert!(!out.path().join("snek_runner-unproved").exists());
     drop(older);
     assert_eq!(fs::read(out.path().join("helper"))?, b"old");
     assert_eq!(fs::read_dir(out.path())?.count(), 1);
@@ -423,19 +464,15 @@ fn an_unproven_runner_shares_no_receipts_and_publishes_nothing() {
         unsafe_rust_runner: false,
         runner: Some("runner".into()),
     };
-    let root = |it: &Selection, native, publish| it.root(cache, native, publish).ok();
+    let root = |it: &Selection, publish| it.root(cache, publish).ok();
     let own = |name: &str| Some(cache.join(name));
-    assert_eq!(root(&rust, true, false), own("unsafe-rust-runner"));
-    assert_eq!(root(&rust, true, true), None);
-    assert!(rust.unverified(true).is_some());
-    assert_eq!(root(&named, true, false), own("custom-runner"));
-    // `setup::find` then compares its digest with that of the installed one.
-    assert_eq!(root(&named, true, true), Some(cache.to_owned()));
-    // Elsewhere the Rust decides anyway.
-    for it in [&rust, &named, &Selection::default()] {
-        assert_eq!(root(it, false, true), Some(cache.to_owned()));
-        assert!(it.unverified(false).is_none());
-    }
+    assert_eq!(root(&rust, false), own("unsafe-rust-runner"));
+    assert_eq!(root(&rust, true), None);
+    assert!(rust.unverified().is_some());
+    assert_eq!(root(&named, false), own("custom-runner"));
+    // setup::find compares its digest with that of the installed runner.
+    assert_eq!(root(&named, true), Some(cache.to_owned()));
+    assert_eq!(root(&Selection::default(), false), Some(cache.to_owned()));
 }
 
 /// The runner decides what is proven on x86-64, so the hosted steps that follow take only its proofs.
@@ -498,4 +535,18 @@ fn hosted_steps_rest_on_the_runners_proofs_alone() -> Result<()> {
         assert!(only_reuses(&run(None), &others).is_err(), "{}", step.name());
     }
     Ok(())
+}
+
+#[test]
+fn corpus_rejects_a_writer_built_from_another_checkout() {
+    let folder = tempfile::tempdir().unwrap();
+    let out = folder.path().join("mirtext");
+    let other = snek::Digest::of(b"other mirtext sources");
+    let error = cmd::host::stage_printers(&Selection::default(), [other; 2], folder.path())
+        .expect_err("incompatible writer");
+    assert!(
+        error.to_string().contains("different mirtext sources"),
+        "{error}"
+    );
+    assert!(!out.exists());
 }

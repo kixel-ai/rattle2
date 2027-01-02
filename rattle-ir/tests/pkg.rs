@@ -5,7 +5,7 @@ use rattle_ir::pkg::{self, Package, SCHEMA_VERSION};
 use rattle_ir::{parse, proof};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn package_of(name: &str) -> Vec<u8> {
     proof::json(&Path::new("../rattle").join(name)).expect("its package")
@@ -23,7 +23,7 @@ fn refused(it: &Value, why: &str) {
 
 #[test]
 fn another_version_is_refused_whatever_it_has() {
-    for version in [0, 1, 2, SCHEMA_VERSION + 1] {
+    for version in (0..SCHEMA_VERSION).chain([SCHEMA_VERSION + 1]) {
         let why = format!(
             "this package has the schema version {version}, and this only reads {SCHEMA_VERSION}"
         );
@@ -53,7 +53,11 @@ fn json_that_is_cut_or_goes_on_is_refused() {
         Package::read(&whole[..len]).expect_err("only a part");
     }
     Package::read(&[&whole[..], b"{}"].concat()).expect_err("another after it");
-    let program = Package::read(br#"{"program":[],"schema_version":3}"#);
+    let program = Package::read(
+        json!({"program":[], "schema_version":SCHEMA_VERSION})
+            .to_string()
+            .as_bytes(),
+    );
     assert!(program.expect_err("only MIR").contains("missing field"));
 }
 
@@ -95,6 +99,8 @@ fn no_field_can_be_left_out_or_added() {
     // One of each kind, as the whole is too much to read once for each field.
     let of = |section: &str, name: &str| json!({ name: whole["interface"][section][name] });
     let mut types = of("types", "boundary::crossing::Small");
+    types["boundary::crossing::Acked"] =
+        whole["interface"]["types"]["boundary::crossing::Acked"].clone();
     types["boundary::cases::Column"] =
         whole["interface"]["types"]["boundary::cases::Column"].clone();
     let mut kinds = Vec::new();
@@ -116,6 +122,7 @@ fn no_field_can_be_left_out_or_added() {
             "fn_trait": whole["interface"]["fn_trait"],
             "fn_mut_trait": whole["interface"]["fn_mut_trait"],
             "needs_64bit": [],
+            "private_owns": [],
             "functions": of("functions", "boundary::owned::impl-Journal::push"),
             "impls": [whole["interface"]["impls"][0]],
             "imports": {},
@@ -148,6 +155,10 @@ fn no_field_can_be_left_out_or_added() {
         "clauses",
         "ghosts",
         "has_owns",
+        "private_owns",
+        "equality",
+        "is_eq",
+        "method_path",
         "exposed",
         "derives",
         "reprs",
@@ -382,6 +393,51 @@ fn variances_are_one_for_each_lifetime() {
     with(json!(["bivariant"])).expect_err("no such variance");
 }
 
+/// MIR may have only the address of what an export borrows, so nothing but the interface names its type. The wrappers need each
+/// type's layout, and refuse one that isn't here.
+#[test]
+fn each_type_of_the_interface_has_a_definition() {
+    let mut count = 0;
+    let mut left = vec![PathBuf::from("../rattle")];
+    while let Some(folder) = left.pop() {
+        // A crate can be in the folder of another.
+        for it in std::fs::read_dir(&folder).expect("a folder") {
+            let it = it.expect("an entry");
+            if it.file_type().expect("its type").is_dir() {
+                left.push(it.path());
+            }
+        }
+        if !folder.join("mir/rpkg.sha256").exists() {
+            continue;
+        }
+        let own = proof::package(&folder).expect("its package");
+        for path in own.interface.types.keys() {
+            let is_there = own.program.definitions.contains_key(path);
+            assert!(is_there, "{}: no definition of {path}", folder.display());
+            count += 1;
+        }
+    }
+    assert!(count > 100, "only {count}");
+}
+
+/// The type of `letter_number` names an impl, whose method has the width of `usize` and calls another crate. No export gets there.
+#[test]
+fn what_only_an_unread_type_names_asks_for_nothing() {
+    let own = Package::read(&package_of("boundary")).expect("a package");
+    for path in [
+        "boundary::unread::impl-Wire-for-Word::first",
+        "codec::inverted",
+        "core::num::bits::impl-usize::to_le_bytes",
+    ] {
+        assert!(own.program.functions.contains_key(path), "no {path}");
+    }
+    let needs = &own.interface.needs_64bit;
+    assert!(needs.is_empty(), "{needs:?}");
+    let declared = &own.interface.declared;
+    assert!(declared.contains_key("codec::find"));
+    assert!(!declared.contains_key("codec::inverted"));
+}
+
 /// `kuic_connection` only calls these, and a Rust function stands in for each.
 #[test]
 fn what_a_used_crate_promises_is_there() {
@@ -404,4 +460,40 @@ fn what_a_used_crate_promises_is_there() {
     let all = own.interface.declared.iter();
     let mut own = all.filter(|(path, _)| path.starts_with("kuic_provider::"));
     assert!(own.any(|(_, it)| it.source.iter().any(|line| line.contains("ensures"))));
+}
+
+#[test]
+fn comparisons_are_roots_even_when_no_export_calls_them() {
+    let package = Package::read(&package_of("boundary")).expect("boundary");
+    for name in ["boundary::direct::Stride", "parcel::post::Stamp"] {
+        let method = package.interface.types[name]
+            .equality
+            .as_ref()
+            .expect("comparison");
+        assert!(method.is_eq);
+        assert!(
+            package.program.functions.contains_key(&method.method_path),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn eligible_manual_comparison_and_ineligible_generic_impl() {
+    let package = Package::read(&package_of("moq_priority")).expect("priority");
+    let manual = &package.interface.types["moq_priority::priority::Priority"];
+    assert!(manual.has_own("PartialEq"));
+    let eq = manual.equality.as_ref().expect("monomorphic comparison");
+    assert!(package.program.functions.contains_key(&eq.method_path));
+
+    let package = Package::read(&package_of("kuic_base")).expect("kuic_base");
+    let generic = &package.interface.types["rangemap::runs::Runs"];
+    assert!(generic.has_own("PartialEq"));
+    assert!(!generic.generics.is_empty());
+    assert!(generic.equality.is_none());
+
+    let package = Package::read(&package_of("boundary")).expect("boundary");
+    let loose = &package.interface.types["boundary::loose::Loose"];
+    assert!(loose.implements.iter().any(|it| it == "PartialEq"));
+    assert!(loose.equality.is_none(), "LoosePartialEq promises no laws");
 }

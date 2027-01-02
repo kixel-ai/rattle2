@@ -2,7 +2,7 @@
 //! the crate is the example that every language replays.
 
 /// Each export that has no C form, and what the refusal says of it.
-pub const REFUSED: [(&str, &str); 25] = [
+pub const REFUSED: [(&str, &str); 26] = [
     (
         "boundary::owned::impl-Loan::new",
         "type Loan: it isn't `Send`",
@@ -82,5 +82,9 @@ pub const REFUSED: [(&str, &str); 25] = [
     (
         "boundary::direct::impl-Window::shift",
         "type Window: its field `range`: C has no `core::ops::Range<u32>`",
+    ),
+    (
+        "boundary::unread::letter_number",
+        "C has no optional borrow of a plain value",
     ),
 ];

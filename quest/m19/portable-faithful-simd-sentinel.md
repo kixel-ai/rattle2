@@ -2,14 +2,14 @@
 
 ## Goal
 
-Once [`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147) replaces `usize::MAX` in `rattle/library/core/src/num/elementary/faithful.rt` (`next_one`) with a 32-bit-portable bound (`64`), adopt the updated `[rattle].commit` pin in [`snek.toml`](/snek.toml) (batched with the next coordinated 3-platform stdlib rebuild across `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`, following [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md)) and add `f32x8::exp_faithful` regression and parity tests (including bit-exhaustion boundary cases) across 64-bit host, `wasm32`, `wasm32+simd128`, and `mir2llvm -> wasm32`, while preserving `mir2rs` and `mir2llvm`'s fail-closed 32-bit word-range rejections.
+Once [`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147) replaces `usize::MAX` in `rattle/library/core/src/num/elementary/faithful.rt` (`next_one`) with a 32-bit-portable bound (`64`), adopt the updated `[rattle].commit` pin in [`snek.toml`](/snek.toml) (batched with the next coordinated 3-platform stdlib rebuild across `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`, following `/quest/m12/authenticated-proved-mir-handoff.md`) and add `f32x8::exp_faithful` regression and parity tests (including bit-exhaustion boundary cases) across 64-bit host, `wasm32`, `wasm32+simd128`, and `mir2llvm -> wasm32`, while preserving `mir2rs` and `mir2llvm`'s fail-closed 32-bit word-range rejections.
 
 Non-goals: running an immediate dedicated 3-platform stdlib rebuild solely for `#147` ahead of other batched fork changes, rewriting or truncating 64-bit `usize` constants in [`mir2rs`](/mir2rs) or [`mir2llvm`](/mir2llvm) (which deliberately fail closed on out-of-range 32-bit `usize`/`isize` literals and switch keys), or proving `core`/`alloc`/`std` for 32-bit targets (tracked in [`kixel-ai/rattle#11`](https://github.com/kixel-ai/rattle/issues/11)).
 
 ## Plan
 
 Decided 2026-12-29 (maintainer, `/quest-import` for [`#681`](https://github.com/kixel-ai/snek/issues/681)):
-- ✅ File [`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147) (done) and track adoption in this `Waiting` `[S]` quest batched with the next coordinated `[rattle].commit` 3-platform stdlib rebuild (following [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md)), adding `wasm32`/`wasm32+simd128` and `mir2llvm -> wasm32` regression tests while keeping fail-closed 32-bit `rt::word` rejection intact (rejected: immediate dedicated 3-platform stdlib rebuild; closing `#681` without a `Waiting` quest; rewriting or truncating `usize::MAX` inside `mir2rs`).
+- ✅ File [`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147) (done) and track adoption in this `Waiting` `[S]` quest batched with the next coordinated `[rattle].commit` 3-platform stdlib rebuild (following `/quest/m12/authenticated-proved-mir-handoff.md`), adding `wasm32`/`wasm32+simd128` and `mir2llvm -> wasm32` regression tests while keeping fail-closed 32-bit `rt::word` rejection intact (rejected: immediate dedicated 3-platform stdlib rebuild; closing `#681` without a `Waiting` quest; rewriting or truncating `usize::MAX` inside `mir2rs`).
 
 Verified baseline on `main`:
 - [`mir2rs/src/ops.rs:395-432`](/mir2rs/src/ops.rs#L395-L432) and [`mir2rs-rt/src/rt.rs:60-74`](/mir2rs-rt/src/rt.rs#L60-L74) emit `const WORD: usize = rt::word(18446744073709551615u64)` so out-of-range 64-bit `usize`/`isize` literals and switch keys intentionally fail closed at compile time on 32-bit targets ([`docs/mir2rs.md#target-layouts`](/docs/mir2rs.md#target-layouts), covered by `switch_keys_must_fit_the_targets_word` in [`mir2rs/tests/runs.rs:1313-1357`](/mir2rs/tests/runs.rs#L1313-L1357)).
@@ -18,7 +18,7 @@ Verified baseline on `main`:
 
 Implementation steps:
 
-1. **Adopt the updated `kixel-ai/rattle` pin if not already included in [`/quest/m12/authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) ([`snek.toml:14-35`](/snek.toml#L14-L35)):**
+1. **Adopt the updated `kixel-ai/rattle` pin if not already included in `/quest/m12/authenticated-proved-mir-handoff.md` ([`snek.toml:14-35`](/snek.toml#L14-L35)):**
    - Once [`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147) lands on `kixel-ai/rattle` `main`, check whether `[rattle].commit` in [`snek.toml`](/snek.toml#L14-L35) already contains it; only if it does not, bump `[rattle].commit` (batched with other ready queued stdlib changes; if [`kixel-ai/rattle#56`](https://github.com/kixel-ai/rattle/pull/56) is an ancestor, land [`/quest/m21/lower-relaxed-atomics-and-fences.md`](/quest/m21/lower-relaxed-atomics-and-fences.md) first) and rebuild/upload the `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` stdlib bundles, updating `[rattle.hosts.*]` in [`snek.toml`](/snek.toml) and refreshing committed MIR via `just mir --upload` as needed.
 
 2. **Add `f32x8::exp_faithful` regression and parity coverage across 64-bit and 32-bit/wasm32 backends:**
@@ -40,10 +40,6 @@ Implementation steps:
 ## Waiting
 
 - kixel-ai/rattle: replace `usize::MAX` with `64` in `rattle/library/core/src/num/elementary/faithful.rt` (`next_one`) and update `rattle/library/core/proofs/Numbers/Elementary/Faithful/Goals.antt` ([`kixel-ai/rattle#147`](https://github.com/kixel-ai/rattle/issues/147)). Check `gh issue view 147 --repo kixel-ai/rattle --json state` and verify `next_one` no longer returns `usize::MAX` on `kixel-ai/rattle` `main`.
-
-## Required
-
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - owns the coordinated `[rattle].commit` bump (includes `#147` if landed by then)
 
 ## Related
 

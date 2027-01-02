@@ -30,10 +30,6 @@ Implementation steps once `Waiting` clears:
 
 - kixel-ai/rattle: [`kixel-ai/rattle#11`](https://github.com/kixel-ai/rattle/issues/11) (`quest/m1/unblock-32bit-stdlib-proofs.md` and `quest/m1/add-32bit-mir-target-and-host.md`) closes completed on `kixel-ai/rattle` `main`. Check `gh issue view 11 --repo kixel-ai/rattle --json state,stateReason`.
 
-## Required
-
-- [Consume authenticated MirFile header and conditional verdict --mir from kixel-ai/rattle](/quest/m12/authenticated-proved-mir-handoff.md) - provides the `MirFile` provenance header plumbing used to carry proven target pointer width
-
 ## Related
 
 - [`kixel-ai/rattle#11`](https://github.com/kixel-ai/rattle/issues/11) - upstream 32-bit `core`/`alloc`/`std` proofs and 32-bit `BuildTarget`/`Host` model

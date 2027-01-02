@@ -1003,6 +1003,14 @@ unreached = [
   "s15.LEDGER",
 ]
 
+["rattle/simd_tiles"]
+native = ["linux-arm64"]
+simd = true
+unreached = ["f18.empty_mut"]
+
+["rattle/simd_tiles".wasm32]
+unreached = ["f18.empty_mut"]
+
 ["rattle/slab"]
 unreached = ["s3.LEDGER"]
 

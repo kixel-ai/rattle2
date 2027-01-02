@@ -39,6 +39,8 @@ inputs = [
   "rattle/moq_model/snek.toml",
   "rattle/moq_mux_core/mir/rpkg.sha256",
   "rattle/moq_mux_core/snek.toml",
+  "rattle/simd_tiles/mir/rpkg.sha256",
+  "rattle/simd_tiles/snek.toml",
   "rattle/slab/mir/rpkg.sha256",
   "rattle/slab/snek.toml",
   "rattle/views/mir/rpkg.sha256",

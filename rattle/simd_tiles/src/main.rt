@@ -1,0 +1,45 @@
+//! Turns tiles of 8 by 8 bytes by a quarter, with `Simd`. It is here for `mir2rs/tests/sets.rs` and `snek rs bench`: both
+//! functions reach one helper that is always inlined, `turn_all` from a loop that is in `avx2-roots` and always turns
+//! clockwise, and `turned` as the first that it calls with a vector.
+
+#![never_panics]
+#![total]
+
+mod calls;
+mod cases;
+mod tiles;
+
+/// Turns each whole tile clockwise, and leaves the bytes after the last one. A tile is 64 bytes, row by row.
+pub fn turn_all(bytes: &mut [u8])
+    ensures { bytes.new ≡ specs.turned_tiles (length bytes.old / 64) bytes.old }
+{
+    tiles::turn_all(bytes)
+}
+
+/// The tile turned clockwise, or the other way.
+pub fn turned(tile: [u8; 64], is_clockwise: bool) -> [u8; 64]
+    ensures { result ≡ specs.turned is_clockwise tile }
+{
+    let mut tile = tile;
+    tiles::turn(&mut tile, 0, is_clockwise);
+    tile
+}
+
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    if cases::turn_cases(&[1, 2, 3]) == 0 {
+        1
+    } else {
+        0
+    }
+}

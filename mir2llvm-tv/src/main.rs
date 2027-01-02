@@ -9,7 +9,7 @@
 //! the target, LLVM's name, MIR's path, why, where, and its file in the folder of `--dump-smt`, with tabs between them. `--dump-smt` writes each
 //! goal that isn't proved to a file of its own for `z3` or `bitwuzla`.
 
-use mir2llvm_tv::coverage::{Run, SECONDS, TARGETS, complete};
+use mir2llvm_tv::coverage::{Run, SECONDS, TARGETS, complete, walk_jobs};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -69,7 +69,7 @@ fn run() -> Result<bool, String> {
         report: report.as_deref(),
         dump_smt: folder.as_deref(),
         seconds: SECONDS,
-        walk_jobs: std::thread::available_parallelism().map_or(1, usize::from),
+        walk_jobs: walk_jobs()?,
         solver_jobs: None,
     };
     let mut entries = run.select(&wanted)?;

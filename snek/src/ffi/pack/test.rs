@@ -1171,3 +1171,41 @@ fn wheels_require_the_glibc_versions_they_import() -> Tested {
     assert!(super::python::linux_tag(old, "Name: GLIBC_PRIVATE").is_err());
     Ok(())
 }
+
+#[test]
+fn size_flag_is_web_only_and_forwards_to_snek_js() -> Tested {
+    super::check_size(false, &LANGUAGES)?;
+    super::check_size(false, &[Language::Web])?;
+    super::check_size(true, &[Language::Web])?;
+
+    for (languages, expected) in [
+        (&[Language::C][..], "not c"),
+        (&[Language::C, Language::Web][..], "not c"),
+        (&[Language::Python, Language::Node][..], "not python, node"),
+        (
+            &LANGUAGES[..],
+            "not python, swift, kotlin, c, cpp, go, node",
+        ),
+    ] {
+        let error = super::check_size(true, languages)
+            .expect_err("non-web language with --size")
+            .to_string();
+        assert!(
+            error.contains("--size is only supported for --lang web"),
+            "{error}"
+        );
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let crates = vec!["slab".to_owned()];
+    let out = Path::new("/tmp/web");
+    assert_eq!(
+        super::web_js_args(&crates, out, false),
+        ["js", "slab", "--out", "/tmp/web"]
+    );
+    assert_eq!(
+        super::web_js_args(&crates, out, true),
+        ["js", "slab", "--size", "--out", "/tmp/web"]
+    );
+    Ok(())
+}

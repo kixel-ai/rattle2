@@ -8,6 +8,8 @@ Non-goals: hosting APT/RPM Workers inside `kixel-ai/homebrew-tap` (keep the tap 
 
 ## Plan
 
+Decided 2027-01-02 (maintainer, `/quest-run`): ✅ set up the publishing access through the browser. The GitHub App `kixel-ai-homebrew-tap` is installed on `kixel-ai/homebrew-tap` only, with `contents: write`, and its `APP_CLIENT_ID` and `APP_PRIVATE_KEY` are in the `publish` environment, beside the `WINGET_TOKEN` that was there. Nothing has used either yet, and the dry runs below can't, as only `main` and release tags get that environment. So add a check that runs on `main` and, without pushing, mints the App's token, reads the tap with it, and reads `kixelated/winget-pkgs` with `WINGET_TOKEN`, which needs the `public_repo` and `workflow` scopes. Run it before `snek-v0.4.0`.
+
 - **Homebrew tap publishing (`.github/workflows/release-brew.yml`):**
   - Modeled directly on `moq-dev/moq/.github/workflows/release-brew.yml`:
     - Triggered via `workflow_dispatch` with `tag` input (e.g. `snek-v0.4.0`), serialized concurrency group `release-brew`, `environment: publish`.
@@ -23,10 +25,6 @@ Non-goals: hosting APT/RPM Workers inside `kixel-ai/homebrew-tap` (keep the tap 
   - After `gh release create "$TAG"` succeeds on `main`, dispatch `release-brew.yml`, `release-winget.yml` (plus `apt-repo.yml` / `rpm-repo.yml` once landed) with `tag=$TAG` so a single `gh workflow run release.yml --ref main -f version=X.Y.Z` fans out to every distribution channel independently (a transient failure in one channel never rolls back the GitHub Release or blocks the others).
 - **Verification (tested only):**
   - Run dry-run dispatches of `release-brew.yml` and `release-winget.yml` from a PR branch against a published tag, verifying rendered `Formula/snek.rb` passes `ruby -c` and `winget` asset regex check succeeds.
-
-## Waiting
-
-- Maintainer (action): create public GitHub repository `kixel-ai/homebrew-tap` (default branch `main`), grant a GitHub App (`APP_CLIENT_ID` + `APP_PRIVATE_KEY` in `kixel-ai/snek`'s `publish` environment) `contents: write` on `kixel-ai/homebrew-tap`, and add `WINGET_TOKEN` (classic PAT with `public_repo` + `workflow` scopes for `kixelated/winget-pkgs`) to `kixel-ai/snek`'s `publish` environment — verify with `gh repo view kixel-ai/homebrew-tap` and checking secrets in `kixel-ai/snek`'s `publish` environment.
 
 ## Related
 

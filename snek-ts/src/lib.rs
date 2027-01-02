@@ -153,36 +153,40 @@ pub const SHARED: &str = include_str!("shared.mjs");
 ///
 /// # Errors
 ///
-/// If a template literal, a string or a comment after code spans lines, or code follows a comment that does.
+/// If a template literal, a string, a regex or a comment after code spans lines, or code follows a comment that does.
 pub fn stripped(source: &str) -> Result<String, String> {
     let mut code = String::with_capacity(source.len());
     let mut in_comment = false;
+    let mut state = LineState::default();
     for (at, line) in source.lines().enumerate() {
         let refuse = |why: &str| Err(format!("line {}: {why}: {line}", at + 1));
         let line = line.trim();
-        if in_comment || line.starts_with("/*") {
+        if in_comment {
             match line.find("*/") {
-                None => {
-                    in_comment = true;
-                    continue;
-                }
+                None => continue,
                 Some(end) if end + 2 == line.len() => {
                     in_comment = false;
                     continue;
                 }
-                Some(_) if in_comment => return refuse("code after a comment of several lines"),
-                // Code after a comment, such as one for a bundler, stays with it.
-                Some(_) => {}
+                Some(_) => return refuse("code after a comment of several lines"),
             }
         }
         if line.is_empty() || line.starts_with("//") {
             continue;
         }
-        if line.matches('`').count() % 2 != 0 || line.ends_with('\\') {
-            return refuse("a string of several lines");
+        if let Some(after) = line.strip_prefix("/*") {
+            match after.find("*/") {
+                None => {
+                    in_comment = true;
+                    continue;
+                }
+                Some(end) if end + 2 == after.len() => continue,
+                // Code after a comment, such as one for a bundler, stays with it.
+                Some(_) => {}
+            }
         }
-        if line.rfind("/*") > line.rfind("*/") {
-            return refuse("a comment of several lines after code");
+        if let Err(why) = state.check_line(line) {
+            return refuse(why);
         }
         code.push_str(line);
         code.push('\n');
@@ -191,6 +195,289 @@ pub fn stripped(source: &str) -> Result<String, String> {
         true => Err("a comment without an end".into()),
         false => Ok(code),
     }
+}
+
+/// Lexical context carried across code lines so a continuation line starting with `/` (division) is not misread as a regex.
+struct LineState {
+    parens: Vec<bool>,
+    regex_allowed: bool,
+    last_word_is_control: bool,
+    after_dot: bool,
+}
+
+impl Default for LineState {
+    fn default() -> Self {
+        Self {
+            parens: Vec::new(),
+            regex_allowed: true,
+            last_word_is_control: false,
+            after_dot: false,
+        }
+    }
+}
+
+impl LineState {
+    /// Verifies that no string, template literal, regex literal, or block comment remains open at the end of `line`.
+    fn check_line(&mut self, line: &str) -> Result<(), &'static str> {
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        let mut in_template = false;
+        let mut templates: Vec<usize> = Vec::new();
+
+        while let Some(&b) = bytes.get(i) {
+            if in_template {
+                match b {
+                    b'\\' => {
+                        if i + 1 >= bytes.len() {
+                            return Err("a string of several lines");
+                        }
+                        i += 2;
+                    }
+                    b'`' => {
+                        i += 1;
+                        in_template = false;
+                        self.regex_allowed = false;
+                        self.last_word_is_control = false;
+                        self.after_dot = false;
+                    }
+                    b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                        i += 2;
+                        in_template = false;
+                        templates.push(0);
+                        self.regex_allowed = true;
+                        self.last_word_is_control = false;
+                        self.after_dot = false;
+                    }
+                    _ => i += 1,
+                }
+                continue;
+            }
+
+            match b {
+                b' ' | b'\t' | b'\r' => i += 1,
+                b'\'' | b'"' => {
+                    i = scan_quoted(bytes, i + 1, b)?;
+                    self.regex_allowed = false;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'`' => {
+                    i += 1;
+                    in_template = true;
+                    self.after_dot = false;
+                }
+                b'/' if bytes.get(i + 1) == Some(&b'/') => break,
+                b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                    i = scan_block_comment(bytes, i + 2)?;
+                }
+                b'/' => {
+                    if self.regex_allowed {
+                        i = scan_regex(bytes, i + 1)?;
+                        self.regex_allowed = false;
+                    } else {
+                        i += 1;
+                        self.regex_allowed = true;
+                    }
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'\\' => {
+                    if i + 1 >= bytes.len() {
+                        return Err("a string of several lines");
+                    }
+                    i += 1;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'(' => {
+                    self.parens.push(self.last_word_is_control);
+                    i += 1;
+                    self.regex_allowed = true;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b')' => {
+                    i += 1;
+                    self.regex_allowed = self.parens.pop().unwrap_or(false);
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'{' => {
+                    if let Some(depth) = templates.last_mut() {
+                        *depth += 1;
+                    }
+                    i += 1;
+                    self.regex_allowed = true;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'}' => {
+                    i += 1;
+                    if let Some(depth) = templates.last_mut() {
+                        if *depth == 0 {
+                            templates.pop();
+                            in_template = true;
+                            continue;
+                        }
+                        *depth -= 1;
+                    }
+                    self.regex_allowed = true;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b']' => {
+                    i += 1;
+                    self.regex_allowed = false;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'+' if bytes.get(i + 1) == Some(&b'+') => {
+                    i += 2;
+                    self.regex_allowed = false;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'-' if bytes.get(i + 1) == Some(&b'-') => {
+                    i += 2;
+                    self.regex_allowed = false;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b'.' => {
+                    i += 1;
+                    if bytes.get(i).is_some_and(u8::is_ascii_digit) {
+                        i = scan_number(bytes, i);
+                        self.regex_allowed = false;
+                        self.after_dot = false;
+                    } else {
+                        self.after_dot = true;
+                    }
+                    self.last_word_is_control = false;
+                }
+                b if b.is_ascii_digit() => {
+                    i = scan_number(bytes, i + 1);
+                    self.regex_allowed = false;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+                b if is_ident_start(b) => {
+                    let start = i;
+                    i += 1;
+                    while bytes.get(i).is_some_and(|&c| is_ident_continue(c)) {
+                        i += 1;
+                    }
+                    let word = bytes.get(start..i).unwrap_or(&[]);
+                    self.regex_allowed = !self.after_dot && is_regex_prefix_keyword(word);
+                    self.last_word_is_control =
+                        !self.after_dot && matches!(word, b"if" | b"while" | b"for" | b"with");
+                    self.after_dot = false;
+                }
+                _ => {
+                    i += 1;
+                    self.regex_allowed = true;
+                    self.last_word_is_control = false;
+                    self.after_dot = false;
+                }
+            }
+        }
+
+        if in_template || !templates.is_empty() {
+            return Err("a string of several lines");
+        }
+        Ok(())
+    }
+}
+
+fn scan_quoted(bytes: &[u8], mut i: usize, quote: u8) -> Result<usize, &'static str> {
+    while let Some(&b) = bytes.get(i) {
+        if b == b'\\' {
+            if i + 1 >= bytes.len() {
+                return Err("a string of several lines");
+            }
+            i += 2;
+        } else if b == quote {
+            return Ok(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    Err("a string of several lines")
+}
+
+fn scan_block_comment(bytes: &[u8], mut i: usize) -> Result<usize, &'static str> {
+    while let Some(&b) = bytes.get(i) {
+        if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
+            return Ok(i + 2);
+        }
+        i += 1;
+    }
+    Err("a comment of several lines after code")
+}
+
+fn scan_regex(bytes: &[u8], mut i: usize) -> Result<usize, &'static str> {
+    let mut in_class = false;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'\\' {
+            if i + 1 >= bytes.len() {
+                return Err("a regex of several lines");
+            }
+            i += 2;
+        } else if b == b'[' && !in_class {
+            in_class = true;
+            i += 1;
+        } else if b == b']' && in_class {
+            in_class = false;
+            i += 1;
+        } else if b == b'/' && !in_class {
+            i += 1;
+            while bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
+                i += 1;
+            }
+            return Ok(i);
+        } else {
+            i += 1;
+        }
+    }
+    Err("a regex of several lines")
+}
+
+fn scan_number(bytes: &[u8], mut i: usize) -> usize {
+    while let Some(&b) = bytes.get(i) {
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b'.' {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
+fn is_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_' || b == b'$' || b >= 0x80
+}
+
+fn is_ident_continue(b: u8) -> bool {
+    is_ident_start(b) || b.is_ascii_digit()
+}
+
+fn is_regex_prefix_keyword(word: &[u8]) -> bool {
+    matches!(
+        word,
+        b"return"
+            | b"throw"
+            | b"case"
+            | b"delete"
+            | b"void"
+            | b"typeof"
+            | b"yield"
+            | b"await"
+            | b"in"
+            | b"instanceof"
+            | b"new"
+            | b"else"
+            | b"do"
+            | b"default"
+    )
 }
 
 /// The end of the declarations of every package, by which a program loads the API whatever it is made of.

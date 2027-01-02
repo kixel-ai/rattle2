@@ -1,6 +1,6 @@
 //! Read one typed item at a time. The large MIR stream never needs a JSON tree.
 use snek_json::{Event, Limits, Reader, Text};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use super::Result;
 
 #[derive(Drop)]
@@ -190,6 +190,20 @@ impl<'a, T: Read<'a>> Read<'a> for Vec<T> {
                 return Ok(items);
             }
             items.push(T::read(input, event)?);
+        }
+    }
+}
+
+impl<'a> Read<'a> for BTreeSet<String> {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        array(event)?;
+        let mut items = BTreeSet::new();
+        loop {
+            let event = input.event()?;
+            if matches!(event, Event::EndArray) {
+                return Ok(items);
+            }
+            items.insert(String::read(input, event)?);
         }
     }
 }

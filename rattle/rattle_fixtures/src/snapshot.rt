@@ -1,13 +1,14 @@
 //! Test-only canonical bytes, built against both IR implementations. Maps are ordered,
 //! integers are little endian, and each sequence carries its length.
 use rattle_ir::interface as api;
+use rattle_ir::equality::Comparison;
 use rattle_ir::layout::{Abi, Layout};
 use rattle_ir::surface::{self, Surface};
 use rattle_ir::syntax as mir;
 use rattle_ir::types::{Id, Type, Types};
 use rattle_ir::unwind::RefUnwindSafety;
 use rattle_ir::written;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub trait Emit {
     fn emit(&self, out: &mut Vec<u8>);
@@ -90,6 +91,15 @@ impl Emit for [mir::Operand; 3] {
     fn emit(&self, out: &mut Vec<u8>) {
         for value in self {
             value.emit(out);
+        }
+    }
+}
+
+impl Emit for BTreeSet<String> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.len().emit(out);
+        for name in self {
+            name.emit(out);
         }
     }
 }
@@ -424,10 +434,11 @@ variants!(api::Variance,
     1 => Self::Contravariant => (),
     2 => Self::Invariant => (),
 );
-fields!(api::Shape, derives, docs, drop, is_derived_drop, exposed, fields, c_order, generics, ghosts, has_owns, implements, is_non_exhaustive, is_send, is_sync, lifetimes, variances, reprs, variants);
+fields!(api::Equality, method_path, is_eq);
+fields!(api::Shape, derives, docs, drop, equality, is_derived_drop, exposed, fields, c_order, generics, ghosts, has_owns, implements, is_non_exhaustive, is_send, is_sync, lifetimes, variances, reprs, variants);
 fields!(api::Impl, arguments, is_bounded, method_path, module, trait_name, error, ty);
 fields!(api::Declaration, is_total, source);
-fields!(api::Interface, functions, declared, drop_trait, fn_trait, fn_mut_trait, needs_64bit, impls, imports, name, targets, types);
+fields!(api::Interface, functions, declared, drop_trait, fn_trait, fn_mut_trait, needs_64bit, private_owns, impls, imports, name, targets, types);
 variants!(surface::ValueShape,
     0 => Self::Value => (),
     1 => Self::Opaque(a) => (a),
@@ -457,7 +468,7 @@ fields!(surface::Callback, is_mut, parameters, result);
 fields!(Layout, size, align, offsets, tag, tags, untagged);
 
 /// ABI layout and shared-reference safety for each reachable concrete type.
-fn concrete(types: &mut Types<'_>, safety: &mut RefUnwindSafety<'_>, id: Id, out: &mut Vec<u8>) {
+fn concrete(api: &api::Interface, types: &mut Types<'_>, safety: &mut RefUnwindSafety<'_>, id: Id, out: &mut Vec<u8>) {
     types.name(id).emit(out);
     for abi in Abi::ALL {
         let layout = types.layout(id, abi);
@@ -467,6 +478,21 @@ fn concrete(types: &mut Types<'_>, safety: &mut RefUnwindSafety<'_>, id: Id, out
         }
     }
     safety.holds(types, id).emit(out);
+    for translate in [false, true] {
+        match Comparison::of(api, types, id, translate) {
+            Err(why) => { 0u8.emit(out); why.emit(out); }
+            Ok(Comparison::None) => 1u8.emit(out),
+            Ok(Comparison::Numbers(it)) => {
+                2u8.emit(out);
+                it.fields.emit(out);
+                it.hash.emit(out);
+            }
+            Ok(Comparison::Translated(it)) => {
+                3u8.emit(out);
+                it.emit(out);
+            }
+        }
+    }
 }
 
 pub fn snapshot(program: &mir::Program, api: &api::Interface) -> Vec<u8> {
@@ -493,7 +519,7 @@ pub fn snapshot(program: &mir::Program, api: &api::Interface) -> Vec<u8> {
         roots.push(id);
     }
     for id in roots {
-        concrete(&mut types, &mut safety, id, &mut out);
+        concrete(api, &mut types, &mut safety, id, &mut out);
     }
     for shape in api.types.values() {
         shape.value_shape(true).emit(&mut out);
@@ -516,7 +542,7 @@ pub fn snapshot(program: &mir::Program, api: &api::Interface) -> Vec<u8> {
             let id = written::intern(&mut types, ty);
             id.is_some().emit(&mut out);
             if let Some(id) = id {
-                concrete(&mut types, &mut safety, id, &mut out);
+                concrete(api, &mut types, &mut safety, id, &mut out);
             }
         }
     }

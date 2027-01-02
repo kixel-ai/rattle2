@@ -665,10 +665,16 @@ mod public {
         }
     }
 
+    impl<'a> Read<'a> for Equality {
+        fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+            Ok(record!(input, event, Self, { method_path: "method_path", is_eq: "is_eq" }))
+        }
+    }
+
     impl<'a> Read<'a> for Shape {
         fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
             Ok(
-                record!(input, event, Self, { derives: "derives", docs: "docs", drop: "drop", is_derived_drop: "is_derived_drop", exposed: "exposed", fields: "fields", c_order: "c_order", generics: "generics", ghosts: "ghosts", has_owns: "has_owns", implements: "implements", is_non_exhaustive: "is_non_exhaustive", is_send: "is_send", is_sync: "is_sync", lifetimes: "lifetimes", variances: "variances", reprs: "reprs", variants: "variants" }),
+                record!(input, event, Self, { derives: "derives", docs: "docs", drop: "drop", equality: "equality", is_derived_drop: "is_derived_drop", exposed: "exposed", fields: "fields", c_order: "c_order", generics: "generics", ghosts: "ghosts", has_owns: "has_owns", implements: "implements", is_non_exhaustive: "is_non_exhaustive", is_send: "is_send", is_sync: "is_sync", lifetimes: "lifetimes", variances: "variances", reprs: "reprs", variants: "variants" }),
             )
         }
     }
@@ -690,7 +696,7 @@ mod public {
     impl<'a> Read<'a> for Interface {
         fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
             Ok(
-                record!(input, event, Self, { functions: "functions", declared: "declared", drop_trait: "drop_trait", fn_trait: "fn_trait", fn_mut_trait: "fn_mut_trait", needs_64bit: "needs_64bit", impls: "impls", imports: "imports", name: "name", types: "types" }, targets = std::collections::BTreeMap::new()),
+                record!(input, event, Self, { functions: "functions", declared: "declared", drop_trait: "drop_trait", fn_trait: "fn_trait", fn_mut_trait: "fn_mut_trait", needs_64bit: "needs_64bit", private_owns: "private_owns", impls: "impls", imports: "imports", name: "name", types: "types" }, targets = std::collections::BTreeMap::new()),
             )
         }
     }

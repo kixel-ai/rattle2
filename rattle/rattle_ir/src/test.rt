@@ -7,21 +7,22 @@ use std::collections::BTreeMap;
 
 #[test]
 fn versions_and_structure() -> u8 {
-    if program(br#"{"schema_version":3,"program":[]}"#).is_err() {
+    if program(br#"{"schema_version":4,"program":[]}"#).is_err() {
         return 1;
     }
     for bad in [
-        r#"{"schema_version":4,"program":[]}"#,
-        r#"{"schema_version":3,"schema_version":3,"program":[]}"#,
-        r#"{"schema_version":3,"program":[],"new_contract":true}"#,
-        r#"{"schema_version":3,"program":[{"new_item":"unrecognized"}]}"#,
-        r#"{"schema_version":3,"program":[{"missing":"bad","missing":"twice"}]}"#,
+        r#"{"schema_version":3,"program":[]}"#,
+        r#"{"schema_version":5,"program":[]}"#,
+        r#"{"schema_version":4,"schema_version":4,"program":[]}"#,
+        r#"{"schema_version":4,"program":[],"new_contract":true}"#,
+        r#"{"schema_version":4,"program":[{"new_item":"unrecognized"}]}"#,
+        r#"{"schema_version":4,"program":[{"missing":"bad","missing":"twice"}]}"#,
     ] {
         if program(bad.as_bytes()).is_ok() {
             return 2;
         }
     }
-    if Package::read(br#"{"schema_version":3,"program":[]}"#).is_ok() {
+    if Package::read(br#"{"schema_version":4,"program":[]}"#).is_ok() {
         return 3;
     }
     0
@@ -83,7 +84,7 @@ fn abi_changes_offsets() -> u8 {
 #[test]
 fn render_selected() -> u8 {
     let bytes =
-        br#"{"schema_version":3,"program":[{"function":{"body":[{"return":["u8","3"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"p","parameters":[],"result":"u8","variables":[]}},{"missing":"other"}]}"#;
+        br#"{"schema_version":4,"program":[{"function":{"body":[{"return":["u8","3"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"p","parameters":[],"result":"u8","variables":[]}},{"missing":"other"}]}"#;
     let Ok(text) = crate::pkg::text(bytes, &["p".to_owned()]) else {
         return 1;
     };

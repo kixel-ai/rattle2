@@ -61,7 +61,8 @@ fn used(steps: &str) -> Result<BTreeMap<&str, String>> {
     }
     let all = definitions(steps)?;
     let mut found = BTreeMap::new();
-    let mut next = BTreeSet::from([MAKES]);
+    let mut next = BTreeSet::new();
+    next.insert(MAKES);
     while let Some(name) = next.pop_first() {
         let text = all.get(name).ok_or_else(|| format!("no `{name}`"))?;
         found.insert(name, text.clone());

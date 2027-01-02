@@ -1,7 +1,7 @@
 //! What a crate's public items ask of a caller, as a [package](crate::pkg) has it. MIR has none of this.
 
 use crate::syntax::Format;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
 /// The library's `Vec`, as MIR names it.
@@ -168,11 +168,19 @@ pub enum Variance {
 }
 
 #[derive(Clone, PartialEq, Drop)]
+pub struct Equality {
+    pub method_path: String,
+    pub is_eq: bool,
+}
+
+#[derive(Clone, PartialEq, Drop)]
 pub struct Shape {
     pub derives: Vec<String>,
     pub docs: Vec<String>,
     /// The function that drops a value and all that it holds.
     pub drop: Option<String>,
+    /// The implementation of PartialEq::eq for every lifetime of this type.
+    pub equality: Option<Equality>,
     /// Whether `Drop` came from `#[derive(Drop)]` rather than a written impl.
     pub is_derived_drop: bool,
     /// The public fields that its invariant mentions.
@@ -257,6 +265,8 @@ pub struct Interface {
     pub fn_mut_trait: String,
     /// Layout-sensitive constructs by crate, including uses folded before MIR.
     pub needs_64bit: Vec<String>,
+    /// Private types whose Owns can hide an invariant.
+    pub private_owns: BTreeSet<String>,
     pub impls: Vec<Impl>,
     /// The functions that one of our crates only declares, in a foreign Rattle block. Whoever defines one is a stranger to that
     /// crate, whose proof takes the contract as given. MIR has the definition, by the path that [`declared`] gives.

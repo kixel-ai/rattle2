@@ -258,13 +258,15 @@ impl Sites {
     fn body(&mut self, all: &[wire::Statement]) -> Result<Vec<Statement>> {
         let mut body = Vec::with_capacity(all.len());
         for statement in all {
-            body.push(self.statement(statement)?);
+            self.append(&mut body, statement)?;
         }
         Ok(body)
     }
 
-    fn statement(&mut self, it: &wire::Statement) -> Result<Statement> {
-        Ok(match it {
+    // Append directly so every fallible read in a nested body can return
+    // just a fault, without reserving space for a whole statement.
+    fn append(&mut self, body: &mut Vec<Statement>, it: &wire::Statement) -> Result<()> {
+        body.push(match it {
             wire::Statement::Assign(local, it) => Statement::Assign(*local, self.rvalue(it)?),
             wire::Statement::Store(to, it) => Statement::Store(place(to)?, operand(it)?),
             wire::Statement::Call(local, of, all) => {
@@ -301,20 +303,25 @@ impl Sites {
                 self.constant()
                     .ok_or_else(|| damaged("site index overflow"))?,
             ),
-            wire::Statement::WithWitness(it) => Statement::WithWitness(Box::new(Opened {
-                id: self.open().ok_or_else(|| damaged("site index overflow"))?,
-                table: operand(&it.table)?,
-                trait_name: it.trait_name.to_owned(),
-                witness: it.witness,
-                terms: each(&it.terms, term)?,
-                variables: (it.first, types(&it.variables)?),
-                body: self.body(&it.body)?,
-            })),
+            wire::Statement::WithWitness(it) => Statement::WithWitness(self.opened(it)?),
             wire::Statement::Label(_) => return refused("a coroutine"),
             wire::Statement::Abort(_) => Statement::Abort,
             wire::Statement::Unreachable => Statement::Unreachable,
             wire::Statement::Vector(local, it) => Statement::Vector(*local, self.vector(it)?),
-        })
+        });
+        Ok(())
+    }
+
+    fn opened(&mut self, it: &wire::Opened) -> Result<Box<Opened>> {
+        Ok(Box::new(Opened {
+            id: self.open().ok_or_else(|| damaged("site index overflow"))?,
+            table: operand(&it.table)?,
+            trait_name: it.trait_name.to_owned(),
+            witness: it.witness,
+            terms: each(&it.terms, term)?,
+            variables: (it.first, types(&it.variables)?),
+            body: self.body(&it.body)?,
+        }))
     }
 
     fn vector(&mut self, it: &wire::Vector) -> Result<Vector> {

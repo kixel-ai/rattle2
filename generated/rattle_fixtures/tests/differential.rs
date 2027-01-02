@@ -273,3 +273,43 @@ fn modules_and_stdlib() {
     assert!(rattle_ir::stdlib::digest(&broken).is_err());
     assert!(rattle_fixtures::replay(format!("d{broken}").as_bytes()).is_empty());
 }
+
+#[test]
+fn schema_requires_private_ownership_and_equality() {
+    use serde_json::Value;
+    let json = proof::json(Path::new("../../rattle/boundary")).unwrap();
+    let mut small: Value = serde_json::from_slice(&json).unwrap();
+    let name = "boundary::direct::Stride";
+    small["program"] = serde_json::json!([]);
+    let api = &mut small["interface"];
+    api["types"] = serde_json::json!({name: api["types"][name]});
+    assert_eq!(api["types"][name]["equality"]["is_eq"], true);
+    let bytes = serde_json::to_vec(&small).unwrap();
+    let pkg = Package::read(&bytes).unwrap();
+    agree(Path::new(name), &[&b"p"[..], &bytes].concat(), &pkg);
+
+    for (pointer, field) in [
+        ("/interface", "private_owns"),
+        ("/interface/types/boundary::direct::Stride", "equality"),
+        (
+            "/interface/types/boundary::direct::Stride/equality",
+            "is_eq",
+        ),
+        (
+            "/interface/types/boundary::direct::Stride/equality",
+            "method_path",
+        ),
+    ] {
+        let mut changed = small.clone();
+        changed
+            .pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .unwrap();
+        let bytes = serde_json::to_vec(&changed).unwrap();
+        assert!(Package::read(&bytes).is_err());
+        assert!(rattle_fixtures::replay(&[&b"p"[..], &bytes].concat()).is_empty());
+    }
+}

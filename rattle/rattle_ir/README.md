@@ -7,7 +7,7 @@
 | Agreement with the Rust reader on committed packages and MIR fixtures | **Tested** by the [differential suite](../../generated/rattle_fixtures/tests/differential.rs) using the [same structural observer](../rattle_fixtures/src/snapshot.rt) on each implementation. |
 <!-- /proven -->
 
-The caller supplies the [hash record and every sibling](src/proof.rt), the compressed bytes and an output buffer. `proof::committed` checks the entire sibling set. `proof::unpack` decompresses into the buffer and verifies the digest over the JSON. A digest identifies bytes. It grants no proof standing. [Package::read](src/pkg.rt) reads schema 3 and returns syntax and a public interface only. The Rust reader remains in use for production loads.
+The caller supplies the [hash record and every sibling](src/proof.rt), the compressed bytes and an output buffer. `proof::committed` checks the entire sibling set. `proof::unpack` decompresses into the buffer and verifies the digest over the JSON. A digest identifies bytes. It grants no proof standing. [Package::read](src/pkg.rt) reads schema 4 and returns syntax and a public interface only. The Rust reader remains in use for production loads.
 
 Use `pkg::program` for bare program output and `pkg::hosted` for compiler packages with forwarding shims. Each consumes a single wire item at a time. `pkg::text` retains the wire form to render all MIR or selected functions with the types they name. [parse::parse](src/parse.rt) reads hand-written MIR. Unsupported constructs inside a function body stay as a refusal on that function. A caller reaching it must propagate the refusal.
 
@@ -15,7 +15,7 @@ As with the Rust IR, use trusted compiler artifacts and fixtures. Allocation can
 
 ## Checking agreement
 
-Run `cargo test --release -p rattle_fixtures -- --nocapture` in the development shell with the committed packages in the local MIR store. A missing package fails the test. The comparisons cover AST structure, interface records, printable MIR, public surfaces, written signatures and shared-reference unwind safety. Layout uses all three [ABI classes](src/layout.rt). Wide covers x86-64, ARM64 and s390x, Narrow4 covers i686 and Narrow8 covers wasm32 and ARM. The comparison tests sizes, alignment, offsets and tags. It does not execute code on those target machines or compare byte encodings.
+Run `cargo test --release -p rattle_fixtures -- --nocapture` in the development shell with the committed packages in the local MIR store. A missing package fails the test. The comparisons cover AST structure, interface records, printable MIR, public surfaces, numeric and translated equality, written signatures and shared-reference unwind safety. Layout uses all three [ABI classes](src/layout.rt). Wide covers x86-64, ARM64 and s390x, Narrow4 covers i686 and Narrow8 covers wasm32 and ARM. The comparison tests sizes, alignment, offsets and tags. It does not execute code on those target machines or compare byte encodings.
 
 ## Compiler package benchmark
 

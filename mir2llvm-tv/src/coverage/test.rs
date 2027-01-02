@@ -64,3 +64,33 @@ fn only_the_repository_gate_has_exemptions() {
         assert!(parse(key, &snek).is_err_and(|it| it.contains("own gate")));
     }
 }
+
+#[test]
+fn walks_keep_to_the_share_of_cores() {
+    let jobs = |set: &[(&str, &str)]| {
+        walk_jobs_for(128, |name| {
+            let found = set.iter().find(|it| it.0 == name);
+            found.map(|it| it.1.into())
+        })
+    };
+    assert_eq!(jobs(&[]), Ok(128));
+    assert_eq!(jobs(&[("QUEST_WORKERS", "10")]), Ok(10));
+    assert_eq!(jobs(&[("QUEST_WORKERS", "256")]), Ok(128));
+    assert_eq!(
+        jobs(&[("QUEST_WORKERS", "10"), ("CARGO_BUILD_JOBS", "6")]),
+        Ok(6)
+    );
+    // Someone who says how many gets that many.
+    assert_eq!(
+        jobs(&[("QUEST_WORKERS", "10"), ("SNEK_JOBS", "24")]),
+        Ok(24)
+    );
+    for (name, value) in [
+        ("QUEST_WORKERS", "0"),
+        ("CARGO_BUILD_JOBS", "many"),
+        ("SNEK_JOBS", ""),
+    ] {
+        let why = jobs(&[(name, value)]).unwrap_err();
+        assert!(why.contains(name), "{why}");
+    }
+}

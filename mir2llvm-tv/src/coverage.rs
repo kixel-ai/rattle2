@@ -5,6 +5,7 @@ use crate::verdict::{self, Kind, Verdict};
 use mir2llvm::{NativeTarget, Target};
 use rattle_ir::pkg::Package;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -356,6 +357,32 @@ pub struct Run<'a> {
     pub walk_jobs: usize,
     /// Explicit job count only. Without one the solver race uses its own defaults.
     pub solver_jobs: Option<NonZeroUsize>,
+}
+
+/// How many crates to walk at once: a core each, but no more than `QUEST_WORKERS` or `CARGO_BUILD_JOBS`. Each walk holds the terms of
+/// its crate, so this bounds the memory too. An explicit `SNEK_JOBS` outranks them, as in `snek tv`.
+pub fn walk_jobs() -> Result<usize> {
+    let available = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    walk_jobs_for(available, |name| std::env::var_os(name))
+}
+
+fn walk_jobs_for(available: usize, value: impl Fn(&str) -> Option<OsString>) -> Result<usize> {
+    let jobs = |name: &str| {
+        let Some(it) = value(name) else {
+            return Ok(None);
+        };
+        let number = it
+            .to_str()
+            .and_then(|it| it.trim().parse::<NonZeroUsize>().ok());
+        number
+            .map(|it| Some(it.get()))
+            .ok_or_else(|| format!("{name} is not a positive number: {}", it.display()))
+    };
+    if let Some(explicit) = jobs("SNEK_JOBS")? {
+        return Ok(explicit);
+    }
+    let shares = [jobs("QUEST_WORKERS")?, jobs("CARGO_BUILD_JOBS")?];
+    Ok(shares.into_iter().flatten().fold(available, usize::min))
 }
 
 #[cfg(test)]

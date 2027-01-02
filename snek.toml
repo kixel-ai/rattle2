@@ -14,7 +14,7 @@ skipped = ["rattle/corpus"]
 
 # The Rattle that proves all of them, by its commit in https://github.com/kixel-ai/rattle.
 [rattle]
-commit = "33285e071de3e331ab66eb60e43e13c79de45b98"
+commit = "0944fcab17ab7c394380f1c226e29b43b68deabc"
 
 # For each host, the compiler of that commit, and the bundle of it with its logic and standard library, checked and proven there.
 # `just stdlib` builds the bundles of x86-64 Linux and macOS, and `just packages` and then `just stdlib-arm64` the ARM64 Linux one.

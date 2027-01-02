@@ -11,6 +11,9 @@ mod web;
 #[path = "hosted/translate.rs"]
 mod hosted;
 
+#[path = "programs/probe.rs"]
+mod probe;
+
 use mir2llvm::library::check_axioms;
 use mir2llvm::node::{Addon, Host};
 use mir2llvm::python::Abi;

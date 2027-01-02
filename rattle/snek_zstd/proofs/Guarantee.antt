@@ -1,0 +1,2 @@
+-- Every function is under #![never_panics] and Allows.no_more, including the replay driver.
+pub from Rattle.core.specs.Lemmas.Auto use with_powers as default_tactic

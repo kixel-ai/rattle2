@@ -1,0 +1,88 @@
+//! RFC 8878 has forward, little-endian table descriptions and backwards entropy streams.
+use crate::Error;
+use crate::Error::{Invalid, Truncated};
+
+pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
+    if n > src.len() {
+        return Err(Truncated);
+    }
+    let (part, rest) = src.split_at(n);
+    *src = rest;
+    Ok(part)
+}
+
+pub fn byte(src: &mut &[u8]) -> Result<u8, Error> {
+    let Some((&b, rest)) = src.split_first() else {
+        return Err(Truncated);
+    };
+    *src = rest;
+    Ok(b)
+}
+
+pub fn number(src: &mut &[u8], n: usize) -> Result<usize, Error> {
+    if n > 8 {
+        return Err(Invalid);
+    }
+    let mut buf = [0u8; 8];
+    let data = take(src, n)?;
+    if data.len() > 8 {
+        return Err(Invalid);
+    }
+    buf[..data.len()].copy_from_slice(data);
+    usize::try_from(u64::from_le_bytes(buf)).map_err(|_| Invalid)
+}
+
+/// Fetch up to 32 bits in little-endian order, padding the high end for lookahead.
+#[inline(always)]
+pub fn peek(src: &[u8], pos: usize, n: usize) -> Result<usize, Error> {
+    if n > 32 {
+        return Err(Invalid);
+    }
+    let at = pos / 8;
+    let mut word = 0u64;
+    if at <= src.len() && src.len() - at >= 8 {
+        word = u64::from_le_bytes(core::slice::copy_chunk_at(src, at));
+    } else {
+        for i in 0..5 {
+            if let Some(&b) = src.get(at + i) {
+                word |= (b as u64) << (8 * i);
+            }
+        }
+    }
+    let val = (word >> (pos % 8)) & ((1u64 << n) - 1);
+    usize::try_from(val).map_err(|_| Invalid)
+}
+
+pub fn log2(n: usize) -> Result<usize, Error> {
+    if n == 0 {
+        return Err(Invalid);
+    }
+    Ok(
+        (u64::BITS - 1)
+            .checked_sub((n as u64).leading_zeros())
+            .ok_or(Invalid)? as usize,
+    )
+}
+
+#[derive(Drop)]
+pub struct Reverse<'a> {
+    pub src: &'a [u8],
+    pub left: usize,
+}
+
+impl<'a> Reverse<'a> {
+    pub fn new(src: &'a [u8]) -> Result<Self, Error> {
+        let (&last, tail) = src.split_last().ok_or(Truncated)?;
+        let bits = tail.len().checked_mul(8).ok_or(Invalid)?;
+        Ok(Self {
+            src,
+            left: bits.checked_add(log2(last as usize)?).ok_or(Invalid)?,
+        })
+    }
+
+    #[inline(always)]
+    pub fn read(&mut self, count: usize) -> Result<usize, Error> {
+        self.left = self.left.checked_sub(count).ok_or(Truncated)?;
+        peek(self.src, self.left, count)
+    }
+}

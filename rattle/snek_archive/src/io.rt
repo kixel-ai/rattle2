@@ -1,0 +1,76 @@
+//! Cursors shared by the archive and framing codecs.
+use crate::Error;
+use crate::Error::{Invalid, Limit, Truncated};
+
+pub fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8], Error> {
+    if n > src.len() {
+        return Err(Truncated);
+    }
+    let (head, rest) = src.split_at(n);
+    *src = rest;
+    Ok(head)
+}
+
+pub fn byte(src: &mut &[u8]) -> Result<u8, Error> {
+    let Some((&b, rest)) = src.split_first() else {
+        return Err(Truncated);
+    };
+    *src = rest;
+    Ok(b)
+}
+
+pub fn le(src: &mut &[u8], n: usize) -> Result<usize, Error> {
+    if n > 4 {
+        return Err(Invalid);
+    }
+    let mut value = 0usize;
+    for i in 0..n {
+        value |= (byte(src)? as usize) << (8 * i);
+    }
+    Ok(value)
+}
+
+#[derive(Drop)]
+pub struct Out<'a> {
+    pub dst: &'a mut [u8],
+    pub at: usize,
+}
+
+impl Out<'_> {
+    pub fn put(&mut self, b: u8) -> Result<(), Error> {
+        if self.at >= self.dst.len() {
+            return Err(Limit);
+        }
+        self.dst[self.at] = b;
+        self.at += 1;
+        Ok(())
+    }
+
+    pub fn bytes(&mut self, data: &[u8]) -> Result<(), Error> {
+        let at = self.at;
+        if at > self.dst.len() || data.len() > self.dst.len() - at {
+            return Err(Limit);
+        }
+        let end = at + data.len();
+        self.dst[at..end].copy_from_slice(data);
+        self.at = end;
+        Ok(())
+    }
+
+    pub fn le(&mut self, n: usize, width: usize) -> Result<(), Error> {
+        if width > 4 || width == 0 || (n >> (8 * (width - 1))) > 255 {
+            return Err(Limit);
+        }
+        self.bytes(&(n as u64).to_le_bytes()[..width])
+    }
+
+    pub fn zeros(&mut self, n: usize) -> Result<(), Error> {
+        let at = self.at;
+        if at > self.dst.len() || n > self.dst.len() - at {
+            return Err(Limit);
+        }
+        self.dst[at..at + n].fill(0);
+        self.at = at + n;
+        Ok(())
+    }
+}

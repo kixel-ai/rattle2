@@ -1,0 +1,23 @@
+deps = []
+
+[rs]
+targets = ["host"]
+no-interp-reason = "Mutable caller buffers and entry directories are exercised through replay."
+exports = [
+  "snek_archive::replay",
+  "snek_archive::base64::encode",
+  "snek_archive::base64::decode",
+  "snek_archive::sha1::sha1",
+  "snek_archive::semver::compare",
+  "snek_archive::semver::satisfies",
+  "snek_archive::maven_xml::read",
+  "snek_archive::framing::gzip",
+  "snek_archive::framing::gunzip",
+  "snek_archive::framing::zlib",
+  "snek_archive::framing::unzlib",
+  "snek_archive::tar::tar",
+  "snek_archive::tar::untar",
+  "snek_archive::zip::zip",
+  "snek_archive::zip::unzip",
+]
+interpreted = ["snek_archive::replay"]

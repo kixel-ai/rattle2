@@ -1,0 +1,390 @@
+//! SemVer 2.0 precedence and Cargo's comma-separated version requirements.
+use crate::Error;
+use crate::Error::Version as Bad;
+
+#[derive(Clone, Copy)]
+pub struct Version<'a> {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pub pre: &'a [u8],
+    pub build: &'a [u8],
+}
+
+fn eat(text: &mut &[u8], ch: u8) -> bool {
+    if let Some((&b, rest)) = text.split_first() {
+        if b == ch {
+            *text = rest;
+            return true;
+        }
+    }
+    false
+}
+
+fn spaces(text: &mut &[u8]) {
+    while eat(text, b' ') {}
+}
+
+fn number(text: &mut &[u8]) -> Result<u64, Error> {
+    let start = *text;
+    let mut n = 0u64;
+    while let Some((&b, rest)) = text.split_first() {
+        if !b.is_ascii_digit() {
+            break;
+        }
+        n = n
+            .checked_mul(10)
+            .ok_or(Bad)?
+            .checked_add((b % 16) as u64)
+            .ok_or(Bad)?;
+        *text = rest;
+    }
+    if text.len() == start.len()
+        || (start.first() == Some(&b'0') && text.len().saturating_add(1) != start.len())
+    {
+        return Err(Bad);
+    }
+    Ok(n)
+}
+
+fn identifiers<'a>(text: &mut &'a [u8], marker: u8) -> Result<&'a [u8], Error> {
+    if !eat(text, marker) {
+        return Ok(&[]);
+    }
+    let start = *text;
+    loop {
+        let id = *text;
+        let mut numeric = true;
+        while let Some((&b, rest)) = text.split_first() {
+            if !b.is_ascii_alphanumeric() && b != b'-' {
+                break;
+            }
+            if !b.is_ascii_digit() {
+                numeric = false;
+            }
+            *text = rest;
+        }
+        let len = id.len().checked_sub(text.len()).ok_or(Bad)?;
+        if len == 0 || (marker == b'-' && numeric && len > 1 && id.first() == Some(&b'0')) {
+            return Err(Bad);
+        }
+        if !eat(text, b'.') {
+            break;
+        }
+    }
+    start
+        .get(..start.len().saturating_sub(text.len()))
+        .ok_or(Bad)
+}
+
+pub fn parse(mut text: &[u8]) -> Result<Version<'_>, Error> {
+    let major = number(&mut text)?;
+    if !eat(&mut text, b'.') {
+        return Err(Bad);
+    }
+    let minor = number(&mut text)?;
+    if !eat(&mut text, b'.') {
+        return Err(Bad);
+    }
+    let patch = number(&mut text)?;
+    let pre = identifiers(&mut text, b'-')?;
+    let build = identifiers(&mut text, b'+')?;
+    if !text.is_empty() {
+        return Err(Bad);
+    }
+    Ok(Version {
+        major,
+        minor,
+        patch,
+        pre,
+        build,
+    })
+}
+
+fn part<'a>(src: &mut &'a [u8]) -> (&'a [u8], bool) {
+    let all = *src;
+    let mut numeric = true;
+    for i in 0..all.len() {
+        if all[i] == b'.' {
+            *src = &all[i + 1..];
+            return (&all[..i], numeric);
+        }
+        if !all[i].is_ascii_digit() {
+            numeric = false;
+        }
+    }
+    *src = &[];
+    (all, numeric)
+}
+
+fn cmp(a: u64, b: u64) -> i8 {
+    if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        0
+    }
+}
+
+fn prerelease(mut a: &[u8], mut b: &[u8]) -> i8 {
+    if a.is_empty() {
+        return if b.is_empty() { 0 } else { 1 };
+    }
+    if b.is_empty() {
+        return -1;
+    }
+    while !a.is_empty() && !b.is_empty() {
+        let (x, nx) = part(&mut a);
+        let (y, ny) = part(&mut b);
+        if nx != ny {
+            return if nx { -1 } else { 1 };
+        }
+        if nx && x.len() != y.len() {
+            return cmp(x.len() as u64, y.len() as u64);
+        }
+        if x != y {
+            return if x < y { -1 } else { 1 };
+        }
+    }
+    cmp(a.len() as u64, b.len() as u64)
+}
+
+fn core(a: Version<'_>, b: Version<'_>, fields: usize) -> i8 {
+    if a.major != b.major {
+        return cmp(a.major, b.major);
+    }
+    if fields >= 2 && a.minor != b.minor {
+        return cmp(a.minor, b.minor);
+    }
+    if fields == 3 {
+        return cmp(a.patch, b.patch);
+    }
+    0
+}
+
+/// Build identifiers do not affect SemVer precedence.
+pub fn compare(a: &[u8], b: &[u8]) -> Result<i8, Error> {
+    let x = parse(a)?;
+    let y = parse(b)?;
+    let order = core(x, y, 3);
+    Ok(if order != 0 {
+        order
+    } else {
+        prerelease(x.pre, y.pre)
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum Op {
+    Eq,
+    Wildcard,
+    Gt,
+    Ge,
+    Lt,
+    Le,
+    Caret,
+    Tilde,
+}
+
+fn wildcard(text: &mut &[u8]) -> bool {
+    eat(text, b'*') || eat(text, b'x') || eat(text, b'X')
+}
+
+#[derive(Clone, Copy)]
+pub struct Comparator<'a> {
+    pub op: Op,
+    pub fields: usize,
+    pub version: Version<'a>,
+}
+
+fn comparator<'a>(text: &mut &'a [u8]) -> Result<Comparator<'a>, Error> {
+    let mut explicit = true;
+    let mut op = if eat(text, b'=') {
+        Op::Eq
+    } else if eat(text, b'>') {
+        if eat(text, b'=') { Op::Ge } else { Op::Gt }
+    } else if eat(text, b'<') {
+        if eat(text, b'=') { Op::Le } else { Op::Lt }
+    } else if eat(text, b'~') {
+        Op::Tilde
+    } else {
+        explicit = eat(text, b'^');
+        Op::Caret
+    };
+    spaces(text);
+    let major = number(text)?;
+    let mut minor = 0;
+    let mut patch = 0;
+    let mut fields = 1;
+    if eat(text, b'.') {
+        let any = wildcard(text);
+        if !any {
+            minor = number(text)?;
+            fields = 2;
+        }
+        if eat(text, b'.') {
+            if wildcard(text) {
+                if !explicit {
+                    op = Op::Wildcard;
+                }
+            } else {
+                if any {
+                    return Err(Bad);
+                }
+                patch = number(text)?;
+                fields = 3;
+            }
+        }
+        if any && !explicit {
+            op = Op::Wildcard;
+        }
+    }
+    let pre = if fields == 3 {
+        identifiers(text, b'-')?
+    } else {
+        &[]
+    };
+    let build = if fields == 3 {
+        identifiers(text, b'+')?
+    } else {
+        &[]
+    };
+    Ok(Comparator {
+        op,
+        fields,
+        version: Version {
+            major,
+            minor,
+            patch,
+            pre,
+            build,
+        },
+    })
+}
+
+impl Comparator<'_> {
+    fn accepts(self, v: Version<'_>) -> bool {
+        let r = self.version;
+        let order = core(v, r, self.fields);
+        let pre = prerelease(v.pre, r.pre);
+        let exact = order == 0 && pre == 0;
+        let less = order < 0 || (order == 0 && self.fields == 3 && pre < 0);
+        let more = order > 0 || (order == 0 && self.fields == 3 && pre > 0);
+        match self.op {
+            Op::Eq | Op::Wildcard => exact,
+            Op::Gt => more,
+            Op::Ge => exact || more,
+            Op::Lt => less,
+            Op::Le => exact || less,
+            Op::Tilde => v.major == r.major
+                && (self.fields == 1 || v.minor == r.minor)
+                && (exact || more),
+            Op::Caret => {
+                if v.major != r.major {
+                    return false;
+                }
+                if self.fields == 1 {
+                    return true;
+                }
+                if r.major == 0 && v.minor != r.minor {
+                    return false;
+                }
+                if self.fields == 2 {
+                    return v.minor >= r.minor;
+                }
+                if r.major == 0 && r.minor == 0 && v.patch != r.patch {
+                    return false;
+                }
+                exact || more
+            }
+        }
+    }
+}
+
+/// Retains a validated requirement by borrowing its spelling, without allocating a comparator list.
+#[derive(Clone, Copy)]
+pub struct VersionReq<'a> {
+    text: &'a [u8],
+}
+
+impl<'a> VersionReq<'a> {
+    pub fn parse(text: &'a [u8]) -> Result<Self, Error> {
+        evaluate(text, None)?;
+        Ok(Self { text })
+    }
+
+    pub fn comparators(self) -> Comparators<'a> {
+        Comparators { rest: self.text }
+    }
+
+    pub fn matches(self, v: Version<'_>) -> Result<bool, Error> {
+        evaluate(self.text, Some(v))
+    }
+}
+
+#[derive(Drop)]
+pub struct Comparators<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Comparators<'a> {
+    /// One, two or three fields identify which components were specified.
+    /// A bare wildcard yields no comparators, as in Cargo.
+    pub fn next(&mut self) -> Result<Option<Comparator<'a>>, Error> {
+        let mut rest = self.rest;
+        spaces(&mut rest);
+        if rest.is_empty() || wildcard(&mut rest) {
+            self.rest = &[];
+            return Ok(None);
+        }
+        let c = comparator(&mut rest)?;
+        spaces(&mut rest);
+        if !rest.is_empty() && !eat(&mut rest, b',') {
+            return Err(Bad);
+        }
+        self.rest = rest;
+        Ok(Some(c))
+    }
+}
+
+fn evaluate(mut text: &[u8], candidate: Option<Version<'_>>) -> Result<bool, Error> {
+    spaces(&mut text);
+    let mut matches = true;
+    let mut allowed = true;
+    if let Some(v) = candidate {
+        allowed = v.pre.is_empty();
+    }
+    if wildcard(&mut text) {
+        spaces(&mut text);
+        if !text.is_empty() {
+            return Err(Bad);
+        }
+        return Ok(allowed);
+    }
+    // Cargo's semver crate permits at most 32 comma-separated comparators.
+    for _ in 0..32 {
+        let c = comparator(&mut text)?;
+        if let Some(v) = candidate {
+            if !c.accepts(v) {
+                matches = false;
+            }
+            if !c.version.pre.is_empty() && core(v, c.version, 3) == 0 {
+                allowed = true;
+            }
+        }
+        spaces(&mut text);
+        if text.is_empty() {
+            return Ok(matches && allowed);
+        }
+        if !eat(&mut text, b',') {
+            return Err(Bad);
+        }
+        spaces(&mut text);
+    }
+    Err(Bad)
+}
+
+pub fn satisfies(req: &[u8], version: &[u8]) -> Result<bool, Error> {
+    evaluate(req, Some(parse(version)?))
+}

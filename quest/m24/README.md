@@ -56,7 +56,7 @@ Decided 2027-01-01 (maintainer + orchestrator, `/quest-plan` self-hosting `snek`
   3. [`hosted-windows-x64-runtime.md`](/quest/m24/hosted-windows-x64-runtime.md) (`[M]`, `Waiting` on `kixel-ai/rattle#236`, `#237`) — `x86_64-windows` hosted runtime (`hosted_win.c`) for native `snek.exe`.
 - **Wave 1 — Pure proven Rattle foundation crates (ready):**
   4. [JSON](/rattle/snek_json/) and [TOML](/rattle/snek_toml/)
-  5. [`rattle-zstd-and-archive-crates.md`](/quest/m24/rattle-zstd-and-archive-crates.md) (`[M]`, ready)
+  5. [zstd](/rattle/snek_zstd/) and [archives](/rattle/snek_archive/)
   6. [`rattle-snek-manifest-and-cli-core.md`](/quest/m24/rattle-snek-manifest-and-cli-core.md) (`[S]`)
 - **Wave 2 — Pure proven Rattle IR, lowering, semver, and TS:**
   7. [`rattle-ir-and-fixtures.md`](/quest/m24/rattle-ir-and-fixtures.md) (`[M]`)

@@ -27,10 +27,6 @@ Implementation steps:
      - Benchmark `rattle_ir` parsing the 160 MB `compiler/cli/rattle` package JSON against Rust `rattle-ir`'s recorded 1.21s baseline ([`quest/m19/README.md`](/quest/m19/README.md#plan)) and fix any algorithmic regression before landing.
      - Run `just fix`, `just docs`, and `nix develop --command quest gate just ci`.
 
-## Required
-
-- [Implement proven native-Rattle snek_zstd and snek_archive crates](/quest/m24/rattle-zstd-and-archive-crates.md) - provides `rattle/snek_zstd` for `.rpkg.zst` decompression
-
 ## Related
 
 - [Port rattle-lower to proven native Rattle](/quest/m24/rattle-lower.md) - primary downstream consumer of `rattle/rattle_ir`

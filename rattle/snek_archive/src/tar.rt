@@ -1,0 +1,398 @@
+//! POSIX ustar with per-file PAX paths. Never follow or materialize links or special files.
+use crate::entries::{Entry, check, find, finish, validate};
+use crate::io::{Out, take};
+use crate::Error;
+use crate::Error::{Checksum, Invalid, Limit, Path, Unsupported};
+
+fn zero(bytes: &[u8]) -> bool {
+    for &b in bytes {
+        if b != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn field(bytes: &[u8]) -> Result<&[u8], Error> {
+    for i in 0..bytes.len() {
+        if bytes[i] == 0 {
+            if !zero(&bytes[i..]) {
+                return Err(Invalid);
+            }
+            return Ok(&bytes[..i]);
+        }
+    }
+    Ok(bytes)
+}
+
+fn octal(bytes: &[u8]) -> Result<usize, Error> {
+    let mut n = 0usize;
+    let mut found = false;
+    let mut ended = false;
+    for &b in bytes {
+        if b == 0 || b == 32 {
+            if found || b == 0 {
+                ended = true;
+            }
+        } else {
+            if ended || b < 48 || b > 55 {
+                return Err(Invalid);
+            }
+            n = n
+                .checked_mul(8)
+                .ok_or(Limit)?
+                .checked_add((b % 8) as usize)
+                .ok_or(Limit)?;
+            found = true;
+        }
+    }
+    if !found {
+        return Err(Invalid);
+    }
+    Ok(n)
+}
+
+fn checksum(block: &[u8]) -> usize {
+    let mut sum = 0usize;
+    for i in 0..block.len() {
+        sum = sum.wrapping_add(if i >= 148 && i < 156 {
+            32
+        } else {
+            block[i] as usize
+        });
+    }
+    sum
+}
+
+fn padding(size: usize) -> usize {
+    (512 - size % 512) % 512
+}
+
+fn pax(mut data: &[u8], global: bool) -> Result<Option<&[u8]>, Error> {
+    let mut path = None;
+    while !data.is_empty() {
+        let mut size = 0usize;
+        let mut prefix = 0usize;
+        for &b in data {
+            if b == 32 {
+                break;
+            }
+            if b < 48 || b > 57 {
+                return Err(Invalid);
+            }
+            size = size
+                .checked_mul(10)
+                .ok_or(Limit)?
+                .checked_add((b - 48) as usize)
+                .ok_or(Limit)?;
+            prefix = prefix.checked_add(1).ok_or(Invalid)?;
+        }
+        let record = take(&mut data, size)?;
+        if size == 0 || prefix >= record.len() || record[prefix] != 32 || !record.ends_with(b"\n") {
+            return Err(Invalid);
+        }
+        let pair = record.get(prefix + 1..size - 1).ok_or(Invalid)?;
+        if pair.starts_with(b"comment=") {
+            continue;
+        }
+        if global {
+            return Err(Unsupported);
+        }
+        if pair.starts_with(b"path=") {
+            if path.is_some() {
+                return Err(Invalid);
+            }
+            let value = pair.get(5..).ok_or(Invalid)?;
+            validate(value)?;
+            path = Some(value);
+        } else if !pair.starts_with(b"mtime=")
+            && !pair.starts_with(b"atime=")
+            && !pair.starts_with(b"ctime=")
+            && !pair.starts_with(b"uid=")
+            && !pair.starts_with(b"gid=")
+            && !pair.starts_with(b"uname=")
+            && !pair.starts_with(b"gname=")
+        {
+            return Err(Unsupported);
+        }
+    }
+    Ok(path)
+}
+
+// A hard link contributes the target's full size to the logical byte limit.
+// Keep one physical copy. No filesystem link or external target is ever needed.
+fn resolve(bytes: &[u8], slots: &mut [Entry]) -> Result<(), Error> {
+    let mut room = bytes.len();
+    for i in 0..slots.len() {
+        let entry = slots[i];
+        room = room.checked_sub(entry.path(bytes)?.len()).ok_or(Limit)?;
+        if entry.hard_link {
+            let target = find(bytes, slots, entry.body(bytes)?)?;
+            if target.start >= entry.start
+                || target.hard_link
+                || target.path(bytes)?.ends_with(b"/")
+                || target.mode != entry.mode
+            {
+                return Err(Path);
+            }
+            slots[i].data = target.data;
+            slots[i].end = target.end;
+        }
+        room = room.checked_sub(slots[i].body(bytes)?.len()).ok_or(Limit)?;
+    }
+    Ok(())
+}
+
+fn long_value(data: &[u8]) -> Result<&[u8], Error> {
+    if !data.ends_with(&[0]) {
+        return Err(Invalid);
+    }
+    let value = field(data)?;
+    validate(value)?;
+    Ok(value)
+}
+
+pub fn untar(mut src: &[u8], dst: &mut [u8], slots: &mut [Entry]) -> Result<usize, Error> {
+    let mut reader = Reader::new();
+    loop {
+        let n = reader.entry(src, dst, slots)?;
+        if n == 0 {
+            return reader.finish(src, dst, slots);
+        }
+        take(&mut src, n)?;
+    }
+}
+
+/// Consume one complete entry and its optional extended header at a time.
+/// Retain the same byte and slot buffers until finish validates the archive.
+#[derive(Drop)]
+pub struct Reader {
+    at: usize,
+    count: usize,
+}
+
+impl Reader {
+    pub fn new() -> Self {
+        Self { at: 0, count: 0 }
+    }
+
+    /// Return the input length consumed, zero at the first trailer block.
+    /// A partial entry can be resubmitted from its start after Truncated.
+    pub fn entry(
+        &mut self,
+        mut src: &[u8],
+        dst: &mut [u8],
+        slots: &mut [Entry],
+    ) -> Result<usize, Error> {
+        let before = src.len();
+        let mut out = Out { dst, at: self.at };
+        let mut extended = false;
+        let mut path = None;
+        let mut link = None;
+        loop {
+            let block = take(&mut src, 512)?;
+            if block.len() != 512 {
+                return Err(Invalid);
+            }
+            if zero(block) {
+                if extended || link.is_some() {
+                    return Err(Invalid);
+                }
+                return Ok(0);
+            }
+            if checksum(block) != octal(&block[148..156])? {
+                return Err(Checksum);
+            }
+            let posix = &block[257..265] == &b"ustar\x0000"[..];
+            if !posix && &block[257..265] != &b"ustar  \x00"[..] {
+                return Err(Unsupported);
+            }
+            let n = octal(&block[124..136])?;
+            let data = take(&mut src, n)?;
+            if !zero(take(&mut src, padding(n))?) {
+                return Err(Invalid);
+            }
+            let kind = block[156];
+            // Extension headers are metadata. Their own names are never extracted.
+            if kind == b'g' {
+                if extended || link.is_some() {
+                    return Err(Invalid);
+                }
+                pax(data, true)?;
+                return before.checked_sub(src.len()).ok_or(Invalid);
+            }
+            if kind == b'x' || kind == b'L' {
+                if extended {
+                    return Err(Invalid);
+                }
+                path = if kind == b'x' {
+                    pax(data, false)?
+                } else {
+                    Some(long_value(data)?)
+                };
+                extended = true;
+                continue;
+            }
+            if kind == b'K' {
+                if link.is_some() {
+                    return Err(Invalid);
+                }
+                link = Some(long_value(data)?);
+                continue;
+            }
+            if kind != 0 && kind != b'0' && kind != b'5' && kind != b'1' {
+                return Err(Unsupported);
+            }
+            let mode = octal(&block[100..108])?;
+            let name = field(&block[..100])?;
+            let prefix = if posix { field(&block[345..500])? } else { &[] };
+            let hard_link = kind == b'1';
+            let payload = if hard_link {
+                if !data.is_empty() {
+                    return Err(Invalid);
+                }
+                let target = link.unwrap_or(field(&block[157..257])?);
+                validate(target)?;
+                target
+            } else {
+                if link.is_some() || !zero(&block[157..257]) {
+                    return Err(Path);
+                }
+                data
+            };
+            let start = out.at;
+            if let Some(long) = path {
+                out.bytes(long)?;
+            } else {
+                validate(name)?;
+                if !prefix.is_empty() {
+                    validate(prefix)?;
+                    out.bytes(prefix)?;
+                    out.put(b'/')?;
+                }
+                out.bytes(name)?;
+            }
+            let dir = path.unwrap_or(name).ends_with(b"/");
+            if kind == b'5' {
+                if n != 0 {
+                    return Err(Invalid);
+                }
+                if !dir {
+                    out.put(b'/')?;
+                }
+            } else if dir {
+                return Err(Path);
+            }
+            let body = out.at;
+            out.bytes(payload)?;
+            *slots.get_mut(self.count).ok_or(Limit)? = Entry {
+                start,
+                mode,
+                hard_link,
+                name_end: body,
+                data: body,
+                end: out.at,
+            };
+            self.count = self.count.checked_add(1).ok_or(Limit)?;
+            self.at = out.at;
+            return before.checked_sub(src.len()).ok_or(Invalid);
+        }
+    }
+
+    /// Only a complete all-zero trailer commits the output directory.
+    pub fn finish(self, tail: &[u8], bytes: &[u8], slots: &mut [Entry]) -> Result<usize, Error> {
+        if tail.len() < 1024 || tail.len() % 512 != 0 || !zero(tail) || self.at > bytes.len() {
+            return Err(Invalid);
+        }
+        finish(bytes, slots, self.count)?;
+        resolve(bytes, slots.get_mut(..self.count).ok_or(Limit)?)?;
+        Ok(self.count)
+    }
+}
+
+fn digits(mut n: usize, radix: usize, field: &mut [u8], pad: u8) -> Result<(), Error> {
+    if radix < 2 || radix > 10 {
+        return Err(Invalid);
+    }
+    let mut i = field.len();
+    while i != 0 {
+        i -= 1;
+        *field.get_mut(i).ok_or(Invalid)? = if n == 0 { pad } else { 48 + (n % radix) as u8 };
+        n /= radix;
+    }
+    if n != 0 {
+        return Err(Limit);
+    }
+    Ok(())
+}
+
+fn header(out: &mut Out<'_>, name: &[u8], n: usize, kind: u8, mode: usize) -> Result<(), Error> {
+    let mut h = [0u8; 512];
+    if name.len() > 100 {
+        return Err(Limit);
+    }
+    h[..name.len()].copy_from_slice(name);
+    digits(mode, 8, &mut h[100..107], 48)?;
+    digits(0, 8, &mut h[108..115], 48)?;
+    digits(0, 8, &mut h[116..123], 48)?;
+    digits(n, 8, &mut h[124..135], 48)?;
+    digits(0, 8, &mut h[136..147], 48)?;
+    h[155] = 32;
+    h[156] = kind;
+    h[257..265].copy_from_slice(b"ustar\x0000");
+    let sum = checksum(&h);
+    digits(sum, 8, &mut h[148..154], 48)?;
+    out.bytes(&h)
+}
+
+fn long_name(out: &mut Out<'_>, path: &[u8]) -> Result<(), Error> {
+    // The record length includes its own decimal spelling, a space, "path=" and LF.
+    let base = path.len() + 7;
+    let mut width = 1usize;
+    let mut limit = 10usize;
+    loop {
+        let n = base.checked_add(width).ok_or(Limit)?;
+        if n < limit {
+            header(out, b"PaxHeaders/path", n, b'x', 420)?;
+            let mut count = [0u8; 20];
+            if width > 20 {
+                return Err(Limit);
+            }
+            digits(n, 10, &mut count[..width], 48)?;
+            out.bytes(&count[..width])?;
+            out.bytes(b" path=")?;
+            out.bytes(path)?;
+            out.put(10)?;
+            return out.zeros(padding(n));
+        }
+        width = width.checked_add(1).ok_or(Limit)?;
+        limit = limit.saturating_mul(10);
+    }
+}
+
+/// Validate and sort the directory in place, then write with epoch timestamps.
+pub fn tar(bytes: &[u8], slots: &mut [Entry], dst: &mut [u8]) -> Result<usize, Error> {
+    check(bytes, slots)?;
+    let mut out = Out { dst, at: 0 };
+    for i in 0..slots.len() {
+        let path = slots[i].path(bytes)?;
+        let body = slots[i].body(bytes)?;
+        let name = if path.len() <= 100 {
+            path
+        } else {
+            long_name(&mut out, path)?;
+            &b"PaxFile"[..]
+        };
+        header(
+            &mut out,
+            name,
+            body.len(),
+            if path.ends_with(b"/") { b'5' } else { b'0' },
+            slots[i].mode,
+        )?;
+        out.bytes(body)?;
+        out.zeros(padding(body.len()))?;
+    }
+    out.zeros(1024)?;
+    Ok(out.at)
+}

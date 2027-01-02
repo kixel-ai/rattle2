@@ -1,0 +1,25 @@
+[package]
+name = "snek_zstd"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+
+[lib]
+path = "../lib.rs"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+record = { workspace = true }
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+swole = { workspace = true }
+zstd = { version = "0.14", default-features = false }
+
+[[bench]]
+name = "bundle"
+harness = false
+
+[lints]
+workspace = true

@@ -31,7 +31,6 @@ Implementation steps:
 ## Required
 
 - [Port snek-semver and snek-ts to proven native Rattle](/quest/m24/rattle-snek-semver-and-ts.md) - provides `rattle/snek_semver`
-- [Implement proven native-Rattle snek_zstd and snek_archive crates](/quest/m24/rattle-zstd-and-archive-crates.md) - provides tar, gzip, zip, base64, SHA-1, Maven XML, and SemVer
 - [Expand mir2llvm hosted runtime syscall parity and portable Command on Linux and macOS](/quest/m24/hosted-syscall-parity-and-portable-command.md) - provides portable `Command` + `current_dir` for `git`, `cargo`, `cargo-semver-checks`, `curl`, and registry CLIs
 
 ## Related

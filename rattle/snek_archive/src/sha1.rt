@@ -1,0 +1,62 @@
+//! FIPS 180-4 §6.1, for Git object IDs and Maven compatibility checksums only.
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+fn compress(state: &mut [u32; 5], block: &[u8; 64]) {
+    let mut w = [0u32; 80];
+    for i in 0..16 {
+        w[i] = u32::from_be_bytes(copy_chunk_at(block, i * 4));
+    }
+    for i in 16..80 {
+        w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e] = *state;
+    for i in 0..80 {
+        let (f, k) = if i < 20 {
+            ((b & c) | (!b & d), 0x5a827999u32)
+        } else if i < 40 {
+            (b ^ c ^ d, 0x6ed9eba1)
+        } else if i < 60 {
+            ((b & c) | (c & d) | (b & d), 0x8f1bbcdc)
+        } else {
+            (b ^ c ^ d, 0xca62c1d6)
+        };
+        let next = a
+            .rotate_left(5)
+            .wrapping_add(f)
+            .wrapping_add(e)
+            .wrapping_add(k)
+            .wrapping_add(w[i]);
+        e = d;
+        d = c;
+        c = b.rotate_left(30);
+        b = a;
+        a = next;
+    }
+    let terms = [a, b, c, d, e];
+    for i in 0..5 {
+        state[i] = state[i].wrapping_add(terms[i]);
+    }
+}
+
+pub fn sha1(mut src: &[u8]) -> [u8; 20] {
+    let mut state = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+    let bits = (src.len() as u64).wrapping_mul(8);
+    while src.len() >= 64 {
+        compress(&mut state, &copy_chunk_at(src, 0));
+        src = &src[64..];
+    }
+    let mut block = [0u8; 64];
+    block[..src.len()].copy_from_slice(src);
+    block[src.len()] = 128;
+    if src.len() >= 56 {
+        compress(&mut state, &block);
+        block = [0; 64];
+    }
+    *chunk_at_mut(&mut block, 56) = bits.to_be_bytes();
+    compress(&mut state, &block);
+    let mut output = [0u8; 20];
+    for i in 0..5 {
+        *chunk_at_mut(&mut output, i * 4) = state[i].to_be_bytes();
+    }
+    output
+}

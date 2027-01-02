@@ -1,0 +1,421 @@
+//! RFC 1951. Unlike MoQ frames, files end in a final block and have no implied flush bytes.
+use crate::io::{Out, byte, le, take};
+use crate::Error;
+use crate::Error::{Invalid, Limit};
+
+#[derive(Drop)]
+struct Bits<'a> {
+    rest: &'a [u8],
+    word: usize,
+    left: usize,
+}
+
+impl Bits<'_> {
+    fn read(&mut self, n: usize) -> Result<usize, Error> {
+        if n > 16 {
+            return Err(Invalid);
+        }
+        while self.left < n {
+            self.word |= (byte(&mut self.rest)? as usize) << self.left;
+            self.left += 8;
+        }
+        self.left -= n;
+        let value = self.word % (1 << n);
+        self.word >>= n;
+        Ok(value)
+    }
+}
+
+#[derive(Drop)]
+struct Tree {
+    counts: [usize; 16],
+    symbols: [usize; 288],
+}
+
+impl Tree {
+    // Canonical codes in increasing (width, symbol) order. A single one-bit code is
+    // allowed for the main alphabets. An unused distance alphabet may be empty.
+    fn build(lengths: &[usize], main: bool) -> Result<Self, Error> {
+        let mut counts = [0usize; 16];
+        if lengths.len() > 288 {
+            return Err(Invalid);
+        }
+        for &n in lengths {
+            if n > 15 {
+                return Err(Invalid);
+            }
+            counts[n] = counts[n].checked_add(1).ok_or(Invalid)?;
+        }
+        let mut free = 1usize;
+        let mut positions = [0usize; 16];
+        let mut at = 0usize;
+        for n in 1..16 {
+            free = free
+                .checked_mul(2)
+                .ok_or(Invalid)?
+                .checked_sub(counts[n])
+                .ok_or(Invalid)?;
+            positions[n] = at;
+            at = at.checked_add(counts[n]).ok_or(Invalid)?;
+        }
+        if free != 0 && (!main || (at != 0 && (at != 1 || counts[1] != 1))) {
+            return Err(Invalid);
+        }
+        let mut symbols = [0usize; 288];
+        for i in 0..lengths.len() {
+            let n = lengths[i];
+            if n > 0 {
+                let pos = positions.get_mut(n).ok_or(Invalid)?;
+                *symbols.get_mut(*pos).ok_or(Invalid)? = i;
+                *pos = pos.checked_add(1).ok_or(Invalid)?;
+            }
+        }
+        Ok(Self { counts, symbols })
+    }
+
+    fn symbol(&self, bits: &mut Bits<'_>) -> Result<usize, Error> {
+        let mut code = 0usize;
+        let mut skipped = 0usize;
+        for n in 1..16 {
+            code = (code << 1) | bits.read(1)?;
+            let count = self.counts[n];
+            if code < count {
+                return Ok(
+                    *self
+                        .symbols
+                        .get(skipped.checked_add(code).ok_or(Invalid)?)
+                        .ok_or(Invalid)?,
+                );
+            }
+            code -= count;
+            skipped = skipped.checked_add(count).ok_or(Invalid)?;
+        }
+        Err(Invalid)
+    }
+}
+
+fn dynamic(bits: &mut Bits<'_>) -> Result<(Tree, Tree), Error> {
+    let nl = bits.read(5)?.checked_add(257).ok_or(Invalid)?;
+    let nd = bits.read(5)?.checked_add(1).ok_or(Invalid)?;
+    let nc = bits.read(4)?.checked_add(4).ok_or(Invalid)?;
+    if nl > 286 || nd > 32 || nc > 19 {
+        return Err(Invalid);
+    }
+    let order = [
+        16usize, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
+    let mut alphabet = [0usize; 19];
+    for i in 0..nc {
+        *alphabet.get_mut(order[i]).ok_or(Invalid)? = bits.read(3)?;
+    }
+    let tree = Tree::build(&alphabet, false)?;
+    let mut lens = [0usize; 318];
+    let mut at = 0usize;
+    let end = nl + nd;
+    while at < end {
+        let code = tree.symbol(bits)?;
+        let (value, count) = match code {
+            16 => {
+                if at == 0 {
+                    return Err(Invalid);
+                }
+                (lens[at - 1], bits.read(2)?.checked_add(3).ok_or(Invalid)?)
+            }
+            17 => (0, bits.read(3)?.checked_add(3).ok_or(Invalid)?),
+            18 => (0, bits.read(7)?.checked_add(11).ok_or(Invalid)?),
+            _ => (code, 1),
+        };
+        if count > end - at {
+            return Err(Invalid);
+        }
+        lens[at..at + count].fill(value);
+        at += count;
+    }
+    if lens[256] == 0 {
+        return Err(Invalid);
+    }
+    Ok((
+        Tree::build(&lens[..nl], true)?,
+        Tree::build(&lens[nl..end], true)?,
+    ))
+}
+
+fn fixed() -> Result<(Tree, Tree), Error> {
+    let mut lens = [8usize; 288];
+    lens[144..256].fill(9);
+    lens[256..280].fill(7);
+    Ok((Tree::build(&lens, true)?, Tree::build(&[5; 32], true)?))
+}
+
+const LENGTHS: [usize; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+    163, 195, 227, 258,
+];
+
+fn length(bits: &mut Bits<'_>, symbol: usize) -> Result<usize, Error> {
+    if symbol == 285 {
+        return Ok(258);
+    }
+    if symbol < 257 || symbol > 284 {
+        return Err(Invalid);
+    }
+    let index = symbol - 257;
+    LENGTHS[index]
+        .checked_add(bits.read((index / 4).saturating_sub(1))?)
+        .ok_or(Invalid)
+}
+
+fn distance_code(symbol: usize) -> Result<(usize, usize), Error> {
+    if symbol > 29 {
+        return Err(Invalid);
+    }
+    if symbol < 4 {
+        return Ok((symbol + 1, 0));
+    }
+    let extra = symbol / 2 - 1;
+    let base = ((2usize + symbol % 2) << extra)
+        .checked_add(1)
+        .ok_or(Invalid)?;
+    Ok((base, extra))
+}
+
+fn distance(bits: &mut Bits<'_>, symbol: usize) -> Result<usize, Error> {
+    let (base, extra) = distance_code(symbol)?;
+    base.checked_add(bits.read(extra)?).ok_or(Invalid)
+}
+
+fn coded(
+    bits: &mut Bits<'_>,
+    out: &mut Out<'_>,
+    lit: &Tree,
+    dist: &Tree,
+    reach: usize,
+) -> Result<(), Error> {
+    loop {
+        let s = lit.symbol(bits)?;
+        if s == 256 {
+            return Ok(());
+        }
+        if s < 256 {
+            out.put(s as u8)?;
+        } else {
+            let count = length(bits, s)?;
+            let ds = dist.symbol(bits)?;
+            let back = distance(bits, ds)?;
+            if back == 0 || back > out.at || back > reach {
+                return Err(Invalid);
+            }
+            let at = out.at;
+            if at > out.dst.len() || count > out.dst.len() - at {
+                return Err(Limit);
+            }
+            for i in 0..count {
+                out.dst[at + i] = out.dst[at + i - back];
+            }
+            out.at = at + count;
+        }
+    }
+}
+
+/// End exactly at the last block's last byte. A wrapper consumes its own trailer.
+pub fn inflate(src: &mut &[u8], dst: &mut [u8], reach: usize) -> Result<usize, Error> {
+    let mut bits = Bits {
+        rest: *src,
+        word: 0,
+        left: 0,
+    };
+    let mut out = Out { dst, at: 0 };
+    loop {
+        let last = bits.read(1)?;
+        let kind = bits.read(2)?;
+        if kind == 0 {
+            bits.word = 0;
+            bits.left = 0;
+            let n = le(&mut bits.rest, 2)?;
+            if n ^ le(&mut bits.rest, 2)? != 65535 {
+                return Err(Invalid);
+            }
+            out.bytes(take(&mut bits.rest, n)?)?;
+        } else {
+            let (lit, dist) = match kind {
+                1 => fixed()?,
+                2 => dynamic(&mut bits)?,
+                _ => return Err(Invalid),
+            };
+            coded(&mut bits, &mut out, &lit, &dist, reach)?;
+        }
+        if last != 0 {
+            *src = bits.rest;
+            return Ok(out.at);
+        }
+    }
+}
+
+/// Stored DEFLATE blocks need no history or scratch. Emit a final block even for an empty file.
+fn stored(mut src: &[u8], out: &mut Out<'_>) -> Result<(), Error> {
+    loop {
+        let (part, rest) = src.split_at(src.len().min(65535));
+        out.put(if rest.is_empty() { 1 } else { 0 })?;
+        out.le(part.len(), 2)?;
+        out.le(part.len() ^ 65535, 2)?;
+        out.bytes(part)?;
+        if rest.is_empty() {
+            return Ok(());
+        }
+        src = rest;
+    }
+}
+
+// RFC 1951 §3.2.6. Measure with the same LZ77 parse used for emission so ZIP
+// can write a local header before the payload, even for a nonseekable consumer.
+#[derive(Drop)]
+struct Writer<'a> {
+    dst: &'a mut [u8],
+    count: bool,
+    at: usize,
+    held: usize,
+    word: usize,
+}
+
+impl Writer<'_> {
+    fn bits(&mut self, value: usize, width: usize) -> Result<(), Error> {
+        if self.held >= 8 || width > 13 || value >= 1 << width {
+            return Err(Invalid);
+        }
+        self.word |= value << self.held;
+        self.held += width;
+        while self.held >= 8 {
+            if !self.count {
+                *self.dst.get_mut(self.at).ok_or(Limit)? = (self.word % 256) as u8;
+            }
+            self.at = self.at.checked_add(1).ok_or(Limit)?;
+            self.word >>= 8;
+            self.held -= 8;
+        }
+        Ok(())
+    }
+
+    fn code(&mut self, mut value: usize, width: usize) -> Result<(), Error> {
+        if width > 9 {
+            return Err(Invalid);
+        }
+        let mut reversed = 0;
+        for _ in 0..width {
+            reversed = (reversed << 1) | (value & 1);
+            value >>= 1;
+        }
+        self.bits(reversed, width)
+    }
+
+    fn symbol(&mut self, n: usize) -> Result<(), Error> {
+        if n < 144 {
+            self.code(48 + n, 8)
+        } else if n < 256 {
+            self.code(400 + n - 144, 9)
+        } else if n < 280 {
+            self.code(n - 256, 7)
+        } else if n < 286 {
+            self.code(192 + n - 280, 8)
+        } else {
+            Err(Invalid)
+        }
+    }
+
+    fn run(&mut self, len: usize, back: usize) -> Result<(), Error> {
+        if len < 3 || len > 258 || back == 0 || back > 32768 {
+            return Err(Invalid);
+        }
+        let mut i = 28usize;
+        while i > 0 && i < 29 && LENGTHS[i] > len {
+            i -= 1;
+        }
+        if i > 28 {
+            return Err(Invalid);
+        }
+        self.symbol(257 + i)?;
+        if i != 28 {
+            self.bits(
+                len.checked_sub(LENGTHS[i]).ok_or(Invalid)?,
+                (i / 4).saturating_sub(1),
+            )?;
+        }
+        let mut symbol = 29usize;
+        loop {
+            let (base, extra) = distance_code(symbol)?;
+            if base <= back {
+                self.code(symbol, 5)?;
+                return self.bits(back - base, extra);
+            }
+            symbol = symbol.checked_sub(1).ok_or(Invalid)?;
+        }
+    }
+}
+
+fn compress(src: &[u8], dst: &mut [u8], count: bool) -> Result<usize, Error> {
+    let mut out = Writer {
+        dst,
+        count,
+        at: 0,
+        held: 0,
+        word: 0,
+    };
+    out.bits(3, 3)?;
+    // One previous position per hash. Verify every byte before writing a match.
+    let mut links = [0usize; 8192];
+    let mut at = 0usize;
+    while at < src.len() {
+        if src.len() - at >= 3 {
+            let key = (src[at] as u32) | ((src[at + 1] as u32) << 8) | ((src[at + 2] as u32) << 16);
+            let hash = (key.wrapping_mul(2654435761) >> 19) as usize;
+            let slot = links.get_mut(hash).ok_or(Invalid)?;
+            let prev = *slot;
+            *slot = at + 1;
+            if prev != 0 && prev <= at && at - prev < 32768 {
+                let back = at + 1 - prev;
+                let mut n = 0usize;
+                while n < 258 && n < src.len() - at && src[at + n] == src[at + n - back] {
+                    n += 1;
+                }
+                if n >= 3 {
+                    out.run(n, back)?;
+                    at = at.checked_add(n).ok_or(Limit)?;
+                    continue;
+                }
+            }
+        }
+        out.symbol(src[at] as usize)?;
+        at += 1;
+    }
+    out.symbol(256)?;
+    if out.held > 0 {
+        out.bits(0, 8usize.checked_sub(out.held).ok_or(Invalid)?)?;
+    }
+    Ok(out.at)
+}
+
+fn stored_size(size: usize) -> Result<usize, Error> {
+    let blocks = size.max(1).checked_add(65534).ok_or(Limit)? / 65535;
+    size.checked_add(blocks.checked_mul(5).ok_or(Limit)?)
+        .ok_or(Limit)
+}
+
+pub fn packed_size(src: &[u8]) -> Result<usize, Error> {
+    Ok(compress(src, &mut [], true)?.min(stored_size(src.len())?))
+}
+
+pub fn write(src: &[u8], out: &mut Out<'_>, size: usize) -> Result<(), Error> {
+    if size == stored_size(src.len())? {
+        return stored(src, out);
+    }
+    let end = out.at.checked_add(size).ok_or(Limit)?;
+    let dst = out.dst.get_mut(out.at..end).ok_or(Limit)?;
+    if compress(src, dst, false)? != size {
+        return Err(Invalid);
+    }
+    out.at = end;
+    Ok(())
+}
+
+pub fn deflate(src: &[u8], out: &mut Out<'_>) -> Result<(), Error> {
+    write(src, out, packed_size(src)?)
+}

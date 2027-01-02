@@ -1,0 +1,555 @@
+//! Test-only canonical bytes, built against both IR implementations. Maps are ordered,
+//! integers are little endian, and each sequence carries its length.
+use rattle_ir::interface as api;
+use rattle_ir::equality::Comparison;
+use rattle_ir::layout::{Abi, Layout};
+use rattle_ir::surface::{self, Surface};
+use rattle_ir::syntax as mir;
+use rattle_ir::types::{Id, Type, Types};
+use rattle_ir::unwind::RefUnwindSafety;
+use rattle_ir::written;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub trait Emit {
+    fn emit(&self, out: &mut Vec<u8>);
+}
+
+macro_rules! number {
+    ($ty:ty) => {
+        impl Emit for $ty {
+            fn emit(&self, out: &mut Vec<u8>) { out.extend_from_slice(&self.to_le_bytes()); }
+        }
+    };
+}
+
+number!(u8);
+number!(u64);
+number!(i64);
+number!(u128);
+
+impl Emit for usize {
+    fn emit(&self, out: &mut Vec<u8>) {
+        (*self as u64).emit(out);
+    }
+}
+
+impl Emit for bool {
+    fn emit(&self, out: &mut Vec<u8>) {
+        out.push(*self as u8);
+    }
+}
+
+impl Emit for String {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.len().emit(out);
+        out.extend_from_slice(self.as_bytes());
+    }
+}
+
+impl<T: Emit> Emit for Vec<T> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.len().emit(out);
+        for item in self {
+            item.emit(out);
+        }
+    }
+}
+
+impl<T: Emit> Emit for Box<T> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        (**self).emit(out);
+    }
+}
+
+impl<T: Emit> Emit for Option<T> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.is_some().emit(out);
+        if let Some(value) = self {
+            value.emit(out);
+        }
+    }
+}
+
+impl<T: Emit, U: Emit> Emit for Result<T, U> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.is_ok().emit(out);
+        match self {
+            Ok(value) => value.emit(out),
+            Err(error) => error.emit(out)
+        }
+    }
+}
+
+impl<T: Emit, U: Emit> Emit for (T, U) {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.0.emit(out);
+        self.1.emit(out);
+    }
+}
+
+impl Emit for [mir::Operand; 3] {
+    fn emit(&self, out: &mut Vec<u8>) {
+        for value in self {
+            value.emit(out);
+        }
+    }
+}
+
+impl Emit for BTreeSet<String> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.len().emit(out);
+        for name in self {
+            name.emit(out);
+        }
+    }
+}
+
+impl<T: Emit> Emit for BTreeMap<String, T> {
+    fn emit(&self, out: &mut Vec<u8>) {
+        self.len().emit(out);
+        for (key, value) in self {
+            key.emit(out);
+            value.emit(out);
+        }
+    }
+}
+
+macro_rules! fields {
+    ($ty:ty, $($name:ident),*) => {
+        impl Emit for $ty {
+            fn emit(&self, out: &mut Vec<u8>) { $(self.$name.emit(out);)* }
+        }
+    };
+}
+
+macro_rules! variants {
+    ($ty:ty, $($tag:literal => $pattern:pat => ($($value:ident),*)),* $(,)?) => {
+        impl Emit for $ty {
+            fn emit(&self, out: &mut Vec<u8>) {
+                match self {
+                    $($pattern => { out.push($tag); $($value.emit(out);)* })*
+                }
+            }
+        }
+    };
+}
+
+variants!(mir::Int,
+    0 => Self::U8 => (),
+    1 => Self::U16 => (),
+    2 => Self::U32 => (),
+    3 => Self::U64 => (),
+    4 => Self::U128 => (),
+    5 => Self::I8 => (),
+    6 => Self::I16 => (),
+    7 => Self::I32 => (),
+    8 => Self::I64 => (),
+    9 => Self::I128 => (),
+);
+variants!(mir::Format,
+    0 => Self::F32 => (),
+    1 => Self::F64 => (),
+);
+variants!(mir::Ty,
+    0 => Self::Unit => (),
+    1 => Self::Bool => (),
+    2 => Self::Usize => (),
+    3 => Self::Isize => (),
+    4 => Self::RawPointer => (),
+    5 => Self::NonNull => (),
+    6 => Self::Int(a) => (a),
+    7 => Self::Float(a) => (a),
+    8 => Self::MaybeNan(a) => (a),
+    9 => Self::Term(a) => (a),
+);
+variants!(mir::Term,
+    0 => Self::Type(a) => (a),
+    1 => Self::Named(a, b) => (a, b),
+    2 => Self::FixedArray(a, b) => (a, b),
+    3 => Self::Array(a, b) => (a, b),
+    4 => Self::MaybeUninit(a) => (a),
+    5 => Self::FixedSimd(a, b) => (a, b),
+    6 => Self::Simd(a, b) => (a, b),
+    7 => Self::Const(a) => (a),
+    8 => Self::Impl(a, b) => (a, b),
+    9 => Self::Part(a, b) => (a, b),
+    10 => Self::Apply(a, b) => (a, b),
+);
+fields!(mir::Generics, parameters, terms);
+fields!(mir::Repr, orders, discriminants, tag, align, valid, hides_niche);
+fields!(mir::Definition, generics, variants, repr);
+variants!(mir::Operand,
+    0 => Self::Copy(a) => (a),
+    1 => Self::Constant(a, b) => (a, b),
+);
+variants!(mir::Projection,
+    0 => Self::Field(a, b) => (a, b),
+    1 => Self::Further(a) => (a),
+    2 => Self::Element(a) => (a),
+    3 => Self::Unaligned => (),
+);
+fields!(mir::Place, pointer, ty, projections);
+variants!(mir::Generic,
+    0 => Self::Known(a) => (a),
+    1 => Self::Table(a) => (a),
+    2 => Self::TablePart(a, b) => (a, b),
+);
+variants!(mir::Callee,
+    0 => Self::Function(a, b, c) => (a, b, c),
+    1 => Self::Method(a, b, c, d, e) => (a, b, c, d, e),
+    2 => Self::Indirect(a, b) => (a, b),
+);
+variants!(mir::Mode,
+    0 => Self::Strict => (),
+    1 => Self::Wrapping => (),
+    2 => Self::Saturating => (),
+    3 => Self::AnyNan => (),
+);
+variants!(mir::Rounding,
+    0 => Self::TowardZero => (),
+    1 => Self::TowardNegative => (),
+    2 => Self::TowardPositive => (),
+    3 => Self::TiesAway => (),
+    4 => Self::TiesEven => (),
+);
+variants!(mir::Unary,
+    0 => Self::Neg => (),
+    1 => Self::Not => (),
+    2 => Self::Abs(a) => (a),
+    3 => Self::LeadingZeros => (),
+    4 => Self::TrailingZeros => (),
+    5 => Self::CountOnes => (),
+    6 => Self::SwapBytes => (),
+    7 => Self::ReverseBits => (),
+    8 => Self::IsNan => (),
+    9 => Self::Canonical => (),
+    10 => Self::Sqrt => (),
+    11 => Self::ToWhole(a) => (a),
+);
+variants!(mir::Binary,
+    0 => Self::Add(a) => (a),
+    1 => Self::Sub(a) => (a),
+    2 => Self::Mul(a) => (a),
+    3 => Self::Div(a) => (a),
+    4 => Self::Rem(a) => (a),
+    5 => Self::Min => (),
+    6 => Self::Max => (),
+    7 => Self::Minimum => (),
+    8 => Self::Maximum => (),
+    9 => Self::CopySign => (),
+    10 => Self::BitAnd => (),
+    11 => Self::BitOr => (),
+    12 => Self::BitXor => (),
+    13 => Self::BitNand => (),
+    14 => Self::Shl(a) => (a),
+    15 => Self::Shr(a) => (a),
+    16 => Self::RotateLeft => (),
+    17 => Self::RotateRight => (),
+    18 => Self::BitDeposit => (),
+    19 => Self::BitExtract => (),
+    20 => Self::CarrylessMul => (),
+    21 => Self::Eq => (),
+    22 => Self::Ne => (),
+    23 => Self::Lt => (),
+    24 => Self::Le => (),
+    25 => Self::Gt => (),
+    26 => Self::Ge => (),
+    27 => Self::ThreeWay => (),
+);
+variants!(mir::Cast,
+    0 => Self::Exact => (),
+    1 => Self::Truncating => (),
+    2 => Self::Saturating => (),
+    3 => Self::Rounding => (),
+    4 => Self::Bits => (),
+);
+variants!(mir::Order,
+    0 => Self::AcquireRelease => (),
+    1 => Self::SeqCst => (),
+);
+variants!(mir::Intrinsic,
+    0 => Self::OverflowingAdd => (),
+    1 => Self::OverflowingSub => (),
+    2 => Self::OverflowingMul => (),
+    3 => Self::WideningMul => (),
+    4 => Self::WideningCarrylessMul => (),
+    5 => Self::FunnelShl => (),
+    6 => Self::FunnelShr => (),
+    7 => Self::Select => (),
+    8 => Self::Repeat => (),
+    9 => Self::BlackBox => (),
+    10 => Self::Transmute => (),
+    11 => Self::Prefetch => (),
+    12 => Self::SpinLoop => (),
+    13 => Self::Offset => (),
+    14 => Self::Distance => (),
+    15 => Self::Addr => (),
+    16 => Self::WithAddr => (),
+    17 => Self::ExposeProvenance => (),
+    18 => Self::WithExposedProvenance => (),
+    19 => Self::MapPages => (),
+    20 => Self::UnmapPages => (),
+    21 => Self::RemapPages => (),
+    22 => Self::Spawn => (),
+    23 => Self::AtomicLoad(a) => (a),
+    24 => Self::AtomicStore(a) => (a),
+    25 => Self::Swap(a) => (a),
+    26 => Self::CompareExchange(a) => (a),
+    27 => Self::Fetch(a, b) => (a, b),
+    28 => Self::Fence => (),
+    29 => Self::Wait => (),
+    30 => Self::Wake => (),
+    31 => Self::SystemCall(a) => (a),
+);
+variants!(mir::Rvalue,
+    0 => Self::Operand(a) => (a),
+    1 => Self::Unary(a, b, c) => (a, b, c),
+    2 => Self::Binary(a, b, c, d) => (a, b, c, d),
+    3 => Self::MulAdd(a, b) => (a, b),
+    4 => Self::Cast(a, b, c, d) => (a, b, c, d),
+    5 => Self::ChooseBits(a, b) => (a, b),
+    6 => Self::Construct(a, b, c) => (a, b, c),
+    7 => Self::Extract(a, b, c) => (a, b, c),
+    8 => Self::VariantOf(a) => (a),
+    9 => Self::Load(a) => (a),
+    10 => Self::AddressOf(a) => (a),
+    11 => Self::VariantAt(a) => (a),
+    12 => Self::SizeOf(a) => (a),
+    13 => Self::AlignOf(a) => (a),
+    14 => Self::SizeFrom(a) => (a),
+    15 => Self::AlignFrom(a) => (a),
+    16 => Self::ConstValue(a) => (a),
+    17 => Self::IsSame(a, b) => (a, b),
+    18 => Self::FunctionPointer(a) => (a),
+    19 => Self::TablePointer(a) => (a),
+    20 => Self::StaticPointer(a) => (a),
+    21 => Self::ThreadLocalPointer(a) => (a),
+    22 => Self::Intrinsic(a, b, c) => (a, b, c),
+);
+variants!(mir::Bulk,
+    0 => Self::Copy => (),
+    1 => Self::CopyNonoverlapping => (),
+    2 => Self::Fill => (),
+    3 => Self::Compare => (),
+);
+variants!(mir::Vector,
+    0 => Self::EachLane(a) => (a),
+    1 => Self::AllOnesIf(a) => (a),
+    2 => Self::FromArray(a) => (a),
+    3 => Self::ToArray(a) => (a),
+    4 => Self::ToBitmask(a) => (a),
+    5 => Self::Select(a, b, c, d) => (a, b, c, d),
+    6 => Self::Fold(a, b, c) => (a, b, c),
+    7 => Self::Shuffle(a, b, c) => (a, b, c),
+    8 => Self::Swizzle(a, b) => (a, b),
+    9 => Self::Sha256Rounds(a, b) => (a, b),
+    10 => Self::Sha256Schedule(a) => (a),
+);
+variants!(mir::Mask,
+    0 => Self::TopBits => (),
+    1 => Self::SetBits => (),
+);
+variants!(mir::Statement,
+    0 => Self::Assign(a, b) => (a, b),
+    1 => Self::Store(a, b) => (a, b),
+    2 => Self::Bulk(a, b, c) => (a, b, c),
+    3 => Self::Vector(a, b) => (a, b),
+    4 => Self::Call(a, b, c) => (a, b, c),
+    5 => Self::ReadConstant(a, b, c, d, e) => (a, b, c, d, e),
+    6 => Self::Storage(a, b, c) => (a, b, c),
+    7 => Self::WithWitness(a) => (a),
+    8 => Self::Cond(a, b, c) => (a, b, c),
+    9 => Self::Switch(a, b, c) => (a, b, c),
+    10 => Self::Block(a) => (a),
+    11 => Self::Loop(a) => (a),
+    12 => Self::Exit(a) => (a),
+    13 => Self::Return(a) => (a),
+    14 => Self::Abort => (),
+    15 => Self::Unreachable => (),
+);
+fields!(mir::Opened, id, table, trait_name, witness, terms, variables, body);
+fields!(mir::Function, hint, generics, locals, parameters, result, body);
+fields!(mir::Hint, inline, is_cold);
+variants!(mir::Inline,
+    0 => Self::Hint => (),
+    1 => Self::Always => (),
+    2 => Self::Never => (),
+);
+variants!(mir::ImplConstant,
+    0 => Self::Static(a) => (a),
+    1 => Self::Forwarded(a, b, c) => (a, b, c),
+    2 => Self::Parameter(a) => (a),
+);
+fields!(mir::Impl, trait_name, generics, parts, constants, methods);
+variants!(mir::Constant,
+    0 => Self::Scalar(a, b) => (a, b),
+    1 => Self::Aggregate(a, b, c) => (a, b, c),
+    2 => Self::Bytes(a, b, c) => (a, b, c),
+    3 => Self::Repeat(a, b, c) => (a, b, c),
+    4 => Self::Function(a, b) => (a, b),
+    5 => Self::Table(a) => (a),
+    6 => Self::Static(a, b) => (a, b),
+);
+fields!(mir::Static, terms, ty, initial);
+fields!(mir::ThreadLocal, terms, ty);
+fields!(mir::Shim, symbol, slices);
+fields!(mir::Program, functions, definitions, impls, statics, thread_locals, shims);
+variants!(api::Type,
+    0 => Self::Unit => (),
+    1 => Self::Never => (),
+    2 => Self::Scalar(a) => (a),
+    3 => Self::Float(a) => (a),
+    4 => Self::MaybeNan(a) => (a),
+    5 => Self::Reference { access, lifetime, target } => (access, lifetime, target),
+    6 => Self::Pointer { is_mutable, target } => (is_mutable, target),
+    7 => Self::Array(a, b) => (a, b),
+    8 => Self::MaybeUninit(a) => (a),
+    9 => Self::Tuple(a) => (a),
+    10 => Self::Number(a) => (a),
+    11 => Self::Named { arguments, lifetimes, path } => (arguments, lifetimes, path),
+    12 => Self::Dyn(a) => (a),
+    13 => Self::Parameter(a) => (a),
+    14 => Self::Other(a) => (a),
+);
+variants!(api::Access,
+    0 => Self::Shared => (),
+    1 => Self::Unique => (),
+    2 => Self::Pinned => (),
+    3 => Self::Owning => (),
+    4 => Self::OwningPinned => (),
+);
+fields!(api::Bound, arguments, bindings, path);
+fields!(api::Owner, lifetimes, ty);
+fields!(api::Parameter, name, ty);
+fields!(api::Signature, clauses, docs, generics, is_total, is_unsafe, lifetimes, owner, parameters, receiver, result, source);
+variants!(api::Form,
+    0 => Self::Unit => (),
+    1 => Self::Tuple => (),
+    2 => Self::Named => (),
+);
+fields!(api::Variant, docs, fields, form, ghosts, name);
+fields!(api::Field, docs, is_public, name, ty);
+variants!(api::Variance,
+    0 => Self::Covariant => (),
+    1 => Self::Contravariant => (),
+    2 => Self::Invariant => (),
+);
+fields!(api::Equality, method_path, is_eq);
+fields!(api::Shape, derives, docs, drop, equality, is_derived_drop, exposed, fields, c_order, generics, ghosts, has_owns, implements, is_non_exhaustive, is_send, is_sync, lifetimes, variances, reprs, variants);
+fields!(api::Impl, arguments, is_bounded, method_path, module, trait_name, error, ty);
+fields!(api::Declaration, is_total, source);
+fields!(api::Interface, functions, declared, drop_trait, fn_trait, fn_mut_trait, needs_64bit, private_owns, impls, imports, name, targets, types);
+variants!(surface::ValueShape,
+    0 => Self::Value => (),
+    1 => Self::Opaque(a) => (a),
+    2 => Self::Refused(a) => (a),
+);
+variants!(surface::Surface,
+    0 => Self::Unit => (),
+    1 => Self::Scalar(a) => (a),
+    2 => Self::Float(a) => (a),
+    3 => Self::MaybeNan(a) => (a),
+    4 => Self::NonZero(a) => (a),
+    5 => Self::Range(a) => (a),
+    6 => Self::Slice { lifetime, is_mut, element } => (lifetime, is_mut, element),
+    7 => Self::Str { lifetime } => (lifetime),
+    8 => Self::Vec(a) => (a),
+    9 => Self::String => (),
+    10 => Self::Array { element, len } => (element, len),
+    11 => Self::Tuple(a) => (a),
+    12 => Self::Option(a) => (a),
+    13 => Self::Result(a, b) => (a, b),
+    14 => Self::Named { name, lifetimes, is_self, path } => (name, lifetimes, is_self, path),
+    15 => Self::Reference { lifetime, is_mut, target } => (lifetime, is_mut, target),
+    16 => Self::Callback(a) => (a),
+);
+fields!(surface::Callback, is_mut, parameters, result);
+
+fields!(Layout, size, align, offsets, tag, tags, untagged);
+
+/// ABI layout and shared-reference safety for each reachable concrete type.
+fn concrete(api: &api::Interface, types: &mut Types<'_>, safety: &mut RefUnwindSafety<'_>, id: Id, out: &mut Vec<u8>) {
+    types.name(id).emit(out);
+    super::canonical(types, id).emit(out);
+    for abi in Abi::ALL {
+        let layout = types.layout(id, abi);
+        layout.is_ok().emit(out);
+        if let Ok(value) = layout {
+            value.emit(out);
+        }
+    }
+    safety.holds(types, id).emit(out);
+    for translate in [false, true] {
+        match Comparison::of(api, types, id, translate) {
+            Err(why) => { 0u8.emit(out); why.emit(out); }
+            Ok(Comparison::None) => 1u8.emit(out),
+            Ok(Comparison::Numbers(it)) => {
+                2u8.emit(out);
+                it.fields.emit(out);
+                it.hash.emit(out);
+            }
+            Ok(Comparison::Translated(it)) => {
+                3u8.emit(out);
+                it.emit(out);
+            }
+        }
+    }
+}
+
+pub fn snapshot(program: &mir::Program, api: &api::Interface) -> Vec<u8> {
+    let mut out = Vec::new();
+    program.emit(&mut out);
+    api.emit(&mut out);
+    let mut types = Types::new(program);
+    let mut safety = RefUnwindSafety::new(api);
+    for (path, definition) in &program.definitions {
+        if definition.generics.parameters == 0 {
+            types.intern(Type::Named(path.clone(), Vec::new()));
+        }
+    }
+    // Include concrete instantiations in private code, even when no public
+    // signature mentions them. Visit each interned type only once.
+    for function in program.functions.values() {
+        if function.generics.parameters == 0 {
+            let _ = types.instantiate(&function.generics, &[], 0);
+        }
+    }
+    // Layout itself may intern further types, even for recursive definitions.
+    let mut roots = Vec::new();
+    while let Some(id) = types.nth(roots.len()) {
+        roots.push(id);
+    }
+    for id in roots {
+        concrete(api, &mut types, &mut safety, id, &mut out);
+    }
+    for shape in api.types.values() {
+        shape.value_shape(true).emit(&mut out);
+        shape.value_shape(false).emit(&mut out);
+    }
+    for signature in api.functions.values().chain(api.imports.values()) {
+        written::check(signature, false).err().emit(&mut out);
+        let owner = signature.owner.as_ref().map(|it| &it.ty);
+        let mut all = Vec::new();
+        if let Some(receiver) = &signature.receiver {
+            all.push(receiver);
+        }
+        for parameter in &signature.parameters {
+            all.push(&parameter.ty);
+        }
+        all.push(&signature.result);
+        for ty in all {
+            Surface::read(ty, owner).emit(&mut out);
+            let rust = Surface::read_for_rust(ty, owner);
+            rust.emit(&mut out);
+            if let Ok(surface) = rust {
+                surface.rust().emit(&mut out);
+            }
+            let id = written::intern(&mut types, ty);
+            id.is_some().emit(&mut out);
+            if let Some(id) = id {
+                concrete(api, &mut types, &mut safety, id, &mut out);
+            }
+        }
+    }
+    out
+}

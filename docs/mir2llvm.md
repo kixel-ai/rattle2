@@ -122,20 +122,20 @@ The time by the clock for `opt` and `llc` at `-O3` with 16 at a time, and the pr
 
 **JNI assumptions.** A `jlong` used as an address and accepted by the entry guards designates valid host storage of the required size and access, with separate output buffers. Kotlin keeps direct buffers and lenders alive through the call. The JVM supplies a valid `JNIEnv` whose `JNINativeInterface` slot 230 is [`GetDirectBufferAddress`](https://docs.oracle.com/en/java/javase/21/docs/specs/jni/functions.html#getdirectbufferaddress). It returns the direct buffer address or null without unwinding. Rattle's 64-bit MIR proofs remain conditional on the foreign contracts in [courier_kt](../rattle/courier_kt/imports.axioms), [gates_kt](../rattle/gates_kt/imports.axioms) and [slab_kt](../rattle/slab_kt/imports.axioms).
 
-**60 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 39 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
+**61 crates and four [MIR files](../mir2llvm/tests) pass on every native target, and 40 of those crates and the files on wasm32.** `loudness` has no LLVM there, so nothing of it is validated. The other 20 crates are C, CPython, JNI and Node-API bindings, which only have native targets. No validator refusals, failures or timeouts occurred. These counts are for the default CPU and features in a single unit, including separate instantiations, wrappers, statics, tables and module-wide checks.
 
 | Target | Validated items | Unreached items | Exports without LLVM |
 |---|---:|---:|---:|
-| `linux-x64` including C and JNI bindings, and the same on each other native target | 139,850 | 516 | 29 |
-| `wasm32` including web wrappers | 82,333 | 207 | 80 |
+| `linux-x64` including C and JNI bindings, and the same on each other native target | 153,296 | 521 | 29 |
+| `wasm32` including web wrappers | 95,780 | 212 | 80 |
 
 [`coverage.toml`](../mir2llvm-tv/coverage.toml) lists each exception by target: unreached items by LLVM symbol, the others by MIR path. The gate fails on a missing or stale entry.
 
-**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 92 crates:
+**No crate is left out without a word**, which is **tested** by `just tv --check-coverage` and [its negative controls](../mir2llvm-tv/src/coverage/complete/test.rs). It finds each crate below `rattle` with an `[rs]`, a `[c]` or a `[js]`, and fails unless the file has it in exactly one place. Of 93 crates:
 
 | | Crates | What the check requires |
 |---|---:|---|
-| Covered | 60 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
+| Covered | 61 | A `[c]` runs with its C or JNI contract, and a `[js]` with its web wrappers |
 | `excluded` | 0 | An exclusion requires the checker to stop for the recorded reason on every target |
 | `shadow-exempt` | 32 | Frozen ports that leave with their repositories, **not validated**. The list can only get shorter, as the check refuses any name that wasn't there on 2026-12-29 |
 
@@ -746,7 +746,7 @@ Three kinds of claim, which never add up to one:
 | **Validated** by [`mir2llvm-tv`](#each-function-against-its-mir), with Z3 and Bitwuzla | From that MIR to LLVM's text for wasm32 before `opt`, with addresses, layouts and `usize` of 32 bits. Covered web wrappers and `Description` layouts are checked independently, including tags, offsets and strides. Where each `strict` operator has a result, both sides do the same. Where one has none, LLVM gets to `llvm.trap`, with nothing undefined before it |
 | **Tested** alone | [`libcall.rs`](../mir2llvm/src/libcall.rs), [`wasm32.c`](../mir2llvm/src/wasm32.c), `clang`, `llvm-link`, `opt`, `llc`, `wasm-ld`, `wasm-opt`, [`web.mjs`](../mir2llvm/web.mjs), what a package has for JavaScript and TypeScript, and the runs in Node, Bun and Chromium |
 
-**`just ci` validates 39 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The checker also validates unsigned `repr.valid` intervals at construction, transmute, store, and static-initializer sites. Remaining 32-bit assumptions about `NonNull`, `bool`, memory and indices stay conditional. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
+**`just ci` validates 40 crates and four files for wasm32**, which is every covered crate but the C bindings and `loudness`, whose exports have no LLVM there. The checker also validates unsigned `repr.valid` intervals at construction, transmute, store, and static-initializer sites. Remaining 32-bit assumptions about `NonNull`, `bool`, memory and indices stay conditional. The gate also checks the web export wrappers and their metadata of `boundary`, `collections`, `moq_auth` and `moq_wire`, while `qmux` remains tested only. JavaScript engines and generated runtimes remain tested only.
 
 **How it goes past a test.** LLVM has a branch to the function's one `llvm.trap` for each operator that may have no result: a sum, a shift, a division, a cast or a negation, and one for all lanes of a vector. At each, the checker has two goals. Where MIR has a result, the condition holds, so a trap never replaces an answer. And where the condition holds, MIR has a result, so nothing goes on with a wrong one. What LLVM does before the branch may not count on the operator, so a `udiv` or a `load` that comes too early is refuted. MIR's own `abort` is another call, and neither stands for the other.
 

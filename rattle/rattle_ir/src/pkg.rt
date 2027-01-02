@@ -1,0 +1,138 @@
+//! The MIR and source interface of one crate. A synthetic package carries no proof.
+use crate::interface::Interface;
+use crate::syntax::Program;
+
+#[derive(Drop)]
+pub struct Package {
+    pub program: Program,
+    pub interface: Interface,
+}
+
+mod input;
+mod read;
+mod wire;
+mod decode;
+mod hosted;
+mod text;
+
+pub use hosted::{HOSTED_VERSION, hosted};
+use input::{Input, Read, array, object};
+use snek_json::Event;
+
+type Result<T> = std::result::Result<T, String>;
+
+pub const SCHEMA_VERSION: u64 = 4;
+
+impl Package {
+    /// Read syntax and interface only. This does not confer proof standing.
+    pub fn read(json: &[u8]) -> Result<Self> {
+        let (program, interface) = package(json)?;
+        let interface = interface.ok_or("missing interface")?;
+        for (path, shape) in &interface.types {
+            if shape.variances.len() != shape.lifetimes.len() {
+                return Err(format!("{path} has a different number of variances and lifetimes"));
+            }
+        }
+        Ok(Self { program, interface })
+    }
+}
+
+/// Only the output of mirtext program, without the public interface.
+pub fn program(json: &[u8]) -> Result<Program> {
+    let (program, interface) = package(json)?;
+    if interface.is_some() {
+        return Err("unexpected interface in bare program".into());
+    }
+    Ok(program)
+}
+
+/// Render the original MIR, including words that have no translation. When
+/// functions are selected, include the transitive closure of the types they name.
+pub fn text(json: &[u8], functions: &[String]) -> Result<String> {
+    let (items, _) = package::<Vec<wire::Item>>(json)?;
+    if functions.is_empty() {
+        Ok(text::all(&items))
+    } else {
+        text::some(&items, functions)
+    }
+}
+
+// mirtext can put the version last. No rule for a particular schema
+// should interpret an earlier field until we know the version.
+fn check_version(json: &[u8]) -> Result<()> {
+    let mut input = Input::new(json)?;
+    object(input.event()?)?;
+    while let Some(key) = input.key()? {
+        if key.as_str() == "schema_version" {
+            let version: u64 = input.read()?;
+            if version != SCHEMA_VERSION {
+                return Err(format!(
+                    "this package has the schema version {version}, and this only reads {SCHEMA_VERSION}"
+                ));
+            }
+            return Ok(());
+        }
+        input.skip_value()?;
+    }
+    Err("missing schema_version".into())
+}
+
+// Translation consumes one item at a time. Only the source printer needs to
+// keep wire items around, since a selected function can name an earlier type.
+fn package<'a, T: Read<'a>>(json: &'a [u8]) -> Result<(T, Option<Interface>)> {
+    check_version(json)?;
+    let mut input = Input::new(json)?;
+    let mut version: Option<u64> = None;
+    let mut program = None;
+    let mut interface: Option<Interface> = None;
+    let mut targets = None;
+    let mut metadata = false;
+    object(input.event()?)?;
+    while let Some(key) = input.key()? {
+        match key.as_str() {
+            "schema_version" => input.field(&mut version, "schema_version")?,
+            "program" => input.field(&mut program, "program")?,
+            "interface" => input.field(&mut interface, "interface")?,
+            "targets" => input.field(&mut targets, "targets")?,
+            "metadata" if !metadata => {
+                metadata = true;
+                input.skip_object()?;
+            }
+            other => return Err(format!("unknown or repeated package field {other}")),
+        }
+    }
+    input.finish()?;
+    match &mut interface {
+        Some(api) => api.targets = targets.ok_or("missing targets")?,
+        None if metadata || targets.is_some() => return Err("missing interface".into()),
+        None => {}
+    }
+    Ok((program.ok_or("missing program")?, interface))
+}
+
+impl<'a> Read<'a> for Program {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        items(input, event, false)
+    }
+}
+
+fn items<'a>(input: &mut Input<'a>, event: Event<'a>, hosted: bool) -> Result<Program> {
+    array(event)?;
+    let mut out = Program::default();
+    loop {
+        let event = input.event()?;
+        if matches!(event, Event::EndArray) {
+            break;
+        }
+        let mut item = wire::Item::read(input, event)?;
+        if hosted
+            && let wire::Item::Type(ty) = &mut item
+            && ty.discriminants.is_empty()
+        {
+            let count = i64::try_from(ty.variants.len()).map_err(|_| "variant count overflow")?;
+            ty.discriminants = (0..count).collect();
+        }
+        decode::insert(&mut out, &item)?;
+    }
+    Ok(out)
+}

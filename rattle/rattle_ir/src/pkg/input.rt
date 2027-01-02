@@ -1,0 +1,251 @@
+//! Read one typed item at a time. The large MIR stream never needs a JSON tree.
+use snek_json::{Event, Limits, Reader, Text};
+use std::collections::{BTreeMap, BTreeSet};
+use super::Result;
+
+#[derive(Drop)]
+pub(super) struct Input<'a> {
+    reader: Reader<'a>,
+}
+
+fn damaged(error: snek_json::Error) -> String {
+    format!("invalid package JSON at byte {}", error.byte)
+}
+
+impl<'a> Input<'a> {
+    pub(super) fn new(json: &'a [u8]) -> Result<Self> {
+        // Each open delimiter takes at least one byte in the supplied input.
+        let limits = Limits {
+            bytes: json.len(),
+            depth: json.len(),
+        };
+        Ok(Self {
+            reader: Reader::new(json, limits).map_err(damaged)?,
+        })
+    }
+
+    pub(super) fn finish(&mut self) -> Result<()> {
+        if self.reader.read().map_err(damaged)?.is_some() {
+            return Err("trailing JSON".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn event(&mut self) -> Result<Event<'a>> {
+        self.reader
+            .read()
+            .map_err(damaged)?
+            .ok_or_else(|| "unexpected end of JSON".into())
+    }
+
+    pub(super) fn read<T: Read<'a>>(&mut self) -> Result<T> {
+        let event = self.event()?;
+        T::read(self, event)
+    }
+
+    pub(super) fn end_array(&mut self) -> Result<()> {
+        if !matches!(self.event()?, Event::EndArray) {
+            return Err("extra tuple member".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn end_object(&mut self) -> Result<()> {
+        if !matches!(self.event()?, Event::EndObject) {
+            return Err("extra variant member".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn key(&mut self) -> Result<Option<Text<'a>>> {
+        match self.event()? {
+            Event::Key(key) => Ok(Some(key)),
+            Event::EndObject => Ok(None),
+            _ => Err("expected an object key".into()),
+        }
+    }
+
+    pub(super) fn tag(&mut self, event: Event<'a>) -> Result<Text<'a>> {
+        object(event)?;
+        self.key()?.ok_or_else(|| "missing variant".into())
+    }
+
+    pub(super) fn skip_object(&mut self) -> Result<()> {
+        object(self.event()?)?;
+        self.skip_contents()
+    }
+
+    pub(super) fn skip_value(&mut self) -> Result<()> {
+        match self.event()? {
+            Event::Array | Event::Object => self.skip_contents(),
+            _ => Ok(()),
+        }
+    }
+
+    fn skip_contents(&mut self) -> Result<()> {
+        let mut depth: usize = 1;
+        while depth != 0 {
+            match self.event()? {
+                Event::Object | Event::Array => depth = depth
+                    .checked_add(1)
+                    .ok_or("JSON depth overflow")?,
+                Event::EndObject | Event::EndArray => depth -= 1,
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn field<T: Read<'a>>(&mut self, slot: &mut Option<T>, key: &str) -> Result<()> {
+        if slot.is_some() {
+            return Err(format!("duplicate field {key}"));
+        }
+        *slot = Some(self.read()?);
+        Ok(())
+    }
+}
+
+pub(super) fn object(event: Event<'_>) -> Result<()> {
+    if !matches!(event, Event::Object) {
+        return Err("expected object".into());
+    }
+    Ok(())
+}
+
+pub(super) fn array(event: Event<'_>) -> Result<()> {
+    if !matches!(event, Event::Array) {
+        return Err("expected array".into());
+    }
+    Ok(())
+}
+
+pub(super) trait Read<'a>: Drop {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self>;
+}
+
+impl<'a> Read<'a> for String {
+    fn read(_: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        match event {
+            Event::String(Text::Borrowed(it)) => Ok(it.to_owned()),
+            Event::String(Text::Decoded(it)) => Ok(it),
+            _ => Err("expected string".into()),
+        }
+    }
+}
+
+impl<'a> Read<'a> for &'a str {
+    fn read(_: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        match event {
+            Event::String(Text::Borrowed(it)) => Ok(it),
+            _ => Err("expected unescaped MIR word".into()),
+        }
+    }
+}
+
+impl<'a> Read<'a> for bool {
+    fn read(_: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        match event {
+            Event::Bool(b) => Ok(b),
+            _ => Err("expected boolean".into())
+        }
+    }
+}
+
+impl<'a> Read<'a> for u64 {
+    fn read(_: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        match event {
+            Event::Unsigned(n) => Ok(n),
+            _ => Err("expected unsigned integer".into())
+        }
+    }
+}
+
+impl<'a> Read<'a> for i64 {
+    fn read(_: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        match event {
+            Event::Signed(n) => Ok(n),
+            Event::Unsigned(n) => i64::try_from(n).map_err(|_| "discriminant overflow".into()),
+            _ => Err("expected discriminant".into()),
+        }
+    }
+}
+
+impl<'a> Read<'a> for usize {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        usize::try_from(u64::read(input, event)?).map_err(|_| "index overflow".into())
+    }
+}
+
+impl<'a, T: Read<'a>> Read<'a> for Option<T> {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        if matches!(event, Event::Null) {
+            return Ok(None);
+        }
+        Ok(Some(T::read(input, event)?))
+    }
+}
+
+impl<'a, T: Read<'a>> Read<'a> for Box<T> {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        Ok(Box::new(T::read(input, event)?))
+    }
+}
+
+impl<'a, T: Read<'a>> Read<'a> for Vec<T> {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        array(event)?;
+        let mut items = Vec::new();
+        loop {
+            let event = input.event()?;
+            if matches!(event, Event::EndArray) {
+                return Ok(items);
+            }
+            items.push(T::read(input, event)?);
+        }
+    }
+}
+
+impl<'a> Read<'a> for BTreeSet<String> {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        array(event)?;
+        let mut items = BTreeSet::new();
+        loop {
+            let event = input.event()?;
+            if matches!(event, Event::EndArray) {
+                return Ok(items);
+            }
+            items.insert(String::read(input, event)?);
+        }
+    }
+}
+
+impl<'a, T: Read<'a>> Read<'a> for BTreeMap<String, T> {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        object(event)?;
+        let mut map = BTreeMap::new();
+        while let Some(key) = input.key()? {
+            if map.insert(key.as_str().to_owned(), input.read()?).is_some() {
+                return Err(format!("duplicate item {}", key.as_str()));
+            }
+        }
+        Ok(map)
+    }
+}
+
+impl<'a, A: Read<'a>, B: Read<'a>> Read<'a> for (A, B) {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        array(event)?;
+        let pair = (input.read()?, input.read()?);
+        input.end_array()?;
+        Ok(pair)
+    }
+}
+
+impl<'a, A: Read<'a>, B: Read<'a>, C: Read<'a>> Read<'a> for (A, B, C) {
+    fn read(input: &mut Input<'a>, event: Event<'a>) -> Result<Self> {
+        array(event)?;
+        let triple = (input.read()?, input.read()?, input.read()?);
+        input.end_array()?;
+        Ok(triple)
+    }
+}

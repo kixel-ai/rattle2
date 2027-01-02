@@ -1,0 +1,102 @@
+use crate::layout::Abi;
+use crate::parse::parse;
+use crate::pkg::{Package, program};
+use crate::proof::{committed, hash_of, unpack};
+use crate::types::{Type, Types};
+use std::collections::BTreeMap;
+
+#[test]
+fn versions_and_structure() -> u8 {
+    if program(br#"{"schema_version":4,"program":[]}"#).is_err() {
+        return 1;
+    }
+    for bad in [
+        r#"{"schema_version":3,"program":[]}"#,
+        r#"{"schema_version":5,"program":[]}"#,
+        r#"{"schema_version":4,"schema_version":4,"program":[]}"#,
+        r#"{"schema_version":4,"program":[],"new_contract":true}"#,
+        r#"{"schema_version":4,"program":[{"new_item":"unrecognized"}]}"#,
+        r#"{"schema_version":4,"program":[{"missing":"bad","missing":"twice"}]}"#,
+    ] {
+        if program(bad.as_bytes()).is_ok() {
+            return 2;
+        }
+    }
+    let other = br#"{"program":[{"future":null}],"schema_version":5}"#;
+    if !matches!(program(other), Err(why) if why.contains("schema version 5")) {
+        return 4;
+    }
+    if Package::read(br#"{"schema_version":4,"program":[]}"#).is_ok() {
+        return 3;
+    }
+    0
+}
+
+#[test]
+fn verify_all_bytes() -> u8 {
+    let mut siblings = BTreeMap::new();
+    siblings.insert("sources.sha256".to_owned(), vec![1, 2]);
+    let digest = hash_of(b"{}");
+    let manifest = format!("{digest}  rpkg.json\n{}  sources.sha256\n", hash_of(&[1, 2]));
+    if committed(&manifest, &siblings) != Ok(digest.clone()) {
+        return 1;
+    }
+    siblings.insert("sources.sha256".to_owned(), vec![2, 1]);
+    if committed(&manifest, &siblings).is_ok() {
+        return 2;
+    }
+    let mut packed = [0x28, 0xb5, 0x2f, 0xfd, 0x20, 2, 17, 0, 0, b'{', b'}'];
+    let mut out = [0; 2];
+    if unpack(&packed, &digest, &mut out).is_err() {
+        return 3;
+    }
+    if unpack(&packed, &hash_of(b"[]"), &mut out).is_ok() {
+        return 4;
+    }
+    packed[0] = 0;
+    if unpack(&packed, &digest, &mut out).is_ok() {
+        return 5;
+    }
+    0
+}
+
+#[test]
+fn abi_changes_offsets() -> u8 {
+    let Ok(program) = parse("type P { variant (u8, u64, usize) }") else {
+        return 1;
+    };
+    let mut types = Types::new(&program);
+    let id = types.intern(Type::Named("P".into(), Vec::new()));
+    for (abi, size, offset) in [
+        (Abi::Wide, 24, 8),
+        (Abi::Narrow8, 24, 8),
+        (Abi::Narrow4, 16, 4),
+    ] {
+        let Ok(layout) = types.layout(id, abi) else {
+            return 2;
+        };
+        if layout.size != size || layout.offsets.first().and_then(|it| it.get(1)) != Some(&offset) {
+            return 3;
+        }
+    }
+    if parse("type P { variant (u8, u64) order [1, 1] }").is_ok() {
+        return 4;
+    }
+    0
+}
+
+#[test]
+fn render_selected() -> u8 {
+    let bytes =
+        br#"{"schema_version":4,"program":[{"function":{"body":[{"return":["u8","3"]}],"entry":null,"generics":{"parameters":0,"terms":[]},"hint":[],"name":"p","parameters":[],"result":"u8","variables":[]}},{"missing":"other"}]}"#;
+    let Ok(text) = crate::pkg::text(bytes, &["p".to_owned()]) else {
+        return 1;
+    };
+    if text != "fn p() -> u8 {\n    return 3:u8\n}\n\n" {
+        return 2;
+    }
+    if crate::pkg::text(bytes, &["unknown".to_owned()]).is_ok() {
+        return 3;
+    }
+    0
+}

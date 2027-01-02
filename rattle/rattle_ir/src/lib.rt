@@ -1,0 +1,21 @@
+#![never_panics]
+
+pub mod syntax;
+mod words;
+pub mod parse;
+pub mod types;
+pub mod layout;
+mod join;
+pub mod arms;
+pub mod equality;
+pub mod marks;
+pub mod modules;
+pub mod proof;
+pub mod stdlib;
+pub mod interface;
+pub mod surface;
+pub mod written;
+pub mod unwind;
+pub mod pkg;
+#[cfg(test)]
+mod test;

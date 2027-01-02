@@ -137,6 +137,12 @@ opt-level = 3
 [profile.dev.package.snek]
 opt-level = 2
 
+# The native IR differential decodes and prints every committed package.
+# At opt-level 0 the 94-package debug run took 269 s on ARM64 Linux.
+# Keep debug assertions and overflow checks, as for the planner below.
+[profile.dev.package.rattle_fixtures]
+opt-level = 1
+
 # The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
 [profile.dev.package.snek_ledger]
 opt-level = 1

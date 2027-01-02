@@ -1,0 +1,39 @@
+//! Interfaces and packages of crates that no compiler has seen, which the tests of the translators write by hand. No translator
+//! reads this text: `mirtext` writes JSON, and [`rattle_ir::pkg`] alone reads that.
+//!
+//! An interface has one item after another:
+//!
+//! ```text
+//! crate d "x86_64"
+//! public_fn c::impl-T::f {
+//!     on "T" "c::T"
+//!     receiver "&self"
+//!     parameter it "Option<&[u8]>"
+//!     result "u32"
+//!     clause "ensures"
+//! }
+//! public_type c::T {
+//!     derive "Copy"
+//!     field "n" "u32" public
+//! }
+//! public_impl c "From<u32>" for "T"
+//! declared d::g {
+//!     total
+//!     source pub fn g(it: u32) -> u32
+//! }
+//! ```
+//!
+//! [`Paths::read`] says what a type can be.
+
+#![never_panics]
+
+mod syntax;
+mod types;
+mod build;
+
+pub use build::{interface, package};
+pub use types::Paths;
+use build::{Result, Types};
+
+#[cfg(test)]
+mod test;

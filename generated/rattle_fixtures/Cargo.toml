@@ -1,0 +1,33 @@
+[package]
+name = "rattle_fixtures"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+
+[lib]
+path = "../lib.rs"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+[dev-dependencies]
+record = { workspace = true }
+rattle-ir.workspace = true
+oracle = { package = "rattle-fixtures", path = "../../rattle-ir/fixtures" }
+serde_json.workspace = true
+swole.workspace = true
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "compiler"
+harness = false
+
+[package.metadata.snek]
+inputs = [
+  "mir2llvm/tests/shims/example.json",
+  "rattle/rattle_fixtures/src/snapshot.rt",
+  "rattle/steps.py",
+]

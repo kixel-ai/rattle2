@@ -1,0 +1,1 @@
+deps = ["sha256", "snek_json", "snek_zstd"]

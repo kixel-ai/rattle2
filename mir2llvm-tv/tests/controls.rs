@@ -549,6 +549,31 @@ fn an_enum_tag_guards_its_pointer_payload() {
 }
 
 #[test]
+fn a_loop_learns_the_width_of_a_later_variant() {
+    let mir = "type t::S { variant() variant(usize) tag u8 }
+        fn t::f(_0: usize) -> bool {
+            term t0 = t::S
+            let _1: t0 let _2: u32 let _3: bool let _4: usize
+            _1 = construct t0.0()
+            loop {
+                _2 = variant_of _1
+                _3 = eq u32 _2, 1:u32
+                cond _3 {
+                    _4 = extract _1.1.0
+                    _3 = eq usize _4, 0:usize
+                    return _3
+                }
+                _1 = construct t0.1(_0)
+            }
+        }";
+    let module = validates(mir);
+    assert_eq!(module.matches("icmp eq i64").count(), 1, "{module}");
+    let wrong = module.replace("icmp eq i64", "icmp ne i64");
+    let all = verdicts(mir, &wrong);
+    assert!(all.iter().any(|it| it.kind == Kind::Failed), "{all:?}");
+}
+
+#[test]
 fn nullable_loop_copies_and_exits() {
     let copied = "fn t::f(_0: non_null, _1: bool) -> u8 {
         let _2: raw_pointer let _3: raw_pointer let _4: usize let _5: bool let _6: u8

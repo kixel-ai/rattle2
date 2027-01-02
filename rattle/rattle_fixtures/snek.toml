@@ -1,0 +1,11 @@
+deps = ["rattle_ir"]
+
+[rs]
+targets = ["host"]
+exports = [
+  "rattle_fixtures::replay",
+  "rattle_fixtures::replayed",
+  "rattle_fixtures::hosted",
+]
+interpreted = ["rattle_fixtures::replayed", "rattle_fixtures::hosted"]
+no-interp-reason = "replayed runs replay and hashes its variable-length canonical bytes."

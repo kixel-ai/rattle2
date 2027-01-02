@@ -4,7 +4,7 @@
 
 Port [`snek-release`](/snek-release/src) (13,509 prod LOC: `snek release {plan, bump, publish}`, `CheckedPlan` typestate, `[release]` phase ceilings, cached shared-rustdoc + parallel `cargo-semver-checks`, `Cargo.toml` surgical bumps, offline `verify-package`, `.crate` archive verification, OIDC Trusted Publishing) and [`snek/src/ffi_publish.rs`](/snek/src/ffi_publish.rs) (`snek ffi publish` for npm, PyPI, Maven/Gradle, Go, Swift, and web) into native Rattle (`rattle/snek_release`), keeping `crates.io` and multi-ecosystem FFI package publication 100% intact with zero Rust host code.
 
-Non-goals: deleting Rust `snek-release` yet (kept until Wave 5 cutover so no throwaway Rust↔Rattle `rattle-ir`/`snek-manifest` bridge is built across hosted `git`/`cargo`/`curl` runners), replacing external registry CLIs (`cargo`, `cargo-semver-checks`, `npm`, `uv`/`twine`, Gradle/Maven, `gh`, `git`, `curl`), or adding new release features outside existing `m20` specs.
+Non-goals: deleting Rust `snek-release` yet (kept until Wave 5 cutover so no throwaway Rust↔Rattle `rattle-ir`/`snek-manifest` bridge is built across hosted `git`/`cargo`/`curl` runners), replacing external registry CLIs (`cargo`, `cargo-semver-checks`, `npm`, `uv`/`twine`, Gradle/Maven, `gh`, `git`, `curl`), or adding new release features outside existing `m20` specs (pure-Rattle `snek.toml`-only `crates.io` publishing without a checked-in Cargo workspace is tracked separately in [`publish-pure-rattle-crates-without-cargo-workspace.md`](/quest/m20/publish-pure-rattle-crates-without-cargo-workspace.md)).
 
 ## Plan
 
@@ -18,7 +18,6 @@ Implementation steps:
 1. **Port `snek-release` (`rattle/snek_release`):**
    - Port pure planning, `CheckedPlan` typestate, `[release]` / `[release.crates.*]` policy validation, `Cargo.toml` format-preserving edits (via `rattle/snek_toml::DocumentMut`), `.crate` tarball inspection/verification (via `rattle/snek_archive`), and semver-ceiling enforcement (via `rattle/snek_semver`) under zero-syscall `Allows.antt` modules.
    - Port `git` isolation helper (stripping `GIT_*` + `GIT_NO_REPLACE_OBJECTS=1`), cached shared-rustdoc + parallel `cargo-semver-checks` runner, materialized-crate `verify-package`, and `cargo publish` / OIDC orchestration using portable `std::process::Command` and `curl`.
-   - Ensure pure-Rattle repos (without a hand-maintained Rust workspace, materializing crates on demand for `crates.io` publication) work cleanly alongside hybrid repos.
 2. **Port `snek ffi publish` (`rattle/snek_release::ffi_publish`):**
    - Port per-ecosystem publishers (`npm`, `pypi`, `maven` using `rattle/snek_archive::maven_xml`, `go`, `swift`, `verify`) and `api.json` baseline lock checks, reusing the shared isolated `git` and hardened `curl` helpers, and port `snek-release` / `ffi_publish` negative-control tests (ceiling refusals, corrupt `--archive`, tampered manifest, bad Maven XML) into native Rattle `#[test]` suites so deleting Rust `snek-release/` loses zero coverage.
 3. **Differential & end-to-end verification (proven vs tested):**
@@ -35,6 +34,7 @@ Implementation steps:
 
 ## Related
 
+- [Publish pure-Rattle (snek.toml-only) crates to crates.io without a checked-in Cargo workspace](/quest/m20/publish-pure-rattle-crates-without-cargo-workspace.md) - follow-on `m20` feature adding pure-Rattle workspace-less `crates.io` publishing on top of this parity port
 - [Wire rs, c, js, ffi, tv, release, build, run, and test into native-Rattle snek](/quest/m24/rattle-snek-cli-backends-and-test.md) - wires `rattle/snek_release` into `snek release` and `snek ffi publish`
 
 ## Hosts

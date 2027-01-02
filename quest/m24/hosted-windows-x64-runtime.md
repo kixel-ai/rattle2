@@ -9,7 +9,7 @@ Non-goals: Windows ARM64 (`aarch64-windows`) release support (out of `snek`'s 4-
 ## Plan
 
 Verified baseline on `main`:
-- [`mir2llvm/src/hosted.rs#L78-L88`](/mir2llvm/src/hosted.rs#L78-L88) currently accepts only `LinuxX64`, `LinuxArm64`, and `MacArm64`, returning `"no hosted runtime for windows-x64 (x86_64-pc-windows-msvc)"`.
+- [`mir2llvm/src/hosted.rs#L95-L103`](/mir2llvm/src/hosted.rs#L95-L103) currently accepts only `LinuxX64`, `LinuxArm64`, and `MacArm64`, returning `"no hosted runtime for windows-x64 (x86_64-pc-windows-msvc)"`.
 - [`mir2llvm/src/windows.c`](/mir2llvm/src/windows.c) already handles `_fltused`, COFF `.tls` / `_tls_used`, and `__chkstk` for Windows shared/static libraries, and `mir2llvm/src/runtime.c` already handles Windows allocation/futex (`WakeByAddressAll`/`WaitOnAddress`).
 
 Implementation steps once `Waiting` and `Required` clear:
@@ -40,6 +40,9 @@ Implementation steps once `Waiting` and `Required` clear:
 ## Related
 
 - [Verify stage-1 == stage-2 self-hosting bootstrap and retire Rust snek](/quest/m24/self-host-bootstrap-and-retire-rust-snek.md) - uses `WindowsX64` hosted runtime to ship self-hosted `snek.exe`
+- [Wire Darwin networking hooks into mir2llvm hosted runtime](/quest/m21/hosted-darwin-networking.md) - Darwin counterpart for `kixel-ai/rattle#252`; Windows Winsock2/IOCP/UDP GSO+GRO (`#961`) will follow in `m24` once `hosted_win.c` lands here
+- [mir2llvm hosted parity for swole: Windows x86-64, macOS IPC/child processes, and Linux perf/affinity/sandbox syscalls](https://github.com/kixel-ai/snek/issues/940) - consumer of base `WindowsX64` hosted runtime
+- [mir2llvm hosted runtime: add Windows target support and UDP offload/ECN/PKTINFO + SO_ATTACH_REUSEPORT_CBPF shims](https://github.com/kixel-ai/snek/issues/961) - consumer of base `WindowsX64` hosted runtime (Winsock2/IOCP/UDP GSO+GRO follows once `hosted_win.c` exists)
 
 ## Hosts
 

@@ -8,7 +8,7 @@ Fix three high-churn over-execution defects in [`quest.toml`](/quest.toml), [`sc
 2. **Narrow over-broad `"snek-ffi/**"` globs in [`scripts/quest_paths.toml:250-296`](/scripts/quest_paths.toml#L250-L296):** replace blanket `"snek-ffi/**"` on `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `snek-ffi-kotlin`, and `ffi-release-consume` with shared core (`snek-ffi/src/**`, `snek-ffi/include/**`, `snek-ffi/replay/**`, `snek-ffi/asan.sh`, `snek-ffi/example.sh`) plus each suite's own language directory so editing one Python test (e.g. `snek-ffi/python/tasks.py` in PR `#902`) stops triggering C, C++, Go, Kotlin, FFI fuzz, and 7-language pack/consume (~470s wall / ~0.5 CPU-h wasted per single-language FFI edit).
 3. **Remove redundant `rattle/snek.sh fetch` from gated `ffi-release-{reproduce,consume}` runs so they pass `HOST_STATE` and become cacheable:** keep `HOST_STATE` ([`scripts/quest_paths.py:685-702`](/scripts/quest_paths.py#L685-L702)) 100% strict (never weakening `test_host_state_requires_uncached_tests`), and remove the redundant `rattle/snek.sh fetch` call from the gated code path of [`ffi/release/reproduce.sh`](/ffi/release/reproduce.sh#L32) and [`ffi/release/consume.sh`](/ffi/release/consume.sh#L48) (reusing the MIR already fetched by `[setup.mir]` via a clean flag/helper so `HOST_STATE` never matches) so both deterministic packaging suites (`ffi-release-consume` ran 184 times/7d at avg 239s) share remote Quest task passes cleanly. Keep `mir2llvm-fuzz-rt` and `snek-ffi-fuzz` at `cache = false` because they invoke `rattle/snek.sh toolchain` and execute the host Rattle compiler.
 
-Non-goals: weakening `HOST_STATE` in `scripts/quest_paths.py`, caching host-compiler proof/fuzz runs (`prove`, `mir2llvm-fuzz-rt`, `snek-ffi-fuzz`), fixing `of_flake()` / `HOST_STATE` regex / `[frozen]` allowlists (already scoped in [`/quest/m9/fix-x86-nightly-coverage-and-quest-paths-hygiene.md`](/quest/m9/fix-x86-nightly-coverage-and-quest-paths-hygiene.md)), or retiring `scripts/quest_paths.py` ahead of [`kixel-ai/quest#3007`](https://github.com/kixel-ai/quest/issues/3007).
+Non-goals: weakening `HOST_STATE` in `scripts/quest_paths.py`, caching host-compiler proof/fuzz runs (`prove`, `mir2llvm-fuzz-rt`, `snek-ffi-fuzz`), fixing `of_flake()` / `HOST_STATE` regex / `[frozen]` allowlists (already scoped in [#909](https://github.com/kixel-ai/snek/pull/909)), or retiring `scripts/quest_paths.py` ahead of [`kixel-ai/quest#3007`](https://github.com/kixel-ai/quest/issues/3007).
 
 ## Plan
 
@@ -24,7 +24,7 @@ Verified baseline on `main`:
 Implementation steps:
 
 1. **Migrate [`scripts/quest_paths_test.py`](/scripts/quest_paths_test.py) to a synthetic fixture checkout and split `[tests.quest-paths]`:**
-   - Create a minimal committed fixture tree under `scripts/fixtures/quest_paths/` exercising every rule tested by `quest_paths_test.py` (Cargo metadata stub, `snek.toml`, a small Rattle dep + glue chain, shell scripts with `rattle/snek.sh`, `flake.nix` shell imports, `snek/build.rs` `BUNDLED`, and `[frozen]` / `HOST_STATE` controls), leaving zero reads of unrelated live repo files (and keeping a single live-repo check in `scripts/quest_paths.py --check`).
+   - Create a minimal committed fixture tree under `scripts/fixtures/quest_paths/` exercising every rule tested by `quest_paths_test.py` (Cargo metadata stub, `snek.toml`, a small Rattle dep + glue chain, shell scripts with `rattle/snek.sh`, `flake.nix` shell imports, `snek/build.rs` `BUNDLED`, and `HOST_STATE` controls), leaving zero reads of unrelated live repo files (and keeping a single live-repo check in `scripts/quest_paths.py --check`).
    - Keep `[tests.quest-paths]` (`phase = "fast"`, `cache = false`) running only `scripts/quest_paths.py --check` (~2s).
    - Add `[tests.quest-paths-test]` (`tier = "gate"`, `phase = "fast"`, cacheable, `paths = ["scripts/quest_paths.py", "scripts/quest_paths_test.py", "scripts/fixtures/quest_paths/**"]`) running `python3 scripts/quest_paths_test.py`.
 
@@ -45,7 +45,6 @@ Implementation steps:
 
 ## Related
 
-- [Restore x86-64 nightly coverage, fix quest_paths bugs, and replace duplicated [frozen] allowlists](/quest/m9/fix-x86-nightly-coverage-and-quest-paths-hygiene.md) - sibling `scripts/quest_paths.py` and `scripts/quest_paths.toml` hygiene quest
 - [Move heavy non-PR-blocking validation suites to Quest nightly and release-gate tiers](/quest/m9/tier-heavy-gate-checks-to-nightly-and-release.md) - re-tiers `ffi-release-*` and `snek-ffi-fuzz` after scoping
 
 ## Hosts

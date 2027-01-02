@@ -39,10 +39,6 @@ Implementation steps:
    - **Proven (64-bit Rattle MIR) / SMT-validated (`mir2llvm-tv`):** unchanged.
    - **Tested only:** `just lint` (`shellcheck` on `rattle/snek.sh` and `rattle/test_runner.sh`), `just quest-paths`, workflow YAML syntax check, a local `rattle/snek.sh status` + `just ci` confirming shared intermediates without clobbering `.tmp/targets/setup/.../snek`, and post-merge verification of a scheduled/`workflow_dispatch` `ARMv7 native` run.
 
-## Related
-
-- [Restore x86-64 nightly coverage, fix quest_paths bugs, and replace duplicated [frozen] allowlists](/quest/m9/fix-x86-nightly-coverage-and-quest-paths-hygiene.md) - if `armv7.yml` moves to scheduled-only here, its `armv7.yml` `push.paths` edit becomes unnecessary
-
 ## Hosts
 
 - linux - verifies `rattle/snek.sh`, `rattle/test_runner.sh`, `just lint`, `just quest-paths`, and `just ci`

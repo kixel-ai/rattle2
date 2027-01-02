@@ -638,7 +638,7 @@ fn proof_program<'a>(plan: &'a Plan, aim: &'a Aim) -> Option<&'a str> {
 
 /// Retire the executable, MIR and axiom list together. Even a failed run
 /// or a replacement without assumptions must leave no old claims beside it.
-fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
+fn take_outputs(plan: &Plan, out: &Path, group: &Group<'_>) -> Result<Older> {
     let exports = plan
         .exports()
         .iter()
@@ -655,10 +655,11 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
             older.take(&out.join(format!("{program}.axioms")))?;
         }
     }
-    // Hosted foreign executables are explicitly unproved. The proof-only
-    // pass has no export yet, but a failure must retire the old build too.
+    // The proof pass must also retire the hosted pair before it can fail.
+    // A native image verdict has its own list even when it precedes a hosted build.
     for aim in plan.aims() {
-        if matches!(aim.claim, Claim::Conditional { axioms: None, .. })
+        if let Claim::Conditional { axioms, .. } = &aim.claim
+            && (axioms.is_none() || matches!(group, Group::ProofOfHosted(_)))
             && let Some(program) = proof_program(plan, aim)
         {
             older.take(&out.join(format!("{program}-unproved")))?;
@@ -1491,7 +1492,7 @@ impl Host {
             .out
             .clone()
             .unwrap_or_else(|| self.repo.root.join(".tmp/proofs"));
-        let older = take_outputs(&plan, &out)?;
+        let older = take_outputs(&plan, &out, &group)?;
         // Retire every program's outputs before running even the first helper.
         // Replan from the same inputs with the built tools pinned by digest.
         if is_hosted && plan.needs_hosted_driver() && inputs.iter().any(|it| it.2.is_some()) {

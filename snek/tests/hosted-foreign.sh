@@ -71,8 +71,21 @@ rebuilt
 build 42 --hosted --unproved
 jq -e 'all(.crates[]; .status == "unproved")' result.json >/dev/null || fail "unproved build claimed a proof"
 reused
-# The native replacement has no verified list. It must retire its predecessor's.
 if [ "$(uname -m)" = x86_64 ]; then
+	# The native proof runs first. A wrong native axiom must stop the hosted
+	# build and leave neither of the old hosted outputs in place.
+	sed -i 's/fixture_double/wrong_symbol/' "$crate/native.axioms"
+	if "$snek" prove --json --hosted --executable fixture >result.json; then fail "accepted wrong native axioms"; fi
+	jq -e '(.ok | not) and any(.failures[]; .step == "fixture.axioms" and
+		any(.problems[]; .message | contains("the verdict rests on other axioms")))' result.json >/dev/null || fail "native axiom check"
+	if [ -e .tmp/proofs/fixture-unproved ] || [ -e .tmp/proofs/fixture-unproved.axioms ]; then
+		fail "stale hosted outputs after proof failure"
+	fi
+	echo "refused as expected: native verdict needs other axioms"
+	cp "$original/native.axioms" "$crate/native.axioms"
+	build 42 --hosted --unproved
+	reused
+	# A native replacement has no verified list. It must retire its predecessor's.
 	"$snek" prove --json --foreign fixture >result.json || fail "native imports"
 	cc -o image "$crate/native.c" .tmp/proofs/fixture.foreign/imports.o
 	"$snek" prove --json --unproved --image image fixture >result.json || fail "native replacement"

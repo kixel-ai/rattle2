@@ -998,6 +998,7 @@ paths = [
   "rattle/slab/**",
   "rattle/slab_store/**",
   "rattle/spike/**",
+  "rattle/views/**",
   "rattle/wire_simd/**",
   "record/**",
   "snek-manifest/**",

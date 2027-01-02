@@ -8,12 +8,14 @@ Non-goals: modifying or retiring `https://mir.moq.dev` (which stays live for `mo
 
 ## Plan
 
+Decided 2027-01-02 (maintainer, `/quest-run`): ✅ point the `mir-write` environment at `snek-mir`. It is a bucket of its own, which the Worker of `snek.kixel.me` serves. The environment had the key of `mir-moq-dev`, and now has one that reads and writes `snek-mir` only. Until the cutover, `just mir --upload` keeps writing to `mir.moq.dev` with the `SNEK_R2_*` keys of `bws`. That covers `tools-bundle.yml`, but not the seeding and local uploads below, which need a key in `bws`. The first [bundle run](https://github.com/kixel-ai/snek/actions/runs/53257715567) with `upload=true` started on 2027-01-02.
+
 - **Seed `snek-mir` R2 bucket:**
   - If `snek-mir` is a dedicated bucket (rather than an alias to the existing `mir.moq.dev` bucket), copy all pinned `stdlib-*.tar.zst` archives and every currently committed `.rpkg.zst` and `.lines.zst` object referenced by `rattle/*/mir/` into `snek-mir` via `rclone copy` / `snek upload`. Verify `snek upload --check` passes against `https://snek.kixel.me/mir`.
 - **Build & publish the 4 platform LLVM 23 + Binaryen 133 bundles:**
   - Run `.github/workflows/tools-bundle.yml` on `main` with `upload=true` to produce and create-only upload `tools-<sha256>.tar.zst` for `x86_64-linux`, `aarch64-linux`, `aarch64-darwin`, and `x86_64-windows` to `snek-mir`.
   - Record each platform's SHA-256 under `[tools.hosts.<platform>]` in root [`snek.toml`](/snek.toml) and update `mir-url = "https://snek.kixel.me/mir"` in root `snek.toml`, [`snek/tests/standalone.sh`](/snek/tests/standalone.sh), and [`docs/proving.md`](/docs/proving.md) (because `snek init` and standalone `snek toolchain` read embedded `snek.toml`, they switch automatically).
-  - Note: confirm `snek`'s `mir-write` GitHub environment / local maintainer R2 write credentials point at `snek-mir` for future `just mir --upload`.
+  - Note: local `just mir --upload` needs a `snek-mir` key in `bws` before the cutover. `mir-write` has its own.
 - **End-to-end off-Nix verification (tested only; Rattle proofs stop at 64-bit MIR):**
   - On `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` with a stripped `PATH` (no Nix, no system LLVM/Binaryen, and `SDKROOT` unset on macOS):
     - Run `snek toolchain --all` into a fresh `XDG_CACHE_HOME` and verify both `stdlib-*.tar.zst` and `tools-*.tar.zst` download from `https://snek.kixel.me/mir` and pass SHA-256 checks.
@@ -23,7 +25,7 @@ Non-goals: modifying or retiring `https://mir.moq.dev` (which stays live for `mo
 
 ## Waiting
 
-- Maintainer: confirm Cloudflare R2 `snek-mir` bucket and GitHub `mir-write` environment credentials are provisioned so `.github/workflows/tools-bundle.yml` (`upload=true`) and `snek upload` can seed `https://snek.kixel.me/mir`.
+- Maintainer (action): unlock Bitwarden so that a read and write key for the `snek-mir` bucket can be saved in `bws` as `SNEK_MIR_R2_ACCESS_KEY_ID` and `SNEK_MIR_R2_SECRET_ACCESS_KEY` (project `Deploy`), or add it there yourself. Verify with `bws exists SNEK_MIR_R2_ACCESS_KEY_ID`.
 
 ## Related
 

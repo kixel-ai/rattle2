@@ -30,4 +30,4 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt) and narrowed
 ## Related
 
 - [Consolidate duplicated core snek/src and mir2rs plumbing](/quest/m12/consolidate-snek-core-plumbing.md) - unbundled active core `snek/src/` and `mir2rs` deduplication
-- [Unify proven snek_runner across x86-64/ARM64/macOS and retire duplicate Rust decider](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - separate consolidation of proof planning/replay
+- [the three-host runner](https://github.com/kixel-ai/snek/pull/913) - retains Rust planning and replay after the deletion audit

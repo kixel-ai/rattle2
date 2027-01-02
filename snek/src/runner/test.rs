@@ -54,14 +54,10 @@ impl World {
         let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let disk = tempfile::tempdir().expect("a folder");
         write(disk.path(), inner);
-        let selection = crate::Selection {
-            runner: std::env::var_os("SNEK_TEST_RUNNER").map(PathBuf::from),
-            ..Default::default()
-        };
         let host = Host::with(
             Repo::find().unwrap(),
             Policy::Reuse,
-            &selection,
+            &crate::Selection::default(),
             false,
             false,
         )
@@ -94,7 +90,6 @@ impl World {
 
     /// The same plan with this step's input at the path that ends so, taken from the bytes that an honest run of it wrote and not from
     /// the step. Every step then does and says the same, and only where that file came from differs.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn cut(
         &self,
         plan: &Plan,
@@ -255,6 +250,52 @@ fn a_foreign_declaration_can_not_be_hidden() {
     let (plan, asks) = world.plan(&told, &PROVE);
     let (said, has_passed) = world.says(&plan, &asks, Action::Prove);
     assert!(has_passed);
+    assert_eq!(said, Verdict::Wrong);
+}
+
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
+fn a_hosted_program_stays_conditional_after_removing_the_last_extern() {
+    let world = World::new(TWO);
+    let (plan, asks) = world.plan(&world.crates(2), &Mode::HostedLinked { executable: None });
+    let (said, passed) = world.says(&plan, &asks, Action::Prove);
+    assert!(passed, "{said:?}");
+    if crate::is_native() {
+        assert_eq!(said, Verdict::Wrong);
+    } else {
+        assert_eq!(said, Verdict::Conditional(vec![], None));
+    }
+}
+
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
+fn only_the_hosted_entry_accepts_theorem_and_typing_without_an_image() {
+    let world = World::new(TWO);
+    fs::write(
+        world.disk.path().join("top/src/main.rt"),
+        "unsafe extern \"C\" { safe fn far() -> u8; }\nfn main() -> u8 { far() }\n",
+    )
+    .unwrap();
+    let told = world.crates(2);
+    let (plan, asks) = world.plan(&told, &Mode::HostedLinked { executable: None });
+    let (said, passed) = world.says(&plan, &asks, Action::Prove);
+    assert!(passed, "{said:?}");
+    if crate::is_native() {
+        assert_eq!(said, Verdict::Wrong);
+        return;
+    }
+    assert_eq!(said, Verdict::Conditional(vec!["top".to_owned()], None));
+
+    // The very same theorem bytes from a file do not establish that this plan proved them.
+    let cut = world.cut(
+        &plan,
+        &asks,
+        Action::Prove,
+        |step| step.kind == Kind::Typing && step.crate_name == "top",
+        "top.theorem",
+    );
+    let (said, passed) = world.says(&cut, &asks, Action::Prove);
+    assert!(passed);
     assert_eq!(said, Verdict::Wrong);
 }
 
@@ -468,6 +509,8 @@ fn what_ran_has_to_come_from_a_verdict() {
 #[test]
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_pass_with_another_bundle_of_the_same_library_counts_for_nothing() {
+    #[cfg(target_os = "macos")]
+    crate::checked::open_own().expect("the executable hash normally set by main");
     let mut world = World::new(TWO);
     let before = crate::checked::Tree::of(&world.host).expect("its files");
     assert_eq!(
@@ -524,4 +567,71 @@ fn what_a_runner_left_ends_with_it() {
         assert!(start.elapsed().as_secs() < 20, "it still runs");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[test]
+#[ignore = "requires the installed hosted runner and LLVM"]
+fn a_failed_printing_helper_retires_prior_exports() -> Result<()> {
+    let mut world = World::new(TWO);
+    let host = &mut world.host;
+    host.tools.hosted_helpers.remove("mirtext");
+    let invalid = host.store.add_bytes(b"invalid package")?;
+    host.tools.hosted_packages.insert("mirtext".into(), invalid);
+    let out = tempfile::tempdir()?;
+    host.out = Some(out.path().to_owned());
+    for name in ["spike", "spike.mir"] {
+        fs::write(out.path().join(name), b"old")?;
+    }
+    let result = host.run_group(
+        &[&host.chain("spike")?],
+        &PROVE,
+        Policy::Reuse,
+        crate::Answers::Check,
+        crate::O3Options::default(),
+        crate::Group::Hosted(None),
+    );
+    let Err(error) = result else {
+        panic!("the invalid helper package succeeded")
+    };
+    assert!(format!("{error:#}").contains("mirtext"), "{error:#}");
+    assert_eq!(fs::read_dir(out.path())?.count(), 0);
+    Ok(())
+}
+
+#[cfg(target_arch = "aarch64")]
+#[test]
+#[ignore = "requires the installed hosted runner and LLVM"]
+fn a_stale_helper_cannot_hide_a_failing_library() -> Result<()> {
+    let mut world = World::new("pub fn two() -> u8 ensures { result ≡ 3 } { 2 }\n");
+    let tools = &mut world.host.tools;
+    tools.hosted_helpers.remove("mirtext");
+    tools
+        .stale_helpers
+        .insert("mirtext".into(), Digest::of(b"stale"));
+    let tools = world.host.printing_tools(Policy::Reuse)?;
+    assert!(tools.hosted_helpers.contains_key("mirtext"));
+
+    // A printable program and an independent library with a false contract.
+    fs::remove_file(world.disk.path().join("lo-w/src/main.rt"))?;
+    fs::write(
+        world.disk.path().join("top/src/main.rt"),
+        "fn main() -> u8 { 0 }\n",
+    )?;
+    let mut crates = world.crates(2);
+    crates[1].below.clear();
+    let mut plan = Plan::new().for_hosted(true);
+    let mut asks = Asks::default();
+    let print = snek::plan::Printing {
+        wanted: Default::default(),
+        cases: None,
+    };
+    for (chain, printing) in [(&crates[1..], Some(&print)), (&crates[..1], None)] {
+        plan.add(chain, &PROVE, &world.host.logic, &tools, printing)?;
+        asks.note(&plan, chain, &PROVE, None)?;
+    }
+    assert!(!plan.needs_hosted_driver());
+    let (said, passed) = world.says(&plan, &asks, Action::Prove);
+    assert!(!passed && matches!(said, Verdict::Failed(..)), "{said:?}");
+    Ok(())
 }

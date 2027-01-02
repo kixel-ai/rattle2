@@ -1290,7 +1290,7 @@ impl Plan {
         let expansion_step = self.expansion(last, own, below);
         let expansion = own.file("expansion");
         let package = format!("proofs/{}.hosted.json", own.stem);
-        let entry = format!("{}::main", own.name);
+        let entry = format!("{}::hosted", own.name);
         let mirtext = self.tool("mirtext", tools);
         let root = root_of(last, Role::Program);
         let mut command = words(["hosted-mirtext", "package"]);
@@ -1811,6 +1811,23 @@ impl Plan {
             },
             needs,
         );
+    }
+
+    /// Build only the hosted tools needed to print and interpret MIR. Keep
+    /// LLVM work out of the plan sent to the certificate runner.
+    pub fn printing_helpers(&mut self, tools: &Tools) -> Vec<(&'static str, StepId)> {
+        if !self.hosted {
+            return Vec::new();
+        }
+        ["mirtext", "interpret"]
+            .into_iter()
+            .filter(|name| {
+                !tools.hosted_helpers.contains_key(*name)
+                    && (tools.hosted_packages.contains_key(*name)
+                        || tools.stale_helpers.contains_key(*name))
+            })
+            .map(|name| (name, self.tool(name, tools)))
+            .collect()
     }
 
     /// Compiles rattle/mirtext or rattle/interpret, which no proof covers.

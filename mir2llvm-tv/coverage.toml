@@ -1062,10 +1062,10 @@ unreached = ["s0.LEDGER"]
 unreached = ["s0.LEDGER"]
 
 ["rattle/snek_standing"]
-unreached = ["f632.to_mut_array", "f910.to_mut_array", "s2.LEDGER"]
+unreached = ["f637.to_mut_array", "f918.to_mut_array", "s2.LEDGER"]
 
 ["rattle/snek_standing".wasm32]
-unreached = ["f632.to_mut_array", "f910.to_mut_array", "s2.LEDGER"]
+unreached = ["f637.to_mut_array", "f918.to_mut_array", "s2.LEDGER"]
 
 ["rattle/wait"]
 untranslated = [

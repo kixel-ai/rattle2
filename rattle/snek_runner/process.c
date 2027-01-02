@@ -19,6 +19,9 @@
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/prctl.h>
+#else
+#include <crt_externs.h>
+#define environ (*_NSGetEnviron())
 #endif
 
 // Where the Rust interpreter worker finds the pipe of the cores.
@@ -148,27 +151,51 @@ static int start(char **words, posix_spawn_file_actions_t *files, posix_spawnatt
 	// Keep descendants in the runner's process group so interruption reaches
 	// Cargo and rustc as well as the immediate worker.
 	if (error == 0) error = posix_spawnattr_setpgroup(how, getpgrp());
-	if (error == 0) error = posix_spawnattr_setflags(how, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP);
+	short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP;
+#ifdef __APPLE__
+	// Also exclude concurrent pipe and temporary file creation from every child.
+	flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+	if (error == 0) error = posix_spawnattr_setflags(how, flags);
 	if (error == 0) error = input < 0 ? posix_spawn_file_actions_addopen(files, 0, "/dev/null", O_RDONLY, 0)
 										 : posix_spawn_file_actions_adddup2(files, input, 0);
 	if (error == 0) error = stream(files, out, 1);
 	if (error == 0) error = stream(files, errors, 2);
 	if (error == 0 && cores >= 0) error = posix_spawn_file_actions_adddup2(files, cores, CORES);
 	if (error == 0 && cwd != NULL) error = posix_spawn_file_actions_addchdir_np(files, cwd);
-	return error == 0 ? posix_spawnp(child, words[0], files, how, words, cwd == NULL ? environ : CLEAN) : error;
+	if (error != 0) return error;
+	if (cwd != NULL) return posix_spawn(child, words[0], files, how, words, CLEAN);
+	return posix_spawnp(child, words[0], files, how, words, environ);
 }
 
-// Direct proof commands need a parent-death signal. posix_spawn has no portable
-// hook for one, so use the small fork/exec path only for these commands. The
-// child performs only async-signal-safe setup before exec.
+static int32_t spawn(char **words, int32_t out, int32_t errors, int32_t cores, int input, const char *cwd) {
+	pid_t child = 0;
+	posix_spawn_file_actions_t files;
+	int error = posix_spawn_file_actions_init(&files);
+	if (error == 0) {
+		posix_spawnattr_t how;
+		error = posix_spawnattr_init(&how);
+		if (error == 0) {
+			error = start(words, &files, &how, out, errors, cores, input, cwd, &child);
+			posix_spawnattr_destroy(&how);
+		}
+		posix_spawn_file_actions_destroy(&files);
+	}
+	return error != 0 ? -error : child;
+}
+
+// Darwin has no parent-death signal. Keep the compiler in the group that
+// snek supervises and signals on cancellation. Linux can give each proof
+// a separate group and tie the leader to this runner with prctl.
 static int32_t start_at_direct(char **words, int32_t out, int32_t errors, const char *cwd) {
+#ifdef __APPLE__
+	return spawn(words, out, errors, -1, -1, cwd);
+#else
 	pid_t parent = getpid();
 	pid_t child = fork();
 	if (child < 0) return -errno;
 	if (child == 0) {
-#ifdef __linux__
 		if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent) _exit(127);
-#endif
 		if (setpgid(0, 0) != 0) _exit(127);
 		// A compiler that traps leaves no core file.
 		struct rlimit cores = {0, 0};
@@ -187,6 +214,22 @@ static int32_t start_at_direct(char **words, int32_t out, int32_t errors, const 
 		_exit(127);
 	}
 	return child;
+#endif
+}
+
+// The private worker request is seekable and has no directory entry during use.
+static int request_file(void) {
+#ifdef __APPLE__
+	FILE *file = tmpfile();
+	if (file == NULL) return -1;
+	int fd = fcntl(fileno(file), F_DUPFD_CLOEXEC, 3);
+	int error = errno;
+	fclose(file);
+	errno = error;
+	return fd;
+#else
+	return memfd_create("snek-step", MFD_CLOEXEC);
+#endif
 }
 
 // Starts the program that the first word names, looked up in PATH. Each word ends with a NUL. A descriptor below 0 is none, which
@@ -213,7 +256,7 @@ int32_t snek_runner_spawn(const uint8_t *bytes, size_t length, int32_t out, int3
 	// the potentially large list of tracked files belong in exec's argument list.
 	int input = -1;
 	if (count > 2 && strcmp(words[1], "__step") == 0) {
-		input = memfd_create("snek-step", MFD_CLOEXEC);
+		input = request_file();
 		if (input < 0) {
 			int error = errno;
 			free(words);
@@ -242,21 +285,10 @@ int32_t snek_runner_spawn(const uint8_t *bytes, size_t length, int32_t out, int3
 		words[2] = NULL;
 	}
 
-	pid_t child = 0;
-	posix_spawn_file_actions_t files;
-	int error = posix_spawn_file_actions_init(&files);
-	if (error == 0) {
-		posix_spawnattr_t how;
-		error = posix_spawnattr_init(&how);
-		if (error == 0) {
-			error = start(words, &files, &how, out, errors, cores, input, NULL, &child);
-			posix_spawnattr_destroy(&how);
-		}
-		posix_spawn_file_actions_destroy(&files);
-	}
+	int32_t child = spawn(words, out, errors, cores, input, NULL);
 	if (input >= 0) close(input);
 	free(words);
-	return error != 0 ? -error : child;
+	return child;
 }
 
 int32_t snek_runner_spawn_at(const uint8_t *bytes, size_t length, const uint8_t *cwd_bytes, size_t cwd_length,
@@ -352,19 +384,18 @@ int32_t snek_runner_wait(int32_t process) {
 	return WIFEXITED(status) ? WEXITSTATUS(status) : 256 + WTERMSIG(status);
 }
 
-// Waits for a direct proof process while its private process group still has
-// the leader as a zombie. That lets the group be killed before the PID or PGID
-// can be reused by an unrelated process, and closes pipes held by descendants.
 int32_t snek_runner_wait_at(int32_t process) {
+#ifdef __APPLE__
+	// The trusted compiler shares our supervised group, just like a worker.
+	return snek_runner_wait(process);
+#else
+	// Kill the private group while the zombie leader still pins its ID.
 	siginfo_t info;
 	if (process <= 0) return -EINVAL;
 	while (waitid(P_PID, process, &info, WEXITED | WNOWAIT) < 0) {
 		if (errno != EINTR) return -errno;
 	}
 	if (kill(-process, SIGKILL) < 0 && errno != ESRCH) return -errno;
-	int status = 0;
-	while (waitpid(process, &status, 0) < 0) {
-		if (errno != EINTR) return -errno;
-	}
-	return WIFEXITED(status) ? WEXITSTATUS(status) : 256 + WTERMSIG(status);
+	return snek_runner_wait(process);
+#endif
 }

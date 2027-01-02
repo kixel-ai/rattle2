@@ -39,10 +39,8 @@ mkdir -p "$work/cache/snek/rattle/$RATTLE_COMMIT"
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/roots"
 for shared in roots "$RATTLE_COMMIT/src"; do ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/snek/rattle/$shared" "$work/cache/snek/rattle/$shared"; done
 library "$work/cache/snek/rattle/$RATTLE_COMMIT"
-# Keep the toolchain's runner but none of the receipts of other runs. Elsewhere the Rust decides, and there is none.
-if [ "$(uname -m)" = x86_64 ]; then
-	cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
-fi
+# Keep the toolchain's runner but none of the receipts of other runs.
+cp -r "${XDG_CACHE_HOME:-$HOME/.cache}/snek/runners" "$work/cache/snek/"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
 cp snek.toml "$work/one"
 # Its object store is a folder served by a curl stub.
@@ -169,7 +167,7 @@ ln -sfn "/nix/store/$(printf %032d 0)-gone" "$work"/new/snek/rattle/roots/rattle
 sandboxes "whose root is gone" 2
 
 # Only the scripts build the loader cache. A concurrent status never needs it.
-if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/new/snek/runners"; fi
+ln -s "$work/cache/snek/runners" "$work/new/snek/runners"
 library "$new"
 roots=$work/new/snek/rattle/roots
 cold() { XDG_CACHE_HOME=$work/new "$@" >>"$work/log" 2>&1; }
@@ -374,7 +372,7 @@ grep -q '^fn test_shipped::main() -> u8 {$' "$work/program.mir" || fail "it is n
 # A host that only fetched it has the same bytes, and nothing proven.
 elsewhere() { XDG_CACHE_HOME=$work/elsewhere "$snek" "$@" >"$work/log" 2>&1; }
 mkdir -p "$work/elsewhere/snek"
-if [ "$(uname -m)" = x86_64 ]; then ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"; fi
+ln -s "$work/cache/snek/runners" "$work/elsewhere/snek/runners"
 ln -s "$work/cache/snek/rattle" "$work/elsewhere/snek/rattle"
 elsewhere fetch || fail "a fetch"
 says 'fetched the MIR of shipped, which proves nothing here'

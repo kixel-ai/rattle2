@@ -116,6 +116,22 @@ static int directory(unsigned fd) {
   return (int)fd;
 }
 
+// Darwin lacks pipe2. The runner spawns with POSIX_SPAWN_CLOEXEC_DEFAULT so
+// a concurrent child cannot inherit either end while fcntl sets FD_CLOEXEC.
+long mir2llvm_sys_pipe2(void *fds, unsigned flags) {
+  if (flags & ~02000000u) return -EINVAL; // Linux O_CLOEXEC only.
+  int pair[2];
+  if (pipe(pair) < 0) return result(-1);
+  if (flags && (fcntl(pair[0], F_SETFD, FD_CLOEXEC) < 0 || fcntl(pair[1], F_SETFD, FD_CLOEXEC) < 0)) {
+    long error = result(-1);
+    close(pair[0]);
+    close(pair[1]);
+    return error;
+  }
+  memcpy(fds, pair, sizeof pair);
+  return 0;
+}
+
 static int open_flags(unsigned flags) {
   // Linux x86-64 access mode, create, exclusive, no controlling terminal,
   // truncate, append, nonblocking, data sync, direct, large file, directory,

@@ -41,6 +41,8 @@ pub struct Line {
     pub target: Option<Target>,
     #[serde(flatten)]
     pub standing: Standing,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub foreign_image_unchecked: bool,
     /// What the Rust of this MIR is worth, where that is less than the MIR is. No Rust is proven, and tests check all of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rust: Option<&'static str>,
@@ -72,6 +74,7 @@ impl Line {
             folder,
             target,
             standing,
+            foreign_image_unchecked: false,
             rust: None,
             rejection,
         }
@@ -82,6 +85,9 @@ impl Line {
             Some(why) => format!("REJECTED, as its plan is wrong: {why}"),
             None => {
                 let mut text = describe(&self.standing, self.target, folders);
+                if self.foreign_image_unchecked {
+                    text.push_str(" (foreign image and axioms unchecked)");
+                }
                 if let Some(rust) = self.rust {
                     let _ = write!(text, "; its Rust, which is only tested: {rust}");
                 }
@@ -238,6 +244,9 @@ fn describe(
             Some(mir) => format!("proven (Rattle's MIR, {:.12})", mir.to_string()),
             None => "proven (Rattle's MIR)".to_owned(),
         },
+        Standing::Conditional(it) if it.list().is_none() && it.foreign().is_empty() => {
+            "conditional (Rattle's MIR)".to_owned()
+        }
         Standing::Conditional(it) if it.list().is_none() => format!(
             "conditional (Rattle's MIR, if the contracts of the functions without a body in {} hold)",
             it.foreign().join(" and ")

@@ -68,13 +68,17 @@ pub struct Ask {
     aim: Aim,
 }
 
-pub fn ask(from: &mut Reader) -> Result<Ask, String> {
-    Ok(Ask {
+pub fn ask(from: &mut Reader, hosted: bool) -> Result<Ask, String> {
+    let it = Ask {
         chain: from.list(|it| it.number())?,
         is_last: from.flag()?,
         part: part(from)?,
         aim: aim(from)?,
-    })
+    };
+    if hosted && !matches!(&it.part, Part::Library) {
+        return Err(String::from("a hosted runner cannot check a linked image"));
+    }
+    Ok(it)
 }
 
 fn part(from: &mut Reader) -> Result<Part, String> {
@@ -161,6 +165,7 @@ pub fn is_script_of(disk: &Disk, asks: &[Ask], program: &str, script: &[u8]) -> 
 
 /// Settles each claim by this run alone, with what `read_foreign` gave.
 pub fn settle_all(
+    hosted: bool,
     action: Action,
     schedule: &Schedule,
     disk: &Disk,
@@ -178,6 +183,7 @@ pub fn settle_all(
         let role = match (&ask.part, foreign) {
             (Part::Joined(it), _) => Role::Joined(it),
             (_, Some(it)) => Role::Linked(it),
+            (Part::Library, None) if hosted && of.as_program => Role::Hosted,
             _ => Role::Library,
         };
         standings.push(settle(&mut checked, &ask.aim, &of, &role));

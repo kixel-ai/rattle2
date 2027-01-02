@@ -66,10 +66,10 @@ cancellation-sim: toolchain
     rattle/sandbox.sh --offline --read-proofs /proofs/cancellation
     nix develop .#bench --command quest gate python3 -I rattle/cancellation/sim.py
 
-# Check the native path contracts and theorems with the pinned Rattle.
+# Check the native path contracts and theorems through the graduated kixel-net foundation.
 [group('spikes')]
 paths: toolchain
-    quest gate rattle/snek.sh prove rattle/paths
+    quest gate rattle/snek.sh prove rattle/kixel_net
 
 # Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.
 [group('spikes')]

@@ -1,0 +1,7 @@
+deps = []
+
+[rs]
+targets = ["host"]
+exports = ["snek_toml::replay", "snek_toml::replayed"]
+interpreted = ["snek_toml::replayed"]
+no-interp-reason = "replayed runs replay and hashes its variable-length output for the interpreter."

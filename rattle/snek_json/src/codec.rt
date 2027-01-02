@@ -1,0 +1,209 @@
+//! RFC 8259 events in document order. Only strings with escapes need an owned copy.
+
+use crate::read::Reader;
+use crate::write::Writer;
+
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub bytes: usize,
+    pub depth: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum Fault {
+    Size,
+    Depth,
+    Utf8,
+    Escape,
+    String,
+    Number,
+    Value,
+    Key,
+    Colon,
+    Comma,
+    End,
+    Trailing,
+}
+
+#[derive(Clone, Copy)]
+pub struct Error {
+    pub fault: Fault,
+    pub byte: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Drop)]
+pub enum Text<'a> {
+    Borrowed(&'a str),
+    Decoded(String),
+}
+
+impl Text<'_> {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Text::Borrowed(s) => *s,
+            Text::Decoded(s) => s.as_str(),
+        }
+    }
+}
+
+#[derive(Drop)]
+pub enum Event<'a> {
+    Null,
+    Bool(bool),
+    Unsigned(u64),
+    Signed(i64),
+    Float(f64),
+    String(Text<'a>),
+    Key(Text<'a>),
+    Array,
+    Object,
+    EndArray,
+    EndObject,
+}
+
+// Resume after each open container in exactly the same state as after a scalar.
+#[derive(Clone, Copy)]
+pub(crate) enum Phase {
+    Root,
+    FirstItem,
+    NextItem,
+    FirstKey,
+    NextKey,
+    Field,
+    Done,
+}
+
+#[derive(Drop)]
+pub(crate) struct Grammar {
+    pub(crate) phase: Phase,
+    parents: Vec<Phase>,
+    depth: usize,
+}
+
+impl Grammar {
+    pub(crate) fn new(depth: usize) -> Self {
+        Self {
+            phase: Phase::Root,
+            parents: Vec::new(),
+            depth,
+        }
+    }
+
+    pub(crate) fn accept(&mut self, event: &Event<'_>) -> Result<(), Fault> {
+        match event {
+            Event::EndArray => {
+                if !matches!(self.phase, Phase::FirstItem | Phase::NextItem) {
+                    return Err(Fault::End);
+                }
+                self.phase = self.parents.pop().ok_or(Fault::End)?;
+                return Ok(());
+            }
+            Event::EndObject => {
+                if !matches!(self.phase, Phase::FirstKey | Phase::NextKey) {
+                    return Err(Fault::End);
+                }
+                self.phase = self.parents.pop().ok_or(Fault::End)?;
+                return Ok(());
+            }
+            Event::Key(_) => {
+                if !matches!(self.phase, Phase::FirstKey | Phase::NextKey) {
+                    return Err(Fault::Key);
+                }
+                self.phase = Phase::Field;
+                return Ok(());
+            }
+            _ => {}
+        }
+        let next = match self.phase {
+            Phase::Root => Phase::Done,
+            Phase::FirstItem | Phase::NextItem => Phase::NextItem,
+            Phase::Field => Phase::NextKey,
+            Phase::Done => return Err(Fault::Trailing),
+            _ => return Err(Fault::Key),
+        };
+        if matches!(event, Event::Array | Event::Object) {
+            if self.parents.len() >= self.depth {
+                return Err(Fault::Depth);
+            }
+            self.parents.push(next);
+            self.phase = if matches!(event, Event::Array) {
+                Phase::FirstItem
+            } else {
+                Phase::FirstKey
+            };
+        } else {
+            self.phase = next;
+        }
+        Ok(())
+    }
+}
+
+/// A flat DOM. A subtree is a contiguous sequence, including both delimiters.
+/// The pairs point from an opening event to the event just past its closing one.
+#[derive(Drop)]
+pub struct Value<'a> {
+    events: Vec<Event<'a>>,
+    after: Vec<usize>,
+}
+
+impl<'a> Value<'a> {
+    pub fn parse(input: &'a [u8], limits: Limits) -> Result<Self, Error> {
+        let mut reader = Reader::new(input, limits)?;
+        let mut events = Vec::new();
+        let mut after = Vec::new();
+        let mut open = Vec::new();
+        while let Some(event) = reader.read()? {
+            let i = events.len();
+            let end = i.saturating_add(1);
+            if matches!(event, Event::Array | Event::Object) {
+                open.push(i);
+            } else if matches!(event, Event::EndArray | Event::EndObject) {
+                let Some(start) = open.pop() else {
+                    return Err(reader.error(Fault::End))
+                };
+                let Some(slot) = after.get_mut(start) else {
+                    return Err(reader.error(Fault::End))
+                };
+                *slot = end;
+            }
+            after.push(end);
+            events.push(event);
+        }
+        Ok(Self { events, after })
+    }
+
+    pub fn events(&self) -> &[Event<'a>] {
+        &self.events
+    }
+
+    pub fn subtree(&self, index: usize) -> Option<&[Event<'a>]> {
+        self.events.get(index..*self.after.get(index)?)
+    }
+
+    /// Look up the last occurrence, while preserving repeated keys in the event stream.
+    pub fn member(&self, object: usize, key: &str) -> Option<usize> {
+        if !matches!(self.events.get(object)?, Event::Object) {
+            return None;
+        }
+        let mut found = None;
+        let mut i = object.checked_add(1)?;
+        while let Event::Key(name) = self.events.get(i)? {
+            let child = i.checked_add(1)?;
+            if name.as_str() == key {
+                found = Some(child);
+            }
+            i = *self.after.get(child)?;
+        }
+        found
+    }
+
+    pub fn encode(&self, limits: Limits) -> Result<Vec<u8>, Fault> {
+        let mut writer = Writer::new(limits);
+        for event in &self.events {
+            writer.write(event)?;
+        }
+        writer.finish()
+    }
+}

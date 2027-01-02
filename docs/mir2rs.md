@@ -233,7 +233,6 @@ What each crate adds to a `wasm32-wasip1` program at `opt-level = "z"`, in bytes
 |---|---:|---:|---:|---:|
 | [`moq_wire`](../rattle/moq_wire/README.md#wire-codecs) | 437,378 | 153,659 | 1,095,234 | 277,630 |
 | [`moq_route`](../rattle/moq_route/README.md#routes) | 835,290 | 256,713 | 941,460 | 344,662 |
-| [`rangemap`](../rattle/rangemap/README.md#ranges) | 48,384 | 16,299 | 68,955 | 19,337 |
 | [`wait`](../rattle/wait/README.md#waiting-in-rust), with a channel | 8,004 | 3,630 | 15,989 | 6,038 |
 | [`slab`](../rattle/slab/README.md#slabs), its store | 7,268 | 3,315 | 2,909 | 1,286 |
 

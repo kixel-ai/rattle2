@@ -30,7 +30,7 @@ Baseline audited on `main` (`81612a4f3`):
 | **`snek-release`** | 27 | 13,509 | 7,014 | Rewrite in Rattle (`m24/rattle-snek-release.md`), delete Rust in Wave 5 |
 | **`snek`** (CLI + host driver) | 179 | 38,606 | 25,022 | Rewrite in Rattle (`m24/rattle-snek-cli-proving-and-store.md` + `rattle-snek-cli-backends-and-test.md`), keeping a separate `snek_runner` child process on all 3 proving hosts (verified `x86-model` on `x86_64-linux`, hosted `mir2llvm` on ARM64 Linux/macOS); delete Rust in Wave 5 |
 | **`mir2llvm-fuzz` + `snek-ffi-fuzz`** | 23 | 10,118 | 542 | Rewrite in Rattle (`m24/rattle-fuzzers.md`), delete Rust in Wave 5 |
-| **Shadow-port Rust wrappers** (`json`, `kuic_buffer`, `model`, `mux`, `priority`, `slab`, `track`, `wait`, `worker`, `ffi`) | 71 | ~13,200 | incl. | Retire with Wave 1/Wave 2 shadow evacuation in [`m14`](/quest/m14/README.md) (`retire-moq-json`, `retire-graduated-moq-foundations`) |
+| **Shadow-port Rust wrappers** (`json`, `kuic_buffer`, `model`, `mux`, `priority`, `slab`, `track`, `wait`, `worker`, `ffi`) | 71 | ~13,200 | incl. | Retire with Wave 1/Wave 2 shadow evacuation in [`m14`](/quest/m14/README.md) (`retire-moq-json`, [Wave 2 shadow-port evacuation](/quest/m14/README.md#wave-2-shadow-port-evacuation)) |
 | **`parity` + `parity/*`** (35 crates) | 283 | ~59,143 | incl. | Shadow parity harnesses retire in [`m14`](/quest/m14/README.md); `snek_{ledger,plan,schedule,standing}` parity retires in `m24/self-host-bootstrap-and-retire-rust-snek.md` |
 | **`generated/*` shadow ports** (~43 crates) | ~130 | ~31,000 | incl. | Retire in [`m14`](/quest/m14/README.md) (`retire-kodecs-h264`, `retire-moq-auth`, `retire-wave1/`, Wave 2) |
 | **`migrate`** (separate workspace, `ra_ap_syntax`) | 24 | 4,600 | incl. | Temporary org-wide Rust-to-Rattle migration tool; delete in `m24/retire-migrate-and-native-rust-shells.md` after org exit |
@@ -55,7 +55,7 @@ Decided 2027-01-01 (maintainer + orchestrator, `/quest-plan` self-hosting `snek`
   2. [`hosted-syscall-parity-and-portable-command.md`](/quest/m24/hosted-syscall-parity-and-portable-command.md) (`[M]`, `Waiting` on `kixel-ai/rattle#36`, `#236`, `#237`) — full `std::fs`/`std::env`/`std::signal` + portable `Command` + static musl linking on Linux & macOS.
   3. [`hosted-windows-x64-runtime.md`](/quest/m24/hosted-windows-x64-runtime.md) (`[M]`, `Waiting` on `kixel-ai/rattle#236`, `#237`) — `x86_64-windows` hosted runtime (`hosted_win.c`) for native `snek.exe`.
 - **Wave 1 — Pure proven Rattle foundation crates (ready):**
-  4. [`rattle-json-and-toml-crates.md`](/quest/m24/rattle-json-and-toml-crates.md) (`[M]`, ready)
+  4. [JSON](/rattle/snek_json/) and [TOML](/rattle/snek_toml/)
   5. [`rattle-zstd-and-archive-crates.md`](/quest/m24/rattle-zstd-and-archive-crates.md) (`[M]`, ready)
   6. [`rattle-snek-manifest-and-cli-core.md`](/quest/m24/rattle-snek-manifest-and-cli-core.md) (`[S]`)
 - **Wave 2 — Pure proven Rattle IR, lowering, semver, and TS:**

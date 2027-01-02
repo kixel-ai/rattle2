@@ -1,0 +1,124 @@
+use crate::codec::{Event, Fault, Grammar, Limits, Phase};
+
+/// An event sink. Take completed chunks between writes. The budget spans all chunks.
+#[derive(Drop)]
+pub struct Writer {
+    out: Vec<u8>,
+    remaining: usize,
+    grammar: Grammar,
+    failed: bool,
+}
+
+impl Writer {
+    pub fn new(limits: Limits) -> Self {
+        Self {
+            out: Vec::new(),
+            remaining: limits.bytes,
+            grammar: Grammar::new(limits.depth),
+            failed: false,
+        }
+    }
+
+    pub fn write(&mut self, event: &Event<'_>) -> Result<(), Fault> {
+        if self.failed {
+            return Err(Fault::End);
+        }
+        self.failed = true;
+        let before = self.grammar.phase;
+        self.grammar.accept(event)?;
+        if !matches!(event, Event::EndArray | Event::EndObject) {
+            match before {
+                Phase::NextKey | Phase::NextItem => self.push(b',')?,
+                Phase::Field => self.push(b':')?,
+                _ => {}
+            }
+        }
+        match event {
+            Event::Null => self.append(b"null")?,
+            Event::Bool(true) => self.append(b"true")?,
+            Event::Bool(false) => self.append(b"false")?,
+            Event::Array => self.push(b'[')?,
+            Event::Object => self.push(b'{')?,
+            Event::EndArray => self.push(b']')?,
+            Event::EndObject => self.push(b'}')?,
+            Event::Unsigned(n) => self.append(n.to_string().as_bytes())?,
+            Event::Signed(n) => self.append(n.to_string().as_bytes())?,
+            Event::Float(n) => self.float(*n)?,
+            Event::Key(s) | Event::String(s) => self.quoted(s.as_str())?,
+        }
+        self.failed = false;
+        Ok(())
+    }
+
+    pub fn take(&mut self) -> Result<Vec<u8>, Fault> {
+        if self.failed {
+            return Err(Fault::End);
+        }
+        Ok(std::mem::take(&mut self.out))
+    }
+
+    pub fn finish(self) -> Result<Vec<u8>, Fault> {
+        if self.failed || !matches!(self.grammar.phase, Phase::Done) {
+            return Err(Fault::End);
+        }
+        Ok(self.out)
+    }
+
+    fn append(&mut self, bytes: &[u8]) -> Result<(), Fault> {
+        if bytes.len() > self.remaining {
+            return Err(Fault::Size);
+        }
+        self.remaining -= bytes.len();
+        self.out.extend_from_copies(bytes);
+        Ok(())
+    }
+
+    fn push(&mut self, byte: u8) -> Result<(), Fault> {
+        if self.remaining == 0 {
+            return Err(Fault::Size);
+        }
+        self.remaining -= 1;
+        self.out.push(byte);
+        Ok(())
+    }
+
+    // Keep a decimal marker even for integral floats, including negative zero.
+    fn float(&mut self, n: f64) -> Result<(), Fault> {
+        use std::str::print_float::{ONES, f64_digits};
+        let (digits, place) = f64_digits(n).ok_or(Fault::Number)?;
+        if n.is_sign_negative() {
+            self.push(b'-')?;
+        }
+        self.append(digits.to_string().as_bytes())?;
+        if place == ONES {
+            return self.append(b".0");
+        }
+        if place < ONES {
+            self.push(b'e')?;
+            self.append((ONES - place).to_string().as_bytes())
+        } else {
+            self.append(b"e-")?;
+            self.append((place - ONES).to_string().as_bytes())
+        }
+    }
+
+    fn quoted(&mut self, text: &str) -> Result<(), Fault> {
+        self.push(b'"')?;
+        for &c in text.as_bytes() {
+            match c {
+                b'"' | b'\\' => {
+                    self.push(b'\\')?;
+                    self.push(c)?;
+                }
+                0..=31 => {
+                    let digits = b"0123456789abcdef";
+                    self.append(b"\\u00")?;
+                    self.push(digits[(c / 16) as usize])?;
+                    self.push(digits[(c % 16) as usize])?;
+                }
+                _ => self.push(c)?,
+            }
+        }
+        self.push(b'"')
+    }
+}

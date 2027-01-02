@@ -59,7 +59,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 56 crates and four MIR fixtures on native targets and for 35 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 58 crates and four MIR fixtures on native targets and for 37 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -166,7 +166,7 @@ just bootstrap                  # rebuild pinned Rattle compiler from source (ho
 just stdlib [PACKAGES]          # rebuild this host's stdlib bundle from source with the pinned compiler (~5 min; ARM64 needs `just packages` first)
 just packages                   # export compiler + helper MIR on x86-64 Linux for ARM64 bootstrap
 just stdlib-arm64               # also compile a new ARM64 Rattle binary via mir2llvm, and prove the bundle with that
-just paths                      # prove rattle/paths contracts and agreement theorems
+just paths                      # prove rattle/kixel_net contracts and agreement theorems
 just wait                       # prove rattle/wait and run its two-thread program
 just fanout                     # prove rattle/fanout and run its tests and two-thread program
 just lockdown                   # prove rattle/lockdown and verify Linux denies probed syscalls

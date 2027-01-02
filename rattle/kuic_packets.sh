@@ -15,7 +15,14 @@ script=rattle/kuic_packets_script
 run() { rattle/sandbox.sh --offline --proofs /proofs/kuic_packets_script-unproved "$@"; }
 
 mapfile -t crates < <(python3 -I "$script/crates.py")
-rattle/snek.sh prove --unproved "${crates[@]/#/rattle/}" "$script"
+mapfile -t local_crates < <(python3 -I "$script/crates.py" --local)
+external_binds=()
+external_sources=()
+while IFS=$'\t' read -r name path; do
+	external_binds+=(--ro-bind "$path" "/external/$name")
+	external_sources+=("$path")
+done < <(python3 -I "$script/crates.py" --bindings)
+rattle/snek.sh prove --unproved "${external_sources[@]}" "${local_crates[@]/#/rattle/}" "$script"
 case ${1-} in
 bulk)
 	run bulk
@@ -26,7 +33,7 @@ esac
 
 run >"$work/native"
 diff "$script/expected.txt" "$work/native"
-rattle/sandbox.sh --offline --read-proofs python3 -B /ours/kuic_packets_script/interpret.py "${crates[@]}" kuic_packets_script >"$work/interpreted" &
+rattle/sandbox.sh --offline --read-proofs "${external_binds[@]}" python3 -B /ours/kuic_packets_script/interpret.py "${crates[@]}" kuic_packets_script >"$work/interpreted" &
 interpreter=$!
 count=${1:-6000}
 [[ $count == record ]] || run "$count" | grep '^\(chance\|conns\)/'

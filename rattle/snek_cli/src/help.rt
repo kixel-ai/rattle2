@@ -1,0 +1,85 @@
+use crate::spec::{Cli, Command, Kind, parent};
+
+impl Cli<'_> {
+    pub fn help(&self, cmd: Command<'_>) -> String {
+        let args = self.specs(cmd);
+        let mut out = String::from(cmd.about);
+        out.push_str("\n\nUsage: ");
+        out.push_str(self.name);
+        if !cmd.path.is_empty() {
+            out.push(' ');
+            out.push_str(cmd.path);
+        }
+        out.push_str(" [OPTIONS]");
+        for arg in &args {
+            if arg.positional {
+                if arg.last {
+                    out.push_str(" --");
+                }
+                out.push_str(if arg.required { " <" } else { " [" });
+                out.push_str(arg.value_name);
+                out.push(if arg.required { '>' } else { ']' });
+                if arg.repeat {
+                    out.push_str("...");
+                }
+            }
+        }
+        if self.children(cmd.path) {
+            out.push_str(" <COMMAND>\n\nCommands:\n");
+            for child in self.commands {
+                let (prefix, name) = parent(child.path);
+                if !name.is_empty() && prefix == cmd.path {
+                    out.push_str("  ");
+                    out.push_str(name);
+                    out.push_str("  ");
+                    out.push_str(child.about);
+                    out.push('\n');
+                }
+            }
+        } else {
+            out.push('\n');
+        }
+        out.push_str("\nOptions:\n");
+        for arg in &args {
+            if arg.positional {
+                continue;
+            }
+            out.push_str("  ");
+            if let Some(c) = arg.short {
+                out.push('-');
+                out.push(c);
+                out.push_str(", ");
+            }
+            out.push_str("--");
+            out.push_str(arg.name);
+            if !matches!(arg.kind, Kind::Switch) {
+                out.push_str(" <");
+                out.push_str(arg.value_name);
+                out.push('>');
+                if arg.multiple {
+                    out.push_str("...");
+                }
+            }
+            if !arg.help.is_empty() {
+                out.push_str("  ");
+                out.push_str(arg.help);
+            }
+            if let Some(key) = arg.env {
+                out.push_str(" [env: ");
+                out.push_str(key);
+                out.push(']');
+            }
+            if let Some(value) = arg.default {
+                out.push_str(" [default: ");
+                out.push_str(value);
+                out.push(']');
+            }
+            out.push('\n');
+        }
+        out.push_str("  -h, --help  Print help\n");
+        if cmd.path.is_empty() && self.version.is_some() {
+            out.push_str("  -V, --version  Print version\n");
+        }
+        out
+    }
+}

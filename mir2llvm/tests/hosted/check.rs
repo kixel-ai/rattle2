@@ -481,3 +481,438 @@ fn stops::main() -> u8 {
     }
     Ok(String::new())
 }
+
+/// A custom Rattle `#[global_allocator]` (`global::extern-*`) that tracks live bytes across
+/// `allocate`, `allocate_zeroed`, `reallocate` (grow/shrink/zero-size), and `deallocate`, and
+/// deterministically refuses allocation `#N` (once, and onward) without LLVM allocation elision.
+const GLOBAL_ALLOCATOR: &str = r#"
+static alloc::HEAP: unit { initial 0:unit }
+thread_local alloc::LIVE_BYTES: usize { }
+thread_local alloc::CALLS: usize { }
+thread_local alloc::FAIL_AT: usize { }
+thread_local alloc::FAIL_MODE: u8 { }
+
+fn alloc::live_bytes() -> usize {
+    let _0: non_null
+    let _1: usize
+    _0 = thread_local_pointer alloc::LIVE_BYTES
+    _1 = load *(_0: usize)
+    return _1
+}
+
+fn alloc::set_failure(_0: usize, _1: u8) -> unit {
+    let _2: non_null
+    _2 = thread_local_pointer alloc::CALLS
+    store *(_2: usize) = 0:usize
+    _2 = thread_local_pointer alloc::FAIL_AT
+    store *(_2: usize) = _0
+    _2 = thread_local_pointer alloc::FAIL_MODE
+    store *(_2: u8) = _1
+    return 0:unit
+}
+
+fn alloc::should_refuse() -> bool {
+    let _0: non_null
+    let _1: usize
+    let _2: u8
+    let _3: usize
+    let _4: bool
+    _0 = thread_local_pointer alloc::CALLS
+    _1 = load *(_0: usize)
+    _1 = add.wrapping usize _1, 1:usize
+    store *(_0: usize) = _1
+    _0 = thread_local_pointer alloc::FAIL_MODE
+    _2 = load *(_0: u8)
+    _4 = eq u8 _2, 0:u8
+    cond _4 { return 0:bool } else {}
+    _0 = thread_local_pointer alloc::FAIL_AT
+    _3 = load *(_0: usize)
+    _4 = eq u8 _2, 1:u8
+    cond _4 {
+        _4 = eq usize _1, _3
+        return _4
+    } else {}
+    _4 = lt usize _1, _3
+    cond _4 { return 0:bool } else { return 1:bool }
+}
+
+fn "global::extern-allocate"(_0: usize, _1: usize) -> t2 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _2: bool
+    let _3: t1
+    let _4: t2
+    let _5: non_null
+    let _6: u32
+    let _7: non_null
+    let _8: usize
+    _2 = call alloc::should_refuse()
+    cond _2 {
+        _3 = construct t1.0()
+        _4 = construct t2.1(_3)
+        return _4
+    } else {}
+    _5 = static_pointer alloc::HEAP
+    _4 = call "heap::alloc::impl-Allocator-for-Heap::allocate"(_5, _0, _1)
+    _6 = variant_of _4
+    switch _6 {
+        0 => {
+            _7 = thread_local_pointer alloc::LIVE_BYTES
+            _8 = load *(_7: usize)
+            _8 = add.wrapping usize _8, _0
+            store *(_7: usize) = _8
+            return _4
+        }
+        otherwise => { return _4 }
+    }
+}
+
+fn "global::extern-allocate_zeroed"(_0: usize, _1: usize) -> t2 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _2: bool
+    let _3: t1
+    let _4: t2
+    let _5: non_null
+    let _6: u32
+    let _7: non_null
+    let _8: usize
+    _2 = call alloc::should_refuse()
+    cond _2 {
+        _3 = construct t1.0()
+        _4 = construct t2.1(_3)
+        return _4
+    } else {}
+    _5 = static_pointer alloc::HEAP
+    _4 = call "heap::alloc::impl-Allocator-for-Heap::allocate_zeroed"(_5, _0, _1)
+    _6 = variant_of _4
+    switch _6 {
+        0 => {
+            _7 = thread_local_pointer alloc::LIVE_BYTES
+            _8 = load *(_7: usize)
+            _8 = add.wrapping usize _8, _0
+            store *(_7: usize) = _8
+            return _4
+        }
+        otherwise => { return _4 }
+    }
+}
+
+fn "global::extern-reallocate"(_0: raw_pointer, _1: usize, _2: usize, _3: usize) -> t2 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _4: bool
+    let _5: t1
+    let _6: t2
+    let _7: non_null
+    let _8: u32
+    let _9: non_null
+    let _10: usize
+    _4 = call alloc::should_refuse()
+    cond _4 {
+        _5 = construct t1.0()
+        _6 = construct t2.1(_5)
+        return _6
+    } else {}
+    _7 = static_pointer alloc::HEAP
+    _6 = call "heap::alloc::impl-Allocator-for-Heap::reallocate"(_7, _0, _1, _2, _3)
+    _8 = variant_of _6
+    switch _8 {
+        0 => {
+            _9 = thread_local_pointer alloc::LIVE_BYTES
+            _10 = load *(_9: usize)
+            _10 = sub.wrapping usize _10, _1
+            _10 = add.wrapping usize _10, _2
+            store *(_9: usize) = _10
+            return _6
+        }
+        otherwise => { return _6 }
+    }
+}
+
+fn "global::extern-deallocate"(_0: raw_pointer, _1: usize, _2: usize) -> unit {
+    let _3: non_null
+    let _4: unit
+    let _5: non_null
+    let _6: usize
+    _3 = static_pointer alloc::HEAP
+    _4 = call "heap::alloc::impl-Allocator-for-Heap::deallocate"(_3, _0, _1, _2)
+    _5 = thread_local_pointer alloc::LIVE_BYTES
+    _6 = load *(_5: usize)
+    _6 = sub.wrapping usize _6, _1
+    store *(_5: usize) = _6
+    return 0:unit
+}
+
+fn "heap::alloc::impl-Allocator-for-Heap::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _3: t2
+    return _3
+}
+
+fn "heap::alloc::impl-Allocator-for-Heap::allocate_zeroed"(_0: non_null, _1: usize, _2: usize) -> t2 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _3: t2
+    return _3
+}
+
+fn "heap::alloc::impl-Allocator-for-Heap::reallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize, _4: usize) -> t2 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _5: t2
+    return _5
+}
+
+fn "heap::alloc::impl-Allocator-for-Heap::deallocate"(_0: non_null, _1: raw_pointer, _2: usize, _3: usize) -> unit {
+    return 0:unit
+}
+
+fn alloc::main() -> u8 {
+    term t0 = raw_pointer
+    term t1 = core::alloc::AllocError
+    term t2 = core::result::Result<t0, t1>
+    let _0: t2
+    let _1: u32
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: raw_pointer
+    let _5: raw_pointer
+    let _6: usize
+    let _7: bool
+    let _8: u64
+    let _9: unit
+
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 0:usize
+    cond _7 {} else { return 1:u8 }
+
+    _0 = call "global::extern-allocate"(32:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 2:u8 }
+    _2 = extract _0.0.0
+    store *(_2: u64) = 1234605616436508552:u64
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 32:usize
+    cond _7 {} else { return 3:u8 }
+
+    _0 = call "global::extern-allocate_zeroed"(48:usize, 16:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 4:u8 }
+    _3 = extract _0.0.0
+    _8 = load *(_3: u64)
+    _7 = eq u64 _8, 0:u64
+    cond _7 {} else { return 5:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 80:usize
+    cond _7 {} else { return 6:u8 }
+
+    _0 = call "global::extern-reallocate"(_2, 32:usize, 128:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 7:u8 }
+    _2 = extract _0.0.0
+    _8 = load *(_2: u64)
+    _7 = eq u64 _8, 1234605616436508552:u64
+    cond _7 {} else { return 8:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 176:usize
+    cond _7 {} else { return 9:u8 }
+
+    _0 = call "global::extern-reallocate"(_2, 128:usize, 16:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 10:u8 }
+    _2 = extract _0.0.0
+    _8 = load *(_2: u64)
+    _7 = eq u64 _8, 1234605616436508552:u64
+    cond _7 {} else { return 11:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 64:usize
+    cond _7 {} else { return 12:u8 }
+
+    _0 = call "global::extern-reallocate"(_2, 16:usize, 0:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 13:u8 }
+    _2 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 48:usize
+    cond _7 {} else { return 14:u8 }
+
+    _0 = call "global::extern-reallocate"(_2, 0:usize, 40:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 15:u8 }
+    _2 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 88:usize
+    cond _7 {} else { return 16:u8 }
+
+    _0 = call "global::extern-allocate"(0:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 17:u8 }
+    _4 = extract _0.0.0
+    _0 = call "global::extern-reallocate"(_4, 0:usize, 0:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 18:u8 }
+    _4 = extract _0.0.0
+    _9 = call "global::extern-deallocate"(_4, 0:usize, 8:usize)
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 88:usize
+    cond _7 {} else { return 19:u8 }
+
+    _0 = call "global::extern-allocate"(64:usize, 64:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 20:u8 }
+    _5 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 152:usize
+    cond _7 {} else { return 21:u8 }
+    _0 = call "global::extern-reallocate"(_5, 64:usize, 128:usize, 64:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 22:u8 }
+    _5 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 216:usize
+    cond _7 {} else { return 23:u8 }
+    _9 = call "global::extern-deallocate"(_5, 128:usize, 64:usize)
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 88:usize
+    cond _7 {} else { return 24:u8 }
+
+    _0 = call "global::extern-allocate"(4611686018427387904:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 1:u32
+    cond _7 {} else { return 25:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 88:usize
+    cond _7 {} else { return 26:u8 }
+
+    _9 = call "global::extern-deallocate"(_2, 40:usize, 8:usize)
+    _9 = call "global::extern-deallocate"(_3, 48:usize, 16:usize)
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 0:usize
+    cond _7 {} else { return 27:u8 }
+
+    _9 = call alloc::set_failure(2:usize, 1:u8)
+    _0 = call "global::extern-allocate"(32:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 28:u8 }
+    _2 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 32:usize
+    cond _7 {} else { return 29:u8 }
+
+    _0 = call "global::extern-allocate"(64:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 1:u32
+    cond _7 {} else { return 30:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 32:usize
+    cond _7 {} else { return 31:u8 }
+
+    _0 = call "global::extern-allocate"(16:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 32:u8 }
+    _3 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 48:usize
+    cond _7 {} else { return 33:u8 }
+
+    _9 = call "global::extern-deallocate"(_2, 32:usize, 8:usize)
+    _9 = call "global::extern-deallocate"(_3, 16:usize, 8:usize)
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 0:usize
+    cond _7 {} else { return 34:u8 }
+
+    _9 = call alloc::set_failure(2:usize, 2:u8)
+    _0 = call "global::extern-allocate"(24:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 0:u32
+    cond _7 {} else { return 35:u8 }
+    _2 = extract _0.0.0
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 24:usize
+    cond _7 {} else { return 36:u8 }
+
+    _0 = call "global::extern-reallocate"(_2, 24:usize, 96:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 1:u32
+    cond _7 {} else { return 37:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 24:usize
+    cond _7 {} else { return 38:u8 }
+
+    _0 = call "global::extern-allocate_zeroed"(40:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 1:u32
+    cond _7 {} else { return 39:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 24:usize
+    cond _7 {} else { return 40:u8 }
+
+    _0 = call "global::extern-allocate"(8:usize, 8:usize)
+    _1 = variant_of _0
+    _7 = eq u32 _1, 1:u32
+    cond _7 {} else { return 41:u8 }
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 24:usize
+    cond _7 {} else { return 42:u8 }
+
+    _9 = call "global::extern-deallocate"(_2, 24:usize, 8:usize)
+    _6 = call alloc::live_bytes()
+    _7 = eq usize _6, 0:usize
+    cond _7 {} else { return 43:u8 }
+
+    return 0:u8
+}
+
+type core::alloc::AllocError { variant() }
+type core::result::Result<t0, t1> { variant(t0) variant(t1) }
+"#;
+
+/// Exercises a custom Rattle `#[global_allocator]` (`global::extern-*`) in a hosted executable
+/// across single-unit and multi-unit builds at the requested optimization level.
+pub fn global_allocator(folder: &Path, level: u32) -> Result<String, String> {
+    let program = rattle_ir::parse::parse(GLOBAL_ALLOCATOR)?;
+    let options = NativeOptions {
+        facts: Facts::ALL,
+        ..NativeOptions::new(tools::host())
+    };
+    for count in [1, 2] {
+        let count = NonZeroUsize::new(count).ok_or("no units")?;
+        let units = hosted::translate_units(kit::proven(&program), "alloc::main", &options, count)?;
+        let work = folder.join(format!("{count}"));
+        let objects = hosted::objects(&units, &work, level, &options, count, tools::LIMIT)?;
+        let runtime = hosted::save_runtime(&work)?;
+        let executable = work.join("global-allocator");
+        let mut clang = tools::clang(options.target())?;
+        clang
+            .args(["-std=c23", "-O2", "-fPIE", "-pthread"])
+            .arg(runtime);
+        clang.args(objects);
+        if let Some(allocator) = env::var_os("MIR2LLVM_TEST_ALLOCATOR") {
+            clang.arg(allocator);
+        }
+        clang.args(["-lm", "-o"]).arg(&executable);
+        tools::run(&mut clang)?;
+        tools::run(&mut Command::new(&executable)).map_err(|it| format!("{count} units: {it}"))?;
+    }
+    Ok(String::new())
+}

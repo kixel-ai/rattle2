@@ -192,7 +192,102 @@ async function stripped({ files }, host) {
 	return true;
 }
 
+/** Verifies `load()` picks `fetch` for non-Node `file:` realms and `readFile` (without fallback) in Node. */
+async function loadNode({ folder, missing }, host) {
+	const { registerHooks } = await import("node:module");
+	const wasm = await host.bytes(folder + "/index.wasm");
+	const bytes = wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength);
+	const { load: loadMissing } = await host.load(missing + "/index.mjs");
+	const { load: loadPresent } = await host.load(folder + "/index.mjs");
+	const realProcess = globalThis.process;
+	const realFetch = globalThis.fetch;
+
+	// Non-Node `file:` realms (no process, browser shim, Electron renderer) must use `fetch` without touching `node:fs`.
+	const hook = registerHooks({
+		resolve(specifier, context, next) {
+			if (specifier.startsWith("node:fs")) throw new Error(`unexpected ${specifier} import`);
+			return next(specifier, context);
+		},
+	});
+	try {
+		const nonNode = [
+			["no process", undefined],
+			["browser process shim", { versions: { node: "24.0.0" }, browser: true }],
+			["electron renderer", { versions: { node: "24.0.0" }, type: "renderer" }],
+		];
+		for (const [label, fakeProcess] of nonNode) {
+			const seen = [];
+			globalThis.process = fakeProcess;
+			globalThis.fetch = async (url) => {
+				seen.push(url);
+				return { ok: true, arrayBuffer: async () => bytes.slice(0) };
+			};
+			const api = await loadMissing();
+			if (seen.length !== 1 || !(seen[0] instanceof URL) || seen[0].protocol !== "file:" || !seen[0].pathname.endsWith("/index.wasm")) {
+				throw new Error(`${label}: expected file: fetch, got ${seen}`);
+			}
+			if (typeof api.varint?.value !== "function") throw new Error(`${label}: missing varint export`);
+		}
+		// Non-OK fetch response fails loudly with status.
+		globalThis.process = undefined;
+		globalThis.fetch = async () => ({ ok: false, status: 404 });
+		let failedStatus = null;
+		try {
+			await loadMissing();
+		} catch (error) {
+			failedStatus = error;
+		}
+		if (!failedStatus?.message?.includes("index.wasm: 404")) {
+			throw new Error(`expected 404 error, got ${failedStatus}`);
+		}
+	} finally {
+		globalThis.process = realProcess;
+		globalThis.fetch = realFetch;
+		hook.deregister();
+	}
+
+	// Negative control: missing `index.wasm` in Node fails via `readFile` without falling back to `fetch`.
+	let fetchCalls = 0;
+	globalThis.fetch = async () => {
+		fetchCalls++;
+		throw new Error("fetch must not be called in Node");
+	};
+	try {
+		let failedNode = null;
+		try {
+			await loadMissing();
+		} catch (error) {
+			failedNode = error;
+		}
+		if (failedNode?.code !== "ENOENT" || fetchCalls !== 0) {
+			throw new Error(`expected ENOENT without fetch fallback, got ${failedNode} (fetchCalls=${fetchCalls})`);
+		}
+		// Positive control: present `index.wasm` in Node loads via `readFile` without calling `fetch`.
+		const api = await loadPresent();
+		if (fetchCalls !== 0 || typeof api.varint?.value !== "function") {
+			throw new Error(`expected Node readFile load without fetch (fetchCalls=${fetchCalls})`);
+		}
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+	return true;
+}
+
+/** Verifies browser bundling emits no static `node:fs` import or `require`. */
+async function bundle({ folder }) {
+	const result = await Bun.build({ entrypoints: [folder + "/index.mjs"], target: "browser" });
+	if (!result.success || result.outputs.length !== 1) {
+		throw new Error(`Bun.build failed: ${JSON.stringify(result.logs)}`);
+	}
+	const text = await result.outputs[0].text();
+	if (!text.includes("index.wasm")) throw new Error("bundled output missing loader");
+	if (/\b(import|export)\b[^;]*["']node:fs/.test(text) || /\b(require|import)\s*\(\s*["']node:fs/.test(text)) {
+		throw new Error("static node:fs import leaked into browser bundle");
+	}
+	return true;
+}
+
 export function main([input], host) {
 	const { run, ...given } = JSON.parse(input);
-	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared, stripped }[run](given, host);
+	return { replay: replays, recorded, optional, optional_mut, arrays, lists, operators, runtime, binding, borrows, lends, exhausted, kept, reprValid, trapped, rounds, views, words, shared, stripped, loadNode, bundle }[run](given, host);
 }

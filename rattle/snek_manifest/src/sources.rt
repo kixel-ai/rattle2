@@ -1,0 +1,115 @@
+use crate::{Manifest, Bench, Error};
+use crate::decode::bad;
+use crate::discovery::word;
+use std::collections::BTreeMap;
+
+impl Bench {
+    pub fn sources(&self) -> &str {
+        self.harness.as_deref().unwrap_or(&self.package)
+    }
+
+    pub fn compared(&self, name: &str, by_clock: bool) -> Vec<[String; 2]> {
+        let mut pairs = self.pairs.clone();
+        if by_clock {
+            for pair in &self.threads {
+                pairs.push(pair.clone());
+            }
+        }
+        if self.pairs.is_empty() && self.threads.is_empty() {
+            pairs.push([
+                word(&["recorded[", name, "/*/port]"]),
+                word(&["recorded[", name, "/*/original]"]),
+            ]);
+        }
+        pairs
+    }
+}
+
+#[derive(Drop)]
+pub enum Sources {
+    Checkout(String),
+    Ported(BTreeMap<String, (String, String)>),
+}
+
+impl Manifest {
+    fn files(&self, pins: &[String]) -> Result<Sources, Error> {
+        let mut files = BTreeMap::new();
+        for entry in self.entries().values() {
+            if let Some(oracle) = &entry.oracle {
+                for (pin, paths) in &oracle.files {
+                    if pins.contains(pin) {
+                        for (path, blob) in paths {
+                            let new = (pin.clone(), blob.clone());
+                            if let Some(old) = files.insert(path.clone(), new.clone()) {
+                                if old != new {
+                                    return Err(bad("two commits", path));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Sources::Ported(files))
+    }
+
+    pub fn sources(&self, harness: &str) -> Result<Option<Sources>, Error> {
+        let mut found = None;
+        for entry in self.entries().values() {
+            if let Some(oracle) = &entry.oracle {
+                if oracle.harness.as_deref() == Some(harness) {
+                    let new = match &oracle.checkout {
+                        Some(pin) => Sources::Checkout(pin.clone()),
+                        None => self.files(&oracle.ported)?,
+                    };
+                    agree(&mut found, new, harness)?;
+                }
+            }
+            if let Some(rs) = &entry.rs {
+                for bench in &rs.benches {
+                    if bench.sources() == harness {
+                        if let Some(pin) = &bench.checkout {
+                            agree(&mut found, Sources::Checkout(pin.clone()), harness)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    pub(crate) fn check_sources(&self) -> Result<(), Error> {
+        let mut harnesses = std::collections::BTreeSet::new();
+        for entry in self.entries().values() {
+            if let Some(o) = &entry.oracle {
+                if let Some(harness) = &o.harness {
+                    harnesses.insert(harness.clone());
+                }
+            }
+            if let Some(rs) = &entry.rs {
+                for bench in &rs.benches {
+                    harnesses.insert(String::from(bench.sources()));
+                }
+            }
+        }
+        for harness in harnesses {
+            self.sources(&harness)?;
+        }
+        Ok(())
+    }
+}
+
+fn agree(found: &mut Option<Sources>, new: Sources, harness: &str) -> Result<(), Error> {
+    if let Some(old) = &*found {
+        let same = match (old, &new) {
+            (Sources::Checkout(a), Sources::Checkout(b)) => a == b,
+            (Sources::Ported(a), Sources::Ported(b)) => a == b,
+            _ => false,
+        };
+        if !same {
+            return Err(bad("other sources", harness));
+        }
+    }
+    *found = Some(new);
+    Ok(())
+}

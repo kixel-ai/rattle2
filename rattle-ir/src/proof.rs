@@ -200,7 +200,7 @@ fn unpacked_native(packed: &[u8]) -> Option<Vec<u8>> {
     Some(json)
 }
 
-#[cfg_attr(feature = "native-zstd", allow(dead_code))]
+#[cfg(any(not(feature = "native-zstd"), test))]
 fn unpacked_ruzstd(packed: &[u8]) -> Option<Vec<u8>> {
     if packed.is_empty() {
         return None;

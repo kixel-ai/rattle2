@@ -13,9 +13,16 @@
   gnutar,
   python3,
   version,
+  withLlvm ? true,
 }:
 let
   toolchain = (lib.importTOML ../rust-toolchain.toml).toolchain.channel;
+  runtimeTools = lib.makeBinPath [
+    curl
+    git
+    gnutar
+    python3
+  ];
   rust = rust-bin.stable.${toolchain}.minimal;
 in
 (makeRustPlatform {
@@ -23,7 +30,7 @@ in
   rustc = rust;
 }).buildRustPackage
   {
-    pname = "snek";
+    pname = if withLlvm then "snek" else "snek-rs";
     inherit version;
     # Cargo reads the manifest of every member of the workspace, and wants the sources that it names.
     src = lib.fileset.toSource {
@@ -79,6 +86,11 @@ in
     cargoBuildFlags = [
       "-p"
       "snek"
+    ]
+    ++ lib.optionals (!withLlvm) [
+      "--no-default-features"
+      "--features"
+      "rs"
     ];
     env.SNEK_VERSION = version;
     # `just ci` tests it.
@@ -90,26 +102,25 @@ in
     # Where nixpkgs has `zstd-sys` look.
     buildInputs = [ zstd ];
     # Pin just the LLVM and Binaryen commands. Keep the user's cc, ld and ar.
-    postInstall = ''
-      tools="$out/libexec/snek-tools"
-      mkdir -p "$tools"
-      ln -s ${llvmPackages_23.clang}/bin/clang ${lib.getBin llvmPackages_23.llvm}/bin/{dsymutil,opt,llc,llvm-ar,llvm-dlltool,llvm-link,llvm-lto2,llvm-nm,llvm-objcopy,llvm-readobj,llvm-strip} "$tools"
-      ln -s ${lib.getBin llvmPackages_23.lld}/bin/{ld.lld,ld64.lld,lld-link,wasm-ld} ${lib.getBin binaryen}/bin/wasm-opt "$tools"
-      for tool in "$tools"/*; do
-        [ -x "$tool" ] || { echo "error: no $(readlink "$tool")" >&2 && exit 1; }
-      done
-      wrapProgram "$out/bin/snek" \
-        --set MIR2LLVM_CLANG ${lib.getBin llvmPackages_23.clang-unwrapped}/bin/clang \
-        --prefix PATH : "$tools" \
-        --suffix PATH : ${
-          lib.makeBinPath [
-            curl
-            git
-            gnutar
-            python3
-          ]
-        }
-    '';
+    postInstall =
+      if withLlvm then
+        ''
+          tools="$out/libexec/snek-tools"
+          mkdir -p "$tools"
+          ln -s ${llvmPackages_23.clang}/bin/clang ${lib.getBin llvmPackages_23.llvm}/bin/{dsymutil,opt,llc,llvm-ar,llvm-dlltool,llvm-link,llvm-lto2,llvm-nm,llvm-objcopy,llvm-readobj,llvm-strip} "$tools"
+          ln -s ${lib.getBin llvmPackages_23.lld}/bin/{ld.lld,ld64.lld,lld-link,wasm-ld} ${lib.getBin binaryen}/bin/wasm-opt "$tools"
+          for tool in "$tools"/*; do
+            [ -x "$tool" ] || { echo "error: no $(readlink "$tool")" >&2 && exit 1; }
+          done
+          wrapProgram "$out/bin/snek" \
+            --set MIR2LLVM_CLANG ${lib.getBin llvmPackages_23.clang-unwrapped}/bin/clang \
+            --prefix PATH : "$tools" \
+            --suffix PATH : ${runtimeTools}
+        ''
+      else
+        ''
+          wrapProgram "$out/bin/snek" --suffix PATH : ${runtimeTools}
+        '';
     meta = {
       description = "Checks and proves crates of Rattle, and translates what is proven";
       homepage = "https://github.com/kixel-ai/snek";

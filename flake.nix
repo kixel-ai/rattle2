@@ -42,10 +42,20 @@
           snek = pkgs.callPackage ./snek/package.nix {
             version = self.shortRev or self.dirtyShortRev or "unknown";
           };
+          snek-rs = snek.override { withLlvm = false; };
         in
         {
+          checks.snek-rs-closure =
+            pkgs.runCommand "snek-rs-closure"
+              {
+                closure = pkgs.closureInfo { rootPaths = [ snek-rs ]; };
+              }
+              ''
+                grep -Eiv '^${builtins.storeDir}/[^-]+-.*(llvm|clang|lld|binaryen)' "$closure/store-paths" > "$out"
+                diff -u "$closure/store-paths" "$out"
+              '';
           packages = {
-            inherit snek;
+            inherit snek snek-rs;
             # So that `nix profile add github:kixel-ai/snek` needs no `#snek`.
             default = snek;
             pythons = import ./nix/pythons.nix { inherit pkgs; };

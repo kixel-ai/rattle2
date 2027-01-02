@@ -47,7 +47,6 @@ Implementation steps:
 - [Add native Rattle workspace workflow (snek build, snek run, snek test --native)](/quest/m24/native-rattle-workspace-workflow.md) - settles the `snek build` / `--from-mir` CLI wrapped by `buildRattlePackage` (logical prerequisite in `m24`)
 
 - [Gate mir.map behind --map and add offline Nix mir2rs emit helper](/quest/m23/mir2rs-offline-nix-emit-and-map-flag.md) - shares the fixed-output MIR-fetching primitive
-- [Expose lightweight LLVM-free packages.snek-rs in flake.nix](/quest/m23/nix-lightweight-snek-rs-package.md) - sibling Nix packaging improvement
 - [Verify stage-1 == stage-2 self-hosting bootstrap and retire Rust snek](/quest/m24/self-host-bootstrap-and-retire-rust-snek.md) - can dogfood `lib.buildRattlePackage` to replace `buildRustPackage` in `snek/package.nix`
 
 ## Hosts

@@ -10,7 +10,7 @@ Non-goals: delaying `m22`'s off-Nix `snek-v0.4.0` release, building downstream R
 
 Verified baseline on `main`:
 - [`flake.nix:5-8`](/flake.nix#L5-L8) configures `extra-substituters = [ "https://nix.kixel.quest" ]`, but zero workflows in [`.github/workflows/`](/.github/workflows) currently build and push `packages.*.snek` or `packages.*.snek-rs` to `nix.kixel.quest`.
-- [`nix-lightweight-snek-rs-package.md`](/quest/m23/nix-lightweight-snek-rs-package.md) adds the LLVM-free `packages.${system}.snek-rs` output so both `snek` and `snek-rs` are published together.
+- Both flake outputs are available. Keep the LLVM-free closure check for `snek-rs` when publishing.
 
 Implementation steps:
 
@@ -25,9 +25,6 @@ Implementation steps:
      - Verify workflow syntax, runner allowlist rules (`repo-settings` / `kixel-ai/dotfiles` if applicable), and a live run on `main` (or `workflow_dispatch`) confirming `.#snek` and `.#snek-rs` store paths read back cleanly from `https://nix.kixel.quest`.
      - Run `just fix` and `nix develop --command quest gate just ci`.
 
-## Required
-
-- [Expose lightweight LLVM-free packages.snek-rs in flake.nix](/quest/m23/nix-lightweight-snek-rs-package.md) - defines `packages.${system}.snek-rs` to publish alongside `packages.${system}.snek`
 
 ## Waiting
 

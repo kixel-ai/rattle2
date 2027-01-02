@@ -34,7 +34,7 @@ Implementation steps:
 3. **Keep conditional verdicts, `.axioms` reporting, and verification tiers strictly separated and fail-closed:**
    - In [`snek/src/plan.rs#L1245-L1335`](/snek/src/plan.rs#L1245-L1335) and status/verdict reporting:
      - **Proven (conditional, 64-bit Rattle MIR):** crate theorems and typing proved under declared foreign contracts, always reporting `Claim::Conditional` and naming the exact verified `imports.axioms` file/axioms — never upgrading to unconditional `Proved` and never silently downgrading to unproved builds when proving is requested.
-     - **Tested only:** `mir2llvm` hosted lowering, foreign C/Rust compilation/linking, and the resulting hosted executable. Because `rattle verdict` currently requires an x86-64 `--image` for foreign programs until `/quest/m12/authenticated-proved-mir-handoff.md` adopts `kixel-ai/rattle#124`, hosted foreign builds keep `Facts::NONE` (no whole-program `JoinedProof` claim) and never fabricate a verdict; once `authenticated-proved-mir-handoff.md` lands, conditional `verdict --mir` upgrades hosted foreign builds to `JoinedProof`.
+     - **Tested only:** `mir2llvm` hosted lowering, foreign C/Rust compilation/linking, and the resulting hosted executable. Use [the conditional verdict handoff](https://github.com/kixel-ai/snek/pull/988) for `JoinedProof`. Require a matching `verdict --mir` and a checked list of declared assumptions before enabling proof facts.
    - If the `[foreign]` manifest schema changes any keys used by downstream repositories (e.g., `moq-dev/metrics`), file a migration/adoption issue in `moq-dev/metrics` (referencing [`moq-dev/metrics#101`](https://github.com/moq-dev/metrics/pull/101)).
 
 4. **Verification (proven vs tested):**

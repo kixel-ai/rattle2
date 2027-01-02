@@ -1676,6 +1676,7 @@ name = "snek-semver"
 version = "0.0.0"
 dependencies = [
  "rattle-ir",
+ "rattle-lower",
  "serde",
  "serde_json",
 ]

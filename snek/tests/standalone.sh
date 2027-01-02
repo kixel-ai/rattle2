@@ -440,8 +440,8 @@ planted "$work/worker" 'SNEK_WORKER_DIGEST='
 says 'rattle/doubled mir: proven'
 "$work/worker" prove --check --json doubled >"$work/log" || fail "a proof with another worker"
 jq -e --argjson steps "$steps" '
-	(.ran | sort | unique) == ["doubled.expand", "doubled.print", "doubled.recorded.answers", "interpret.build", "mirtext.build"]
-	and (.ran | length) >= 5
+	(.ran | sort | unique) == ["doubled.expand", "doubled.print", "doubled.recorded.answers", "interpret.build", "mirtext.build", "record.expand"]
+	and (.ran | length) >= 6
 	and .reused > 0 and .reused + (.ran | length) == $steps
 ' "$work/log" >/dev/null || fail "the changed worker steps did not rerun while proof steps were reused"
 # The command digests invalidate only the named operation when its output is unchanged.

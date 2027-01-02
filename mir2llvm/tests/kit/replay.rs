@@ -22,7 +22,7 @@ pub const SUBJECTS: [Subject; 10] = [
     Subject {
         name: "mir2rs_portability",
         is_optimized: true,
-        tests: &["interpreter", "layout"],
+        tests: &["interpreter", "layout", "equality"],
         refused: &[],
     },
     Subject {

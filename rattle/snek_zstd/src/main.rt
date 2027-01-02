@@ -4,6 +4,7 @@
 
 mod bits;
 mod fse;
+mod huf_enc;
 mod literals;
 mod sequences;
 pub mod decode;
@@ -23,7 +24,11 @@ pub fn replay(src: &[u8]) -> u64 {
     let frame = if mode == 0 || mode == 4 {
         data
     } else {
-        let Ok(n) = encode::encode(data, &mut compressed, mode) else {
+        if data.len() > 4096 {
+            return 0;
+        }
+        let mut scratch = [0u8; 20496];
+        let Ok(n) = encode::encode(data, &mut compressed, &mut scratch, mode) else {
             return 0;
         };
         let Some(encoded) = compressed.get(..n) else {

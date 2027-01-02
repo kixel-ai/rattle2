@@ -1,0 +1,707 @@
+//! Canonical Huffman literal encoding for RFC 8878 §§3.1.1.3.1 and 4.2.
+use crate::bits::{Writer, log2};
+use crate::fse::{Inverse, LOW, write_description};
+use crate::sequences::append;
+use crate::Error;
+use crate::Error::{Invalid, Limit};
+
+#[derive(Clone, Copy)]
+pub struct HufState {
+    pub valid: bool,
+    pub max_bits: usize,
+    pub codes: [u16; 256],
+    pub widths: [u8; 256],
+}
+
+impl HufState {
+    pub fn new() -> Self {
+        Self {
+            valid: false,
+            max_bits: 0,
+            codes: [0; 256],
+            widths: [0; 256],
+        }
+    }
+}
+
+fn raw_header_len(len: usize) -> usize {
+    if len < 32 {
+        1
+    } else if len < 4096 {
+        2
+    } else {
+        3
+    }
+}
+
+fn write_raw_header(kind: usize, len: usize, out: &mut [u8]) -> Result<usize, Error> {
+    if kind > 1 || len >= 1048576 {
+        return Err(Invalid);
+    }
+    if len < 32 {
+        let b = (len as u8) * 8 + (kind as u8);
+        append(out, 0, &[b])
+    } else if len < 4096 {
+        let w = (len as u16) * 16 + 4 + (kind as u16);
+        append(out, 0, &w.to_le_bytes())
+    } else {
+        let w = (len as u32) * 16 + 12 + (kind as u32);
+        append(out, 0, &w.to_le_bytes()[..3])
+    }
+}
+
+pub fn write_raw(literals: &[u8], out: &mut [u8]) -> Result<usize, Error> {
+    let at = write_raw_header(0, literals.len(), out)?;
+    append(out, at, literals)
+}
+
+fn write_rle(byte: u8, len: usize, out: &mut [u8]) -> Result<usize, Error> {
+    let at = write_raw_header(1, len, out)?;
+    append(out, at, &[byte])
+}
+
+fn huf_header_len(four_streams: bool, size: usize, packed: usize) -> Result<usize, Error>
+    ensures { (h : _) → result ≡ Ok h → h ≤ 5 }
+{
+    if !four_streams {
+        if size < 1024 && packed < 1024 {
+            Ok(3)
+        } else {
+            Err(Invalid)
+        }
+    } else if size < 1024 && packed < 1024 {
+        Ok(3)
+    } else if size < 16384 && packed < 16384 {
+        Ok(4)
+    } else if size < 262144 && packed < 262144 {
+        Ok(5)
+    } else {
+        Err(Invalid)
+    }
+}
+
+fn write_huf_header(
+    kind: usize,
+    four_streams: bool,
+    size: usize,
+    packed: usize,
+    out: &mut [u8],
+) -> Result<usize, Error> {
+    if kind < 2 || kind > 3 {
+        return Err(Invalid);
+    }
+    if !four_streams {
+        if size >= 1024 || packed >= 1024 {
+            return Err(Invalid);
+        }
+        let w = (kind as u32) + (size as u32) * 16 + (packed as u32) * 16384;
+        append(out, 0, &w.to_le_bytes()[..3])
+    } else if size < 1024 && packed < 1024 {
+        let w = (kind as u32) + 4 + (size as u32) * 16 + (packed as u32) * 16384;
+        append(out, 0, &w.to_le_bytes()[..3])
+    } else if size < 16384 && packed < 16384 {
+        let w = (kind as u32) + 8 + (size as u32) * 16 + (packed as u32) * 262144;
+        append(out, 0, &w.to_le_bytes())
+    } else if size < 262144 && packed < 262144 {
+        let w = (kind as u32) + 12 + (size as u32) * 16 + ((packed % 1024) as u32) * 4194304;
+        let at = append(out, 0, &w.to_le_bytes())?;
+        append(out, at, &[(packed >> 10) as u8])
+    } else {
+        Err(Invalid)
+    }
+}
+
+fn encode_stream(
+    literals: &[u8],
+    codes: &[u16; 256],
+    widths: &[u8; 256],
+    dst: &mut [u8],
+) -> Result<usize, Error> {
+    let mut out = Writer::new(dst, 0);
+    let len = literals.len();
+    for rev in 0..len {
+        let b = literals[len - 1 - rev] as usize;
+        let w = widths[b] as usize;
+        if w == 0 || w > 11 {
+            return Err(Invalid);
+        }
+        out.bits(codes[b] as u64, w)?;
+    }
+    out.bits(1, 1)?;
+    out.flush()?;
+    Ok(out.at)
+}
+
+fn encode_streams(
+    literals: &[u8],
+    state: &HufState,
+    four_streams: bool,
+    dst: &mut [u8],
+) -> Result<usize, Error>
+    ensures { (n : _) → result ≡ Ok n → n ≤ length dst.old }
+{
+    if !four_streams {
+        let n = encode_stream(literals, &state.codes, &state.widths, dst)?;
+        if n > dst.len() {
+            return Err(Limit);
+        }
+        return Ok(n);
+    }
+    let len = literals.len();
+    if len < 10 || dst.len() < 6 {
+        return Err(Limit);
+    }
+    let part = (len + 3) / 4;
+    let p2 = part.checked_mul(2).ok_or(Invalid)?;
+    let p3 = part.checked_mul(3).ok_or(Invalid)?;
+    if p3 >= len {
+        return Err(Invalid);
+    }
+    let mut at = 6usize;
+    let s0 = encode_stream(
+        literals.get(..part).ok_or(Invalid)?,
+        &state.codes,
+        &state.widths,
+        dst.get_mut(at..).ok_or(Limit)?,
+    )?;
+    at = at.checked_add(s0).ok_or(Limit)?;
+    let s1 = encode_stream(
+        literals.get(part..p2).ok_or(Invalid)?,
+        &state.codes,
+        &state.widths,
+        dst.get_mut(at..).ok_or(Limit)?,
+    )?;
+    at = at.checked_add(s1).ok_or(Limit)?;
+    let s2 = encode_stream(
+        literals.get(p2..p3).ok_or(Invalid)?,
+        &state.codes,
+        &state.widths,
+        dst.get_mut(at..).ok_or(Limit)?,
+    )?;
+    at = at.checked_add(s2).ok_or(Limit)?;
+    let s3 = encode_stream(
+        literals.get(p3..).ok_or(Invalid)?,
+        &state.codes,
+        &state.widths,
+        dst.get_mut(at..).ok_or(Limit)?,
+    )?;
+    at = at.checked_add(s3).ok_or(Limit)?;
+    if s0 > 65535 || s1 > 65535 || s2 > 65535 {
+        return Err(Limit);
+    }
+    append(dst, 0, &(s0 as u16).to_le_bytes())?;
+    append(dst, 2, &(s1 as u16).to_le_bytes())?;
+    append(dst, 4, &(s2 as u16).to_le_bytes())?;
+    if at > dst.len() {
+        return Err(Limit);
+    }
+    Ok(at)
+}
+
+/// FSE-compress `weights[..count]` (values in 0..=11) into `out` (returns payload len in 1..=127).
+fn encode_fse_weights(weights: &[u8], out: &mut [u8]) -> Result<usize, Error>
+    ensures { (n : _) → result ≡ Ok n → n < 128 }
+{
+    let count = weights.len();
+    if count < 2 || count > 255 || out.len() < 127 {
+        return Err(Invalid);
+    }
+    let mut freq = [0usize; 12];
+    let mut distinct = 0usize;
+    let mut max_sym = 0usize;
+    for &w in weights {
+        let s = w as usize;
+        if s >= 12 {
+            return Err(Invalid);
+        }
+        if freq[s] == 0 {
+            distinct = distinct.saturating_add(1);
+        }
+        freq[s] = freq[s].saturating_add(1);
+        if s > max_sym {
+            max_sym = s;
+        }
+    }
+    if distinct < 2 || max_sym >= 12 {
+        return Err(Invalid);
+    }
+    let table_log = if count <= 32 { 5usize } else { 6usize };
+    let size = 1usize << table_log;
+    let mut norm = [0usize; 12];
+    let mut sum = 0usize;
+    let mut best_sym = 0usize;
+    let mut best_freq = 0usize;
+    for s in 0..12 {
+        let f = freq[s].min(count);
+        if f > best_freq {
+            best_freq = f;
+            best_sym = s;
+        }
+        if f != 0 {
+            if f * size * 2 < count {
+                norm[s] = LOW;
+                sum = sum.checked_add(1).ok_or(Invalid)?;
+            } else {
+                let n = ((f * size + count / 2) / count).max(1);
+                norm[s] = n;
+                sum = sum.checked_add(n).ok_or(Invalid)?;
+            }
+        }
+    }
+    for _ in 0..64 {
+        if sum <= size {
+            break;
+        }
+        let mut pick = 12usize;
+        let mut pick_val = 1usize;
+        for s in 0..12 {
+            if norm[s] != LOW && norm[s] > pick_val {
+                pick_val = norm[s];
+                pick = s;
+            }
+        }
+        if pick >= 12 || norm[pick] <= 1 {
+            return Err(Invalid);
+        }
+        norm[pick] -= 1;
+        sum -= 1;
+    }
+    if best_sym >= 12 {
+        return Err(Invalid);
+    }
+    if sum < size {
+        let diff = size - sum;
+        if norm[best_sym] == LOW {
+            norm[best_sym] = 1 + diff;
+        } else {
+            norm[best_sym] = norm[best_sym].checked_add(diff).ok_or(Invalid)?;
+        }
+        sum = size;
+    }
+    if sum != size {
+        return Err(Invalid);
+    }
+    for s in 0..12 {
+        if norm[s] != LOW && norm[s] >= size {
+            return Err(Invalid);
+        }
+    }
+    let inv = Inverse::new(table_log, &norm[..max_sym + 1])?;
+    let mut writer = Writer::new(out, 0);
+    write_description(&mut writer, table_log, &norm[..max_sym + 1])?;
+    let last_sym = weights[count - 1] as usize;
+    let prev_sym = weights[count - 2] as usize;
+    let mut st_b = size;
+    let mut st_a = size;
+    for st in 0..size {
+        let step = inv.table.states[st];
+        if st_b == size && step.code as usize == last_sym {
+            st_b = st;
+        }
+        if st_a == size && step.code as usize == prev_sym && step.bits >= 1 {
+            st_a = st;
+        }
+    }
+    if st_a >= size || st_b >= size {
+        return Err(Invalid);
+    }
+    let steps = count - 2;
+    for k in 0..steps {
+        let sym = weights[steps - 1 - k] as usize;
+        let prev = inv.push(&mut writer, sym, st_b, false)?;
+        st_b = st_a;
+        st_a = prev;
+    }
+    writer.bits(st_b as u64, table_log)?;
+    writer.bits(st_a as u64, table_log)?;
+    writer.bits(1, 1)?;
+    writer.flush()?;
+    if writer.at == 0 || writer.at >= 128 {
+        return Err(Limit);
+    }
+    Ok(writer.at)
+}
+
+/// Build canonical Huffman codes (max 11 bits) and weight array from byte frequencies.
+/// Returns `Ok((max_bits, last_sym, weights))` or `Err` if fewer than 2 symbols.
+fn build_huffman(
+    freq: &[usize; 256],
+    state: &mut HufState,
+    weights: &mut [u8; 256],
+) -> Result<usize, Error>
+    ensures { (last : _) → result ≡ Ok last → last < 256 }
+{
+    let mut syms = [0u8; 256];
+    let mut counts = [0usize; 256];
+    let mut n = 0usize;
+    let mut last_sym = 0usize;
+    for s in 0..256 {
+        if freq[s] != 0 {
+            if n >= 256 {
+                return Err(Invalid);
+            }
+            syms[n] = s as u8;
+            counts[n] = freq[s];
+            n += 1;
+            last_sym = s;
+        }
+    }
+    if n < 2 || n > 256 || last_sym >= 256 {
+        return Err(Invalid);
+    }
+    // Insertion sort ascending by frequency.
+    for i in 1..n {
+        let key_c = counts[i];
+        let key_s = syms[i];
+        let mut pos = i;
+        for rev in 0..i {
+            let j = i - 1 - rev;
+            if counts[j] <= key_c {
+                break;
+            }
+            counts[j + 1] = counts[j];
+            syms[j + 1] = syms[j];
+            pos = j;
+        }
+        if pos >= 256 {
+            return Err(Invalid);
+        }
+        counts[pos] = key_c;
+        syms[pos] = key_s;
+    }
+    // Two-queue Huffman tree construction.
+    let mut node_freq = [0usize; 256];
+    let mut parent = [0u16; 512];
+    let mut leaf_i = 0usize;
+    let mut node_i = 0usize;
+    for k in 0..(n - 1) {
+        let mut pair_sum = 0usize;
+        for _ in 0..2 {
+            let take_leaf = if leaf_i < n && node_i < k {
+                counts[leaf_i] <= node_freq[node_i]
+            } else {
+                leaf_i < n
+            };
+            if take_leaf {
+                parent[leaf_i] = (n + k) as u16;
+                pair_sum = pair_sum.checked_add(counts[leaf_i]).ok_or(Invalid)?;
+                leaf_i += 1;
+            } else if node_i < k {
+                parent[n + node_i] = (n + k) as u16;
+                pair_sum = pair_sum.checked_add(node_freq[node_i]).ok_or(Invalid)?;
+                node_i += 1;
+            } else {
+                return Err(Invalid);
+            }
+        }
+        node_freq[k] = pair_sum;
+    }
+    let total_nodes = 2 * n - 1;
+    let mut depth = [0u8; 512];
+    for rev in 0..(total_nodes - 1) {
+        let idx = total_nodes - 2 - rev;
+        let p = parent[idx] as usize;
+        if p >= 512 {
+            return Err(Invalid);
+        }
+        let d = depth[p];
+        depth[idx] = if d < 255 { d + 1 } else { 255 };
+    }
+    let mut lens = [0usize; 256];
+    let mut max_depth = 0usize;
+    for i in 0..n {
+        let d = depth[i] as usize;
+        if d > max_depth {
+            max_depth = d;
+        }
+        lens[i] = d.min(11);
+    }
+    let max_bits = max_depth.min(11);
+    if max_bits == 0 || max_bits > 11 {
+        return Err(Invalid);
+    }
+    if max_depth > 11 {
+        let mut kraft = 0usize;
+        for i in 0..n {
+            let d = lens[i];
+            if d > 11 {
+                return Err(Invalid);
+            }
+            kraft = kraft.checked_add(1usize << (11 - d)).ok_or(Invalid)?;
+        }
+        // Reduce Kraft sum down to <= 2048 by lengthening the deepest low-frequency symbols < 11.
+        for _ in 0..2816 {
+            if kraft <= 2048 {
+                break;
+            }
+            let mut picked = 256usize;
+            for d_rev in 0..10 {
+                let target_d = 10 - d_rev;
+                for i in 0..n {
+                    if lens[i] == target_d {
+                        picked = i;
+                        break;
+                    }
+                }
+                if picked < n {
+                    break;
+                }
+            }
+            if picked >= n {
+                return Err(Invalid);
+            }
+            let d = lens[picked];
+            if d > 10 {
+                return Err(Invalid);
+            }
+            lens[picked] = d + 1;
+            kraft = kraft.checked_sub(1usize << (10 - d)).ok_or(Invalid)?;
+        }
+        // Raise Kraft sum up to exactly 2048 by shortening highest-frequency symbols that fit.
+        for _ in 0..2816 {
+            if kraft >= 2048 {
+                break;
+            }
+            let rem = 2048 - kraft;
+            let mut picked = 256usize;
+            for rev in 0..n {
+                let i = n - 1 - rev;
+                let d = lens[i];
+                if d > 1 && d <= 11 {
+                    let add = 1usize << (11 - d);
+                    if add <= rem {
+                        picked = i;
+                        break;
+                    }
+                }
+            }
+            if picked >= n {
+                return Err(Invalid);
+            }
+            let d = lens[picked];
+            lens[picked] = d - 1;
+            kraft += 1usize << (11 - d);
+        }
+        if kraft != 2048 {
+            return Err(Invalid);
+        }
+    }
+    // Convert code lengths to RFC 8878 weights.
+    for s in 0..256 {
+        weights[s] = 0;
+        state.codes[s] = 0;
+        state.widths[s] = 0;
+    }
+    for i in 0..n {
+        let d = lens[i];
+        if d == 0 || d > max_bits {
+            return Err(Invalid);
+        }
+        weights[syms[i] as usize] = (max_bits + 1 - d) as u8;
+    }
+    // Validate Kraft sum (excluding last_sym) and canonical slot assignment.
+    let mut sum_before = 0usize;
+    for s in 0..last_sym {
+        let w = weights[s] as usize;
+        if w > 11 {
+            return Err(Invalid);
+        }
+        sum_before = sum_before.checked_add((1usize << w) / 2).ok_or(Invalid)?;
+    }
+    let full = 1usize << max_bits;
+    if sum_before == 0 || sum_before >= full {
+        return Err(Invalid);
+    }
+    let missing = full - sum_before;
+    if !missing.is_power_of_two() {
+        return Err(Invalid);
+    }
+    let last_w = log2(missing)?.checked_add(1).ok_or(Invalid)?;
+    if last_w != weights[last_sym] as usize {
+        return Err(Invalid);
+    }
+    let mut at = 0usize;
+    for w in 1..max_bits + 1 {
+        let span = (1usize << w) / 2;
+        for s in 0..256 {
+            if weights[s] as usize == w {
+                if at >= 2048 {
+                    return Err(Invalid);
+                }
+                state.codes[s] = (at >> (w - 1)) as u16;
+                state.widths[s] = (max_bits + 1 - w) as u8;
+                at = at.checked_add(span).ok_or(Invalid)?;
+            }
+        }
+        if w == 1 && (at < 2 || at % 2 != 0) {
+            return Err(Invalid);
+        }
+    }
+    if at != full {
+        return Err(Invalid);
+    }
+    state.max_bits = max_bits;
+    state.valid = true;
+    Ok(last_sym)
+}
+
+/// Encode `literals` into `out`, choosing the smallest among Raw, RLE, Treeless, and Huffman.
+/// If a new Huffman tree is emitted, writes it to `next_huf` and returns `Ok((bytes_written, true))`.
+pub fn encode_literals(
+    literals: &[u8],
+    prev: &HufState,
+    next_huf: &mut HufState,
+    out: &mut [u8],
+) -> Result<(usize, bool), Error> {
+    let len = literals.len();
+    if len == 0 {
+        return Ok((write_raw(literals, out)?, false));
+    }
+    let mut freq = [0usize; 256];
+    let mut distinct = 0usize;
+    for &b in literals {
+        let s = b as usize;
+        if freq[s] == 0 {
+            distinct = distinct.saturating_add(1);
+        }
+        freq[s] = freq[s].saturating_add(1);
+    }
+    if distinct == 1 {
+        return Ok((write_rle(literals[0], len, out)?, false));
+    }
+    let raw_size = raw_header_len(len).checked_add(len).ok_or(Invalid)?;
+    if len < 32 {
+        return Ok((write_raw(literals, out)?, false));
+    }
+    let four_streams = len >= 256;
+    let jump_bytes = if four_streams { 6usize } else { 0usize };
+
+    // Estimate treeless cost using previous block's Huffman tree.
+    let mut treeless_ok = prev.valid;
+    let mut treeless_bits = 0usize;
+    if treeless_ok {
+        for s in 0..256 {
+            let f = freq[s];
+            if f != 0 {
+                let w = prev.widths[s] as usize;
+                if w == 0 {
+                    treeless_ok = false;
+                    break;
+                }
+                treeless_bits = treeless_bits
+                    .checked_add(f.checked_mul(w).ok_or(Invalid)?)
+                    .ok_or(Invalid)?;
+            }
+        }
+    }
+    let treeless_est = if treeless_ok {
+        let stream_bytes = treeless_bits / 8 + (if four_streams { 4 } else { 1 });
+        let packed = jump_bytes.saturating_add(stream_bytes);
+        if let Ok(hlen) = huf_header_len(four_streams, len, packed) {
+            hlen.saturating_add(packed)
+        } else {
+            raw_size
+        }
+    } else {
+        raw_size
+    };
+
+    // Try building a fresh Huffman tree and encoding its weight header.
+    let mut weights = [0u8; 256];
+    let mut tree_hdr = [0u8; 129];
+    let mut tree_hdr_len = 0usize;
+    let mut fresh_est = raw_size;
+    if let Ok(last_sym) = build_huffman(&freq, next_huf, &mut weights) {
+        let mut fresh_bits = 0usize;
+        for s in 0..256 {
+            if freq[s] != 0 {
+                fresh_bits = fresh_bits
+                    .checked_add(freq[s].checked_mul(next_huf.widths[s] as usize).ok_or(Invalid)?)
+                    .ok_or(Invalid)?;
+            }
+        }
+        // Try FSE-compressed weights first, then direct 4-bit weights if count <= 128.
+        let mut fse_buf = [0u8; 128];
+        let fse_len = if last_sym >= 2 {
+            match encode_fse_weights(&weights[..last_sym], &mut fse_buf) {
+                Ok(n) => n,
+                Err(_) => 0,
+            }
+        } else {
+            0
+        };
+        let dir_payload = (last_sym + 1) / 2;
+        let dir_ok = last_sym <= 128;
+        if fse_len > 0 && fse_len < 128 && (!dir_ok || fse_len < dir_payload) {
+            tree_hdr[0] = fse_len as u8;
+            append(&mut tree_hdr, 1, &fse_buf[..fse_len])?;
+            tree_hdr_len = 1 + fse_len;
+        } else if dir_ok {
+            tree_hdr[0] = (127 + last_sym) as u8;
+            for i in 0..dir_payload {
+                let hi = weights[2 * i];
+                let lo = if 2 * i + 1 < last_sym {
+                    weights[2 * i + 1]
+                } else {
+                    0
+                };
+                tree_hdr[1 + i] = (hi << 4) | lo;
+            }
+            tree_hdr_len = 1 + dir_payload;
+        }
+        if tree_hdr_len > 0 && tree_hdr_len <= 129 {
+            let stream_bytes = fresh_bits / 8 + (if four_streams { 4 } else { 1 });
+            let packed = tree_hdr_len
+                .saturating_add(jump_bytes)
+                .saturating_add(stream_bytes);
+            if let Ok(hlen) = huf_header_len(four_streams, len, packed) {
+                fresh_est = hlen.saturating_add(packed);
+            }
+        }
+    }
+
+    // Pick best candidate among Treeless, Fresh, and Raw.
+    if treeless_ok && treeless_est < raw_size && treeless_est <= fresh_est {
+        if out.len() >= 5 {
+            if let Ok(stream_len) = encode_streams(literals, prev, four_streams, &mut out[5..]) {
+                if let Ok(hlen) = huf_header_len(four_streams, len, stream_len) {
+                    if let Some(total) = hlen.checked_add(stream_len) {
+                        if total < raw_size && stream_len <= out.len() - 5 {
+                            write_huf_header(3, four_streams, len, stream_len, out)?;
+                            if hlen < 5 {
+                                out.copy_within(5..5 + stream_len, hlen);
+                            }
+                            return Ok((total, false));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if tree_hdr_len > 0 && tree_hdr_len <= 129 && fresh_est < raw_size {
+        let start = 5 + tree_hdr_len;
+        if start <= out.len() {
+            if let Ok(stream_len) =
+                encode_streams(literals, next_huf, four_streams, &mut out[start..])
+            {
+                if let Some(packed) = tree_hdr_len.checked_add(stream_len) {
+                    if let Ok(hlen) = huf_header_len(four_streams, len, packed) {
+                        if let Some(total) = hlen.checked_add(packed) {
+                            if total < raw_size && stream_len <= out.len() - start {
+                                write_huf_header(2, four_streams, len, packed, out)?;
+                                if hlen < 5 {
+                                    append(out, hlen, &tree_hdr[..tree_hdr_len])?;
+                                    out.copy_within(start..start + stream_len, hlen + tree_hdr_len);
+                                } else {
+                                    append(out, 5, &tree_hdr[..tree_hdr_len])?;
+                                }
+                                return Ok((total, true));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok((write_raw(literals, out)?, false))
+}

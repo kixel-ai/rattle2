@@ -6,6 +6,9 @@ no-interp-reason = "Mutable caller buffers are exercised through replay."
 exports = [
   "snek_zstd::replay",
   "snek_zstd::decode::decode",
+  "snek_zstd::decode::decoder_scratch_size",
   "snek_zstd::encode::encode",
+  "snek_zstd::encode::encode_bound",
+  "snek_zstd::encode::encode_scratch_size",
 ]
 interpreted = ["snek_zstd::replay"]

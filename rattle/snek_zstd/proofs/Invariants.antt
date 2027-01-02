@@ -3,8 +3,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use length, ⊤, ◌-◌, ◌≤◌
 from Rattle.snek_zstd.crate.given use
-    decode-decode-given, encode-code-given, encode-encode-given, encode-impl-Encoder-pack-given,
-    encode-impl-Encoder-write-given, encode-impl-Writer-bits-given,
+    decode-decode-given, encode-code-given, encode-encode-given,
+    encode-impl-Encoder-pack_block-given, encode-impl-Encoder-write-given, encode-matched-given,
     fse-impl-Table-description-given, sequences-copy_match-given, xxh-impl-Hash-finish-given,
     xxh-impl-Hash-stripes-given
 
@@ -25,13 +25,13 @@ encode-code = record {
 abbrev pub encode-encode {𝓁} : encode-encode-given {𝓁, _}
 encode-encode = record {
   blocks = λ _. ⊤;
-  blocks-measure = λ now. length now.rest;
+  blocks-measure = λ now. length now.src - now.pos;
 }
 
-abbrev pub encode-impl-Encoder-pack {𝓁} : encode-impl-Encoder-pack-given {𝓁, _}
-encode-impl-Encoder-pack = record {
+abbrev pub encode-impl-Encoder-pack_block {𝓁} : encode-impl-Encoder-pack_block-given {𝓁, _}
+encode-impl-Encoder-pack_block = record {
   scan = λ _. ⊤;
-  scan-measure = λ now. length now.src - now.at;
+  scan-measure = λ now. now.block_end - now.at;
 }
 
 abbrev pub encode-impl-Encoder-write {𝓁} : encode-impl-Encoder-write-given {𝓁, _}
@@ -40,10 +40,12 @@ encode-impl-Encoder-write = record {
   seq-measure = λ now. now.i;
 }
 
-abbrev pub encode-impl-Writer-bits {𝓁} : encode-impl-Writer-bits-given {𝓁, _}
-encode-impl-Writer-bits = record {
-  flush = λ _. ⊤;
-  flush-measure = λ now. now.self.held;
+abbrev pub encode-matched {𝓁} : encode-matched-given {𝓁, _}
+encode-matched = record {
+  words = λ now. now.n ≤ now.max_n;
+  words-measure = λ now. now.max_n - now.n;
+  loop-k = λ _. ⊤;
+  loop-k-measure = λ now. now.k-end - now.k;
 }
 
 abbrev pub fse-impl-Table-description {𝓁} : fse-impl-Table-description-given {𝓁, _}

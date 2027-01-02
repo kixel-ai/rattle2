@@ -99,8 +99,9 @@ fn rust_decode(data: &mut Input) {
 #[bench(setup = input, after = encoded)]
 fn rattle_encode(data: &mut Input) {
     let n = data.plain.len();
-    data.result = vec![0; n + 24 + 3 * (n / 32768)];
-    let count = snek_zstd::encode(&data.plain, &mut data.result, 3).unwrap();
+    data.result = vec![0; snek_zstd::encode_bound(n).unwrap()];
+    let mut scratch = vec![0; snek_zstd::encode_scratch_size(n, 3).unwrap()];
+    let count = snek_zstd::encode(&data.plain, &mut data.result, &mut scratch, 3).unwrap();
     data.result.truncate(count);
 }
 

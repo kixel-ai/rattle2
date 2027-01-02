@@ -3,10 +3,13 @@ mod Guarantee ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use with_powers as default_tactic
 from Rattle.snek_zstd.contracts use
-    decode-decode-allows, decode-decode-total_if, decode-impl-Decoder-block-allows,
+    decode-decode-allows, decode-decode-total_if, decode-decoder_scratch_size-allows,
+    decode-decoder_scratch_size-total_if, decode-impl-Decoder-block-allows,
     decode-impl-Decoder-block-total_if, decode-impl-Decoder-compact-allows,
     decode-impl-Decoder-compact-total_if, decode-impl-Decoder-start-allows,
-    decode-impl-Decoder-start-total_if, encode-encode-allows, encode-encode-total_if
+    decode-impl-Decoder-start-total_if, encode-encode-allows, encode-encode-total_if,
+    encode-encode_bound-allows, encode-encode_bound-total_if, encode-encode_scratch_size-allows,
+    encode-encode_scratch_size-total_if
 from Rattle.snek_zstd.specs.Allows use allowances
 from RattleDescriptions.Calls use ThisCall, panic
 from RattleDescriptions.Mode use no_more
@@ -24,6 +27,14 @@ decode_never_panics _ _ _ _ cause = cause.lower
 decode_total {𝓁} : (call : ThisCall) (src dst max_output_bytes : _)
     → decode-decode-total_if {𝓁} call src dst max_output_bytes
 decode_total _ _ _ _ = tt
+
+decoder_scratch_size_never_panics {𝓁} : (call : ThisCall) (window : _)
+    → ¬ (decode-decoder_scratch_size-allows {𝓁} call window panic)
+decoder_scratch_size_never_panics _ _ cause = cause.lower
+
+decoder_scratch_size_total {𝓁} : (call : ThisCall) (window : _)
+    → decode-decoder_scratch_size-total_if {𝓁} call window
+decoder_scratch_size_total _ _ = tt
 
 decoder_start_never_panics {𝓁} : (call : ThisCall) (src max_output_bytes : _)
     → ¬ (decode-impl-Decoder-start-allows {𝓁} call src max_output_bytes panic)
@@ -49,10 +60,26 @@ decoder_compact_total {𝓁} : (call : ThisCall) (self output : _)
     → decode-impl-Decoder-compact-total_if {𝓁} call self output
 decoder_compact_total _ _ _ = tt
 
-encode_never_panics {𝓁} : (call : ThisCall) (src dst level : _)
-    → ¬ (encode-encode-allows {𝓁} call src dst level panic)
-encode_never_panics _ _ _ _ cause = cause.lower
+encode_never_panics {𝓁} : (call : ThisCall) (src dst scratch level : _)
+    → ¬ (encode-encode-allows {𝓁} call src dst scratch level panic)
+encode_never_panics _ _ _ _ _ cause = cause.lower
 
-encode_total {𝓁} : (call : ThisCall) (src dst level : _)
-    → encode-encode-total_if {𝓁} call src dst level
-encode_total _ _ _ _ = tt
+encode_total {𝓁} : (call : ThisCall) (src dst scratch level : _)
+    → encode-encode-total_if {𝓁} call src dst scratch level
+encode_total _ _ _ _ _ = tt
+
+encode_bound_never_panics {𝓁} : (call : ThisCall) (input_len : _)
+    → ¬ (encode-encode_bound-allows {𝓁} call input_len panic)
+encode_bound_never_panics _ _ cause = cause.lower
+
+encode_bound_total {𝓁} : (call : ThisCall) (input_len : _)
+    → encode-encode_bound-total_if {𝓁} call input_len
+encode_bound_total _ _ = tt
+
+encode_scratch_size_never_panics {𝓁} : (call : ThisCall) (input_len level : _)
+    → ¬ (encode-encode_scratch_size-allows {𝓁} call input_len level panic)
+encode_scratch_size_never_panics _ _ _ cause = cause.lower
+
+encode_scratch_size_total {𝓁} : (call : ThisCall) (input_len level : _)
+    → encode-encode_scratch_size-total_if {𝓁} call input_len level
+encode_scratch_size_total _ _ _ = tt

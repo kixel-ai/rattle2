@@ -18,9 +18,25 @@ pub struct Decoder {
     closed: bool,
 }
 
+const MAX_WINDOW: usize = 134217728;
+
 fn window_size(b: u8) -> Result<usize, Error> {
     let units = 8 + (b % 8) as u64;
-    usize::try_from(units << (7 + (b >> 3))).map_err(|_| Limit)
+    let w = usize::try_from(units << (7 + (b >> 3))).map_err(|_| Limit)?;
+    if w > MAX_WINDOW {
+        return Err(Limit);
+    }
+    Ok(w)
+}
+
+/// Required caller-owned scratch buffer size in bytes for streaming [`Decoder`] compaction:
+/// `window + 31 + min(window, 131072)`, using checked arithmetic.
+pub fn decoder_scratch_size(window: usize) -> Result<usize, Error> {
+    window
+        .checked_add(31)
+        .ok_or(Limit)?
+        .checked_add(window.min(131072))
+        .ok_or(Limit)
 }
 
 // Do not carry entropy tables through fallible header parsing.

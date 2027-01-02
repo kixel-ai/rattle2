@@ -4,6 +4,7 @@
 
 mod bits;
 mod fse;
+mod huf_enc;
 mod literals;
 mod sequences;
 pub mod decode;

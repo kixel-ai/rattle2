@@ -12,7 +12,7 @@ Close the fail-open C++ fallback classifier from [PR #922](https://github.com/ki
    - Escape parameter names that shadow `Frame` methods or async lambda locals (`work` at [`kotlin.rs:584`](/snek-ffi/src/kotlin.rs#L584), `owner`, `borrow`, `read`, `checkStatus`, `pin`, `bufferAddress`, `scratch`, `done`, `require`, `check`, `call`, `asynchronous`).
    - Remove dead `javac --version` and `jar --version` checks in [`snek/src/ffi/pack/kotlin.rs:53-55`](/snek/src/ffi/pack/kotlin.rs#L53-L55) (since `Pack::kotlin` invokes only `kotlinc` and builds JAR/AAR archives with Rust's `zip` crate), and update [`docs/snek-ffi.md`](/docs/snek-ffi.md) (line 261) to drop `javac`/`jar` and note that `async-functions` also require `kotlinx-coroutines-core-jvm.jar`.
 
-Non-goals: changing C/Kotlin wire ABIs, adding new FFI targets, or touching `snek js` web packaging (split into [`fix-web-pack-size-and-budget-control.md`](/quest/m9/fix-web-pack-size-and-budget-control.md)).
+Non-goals: changing C/Kotlin wire ABIs, adding new FFI targets, or touching `snek js` web packaging (split into [PR #1023](https://github.com/kixel-ai/snek/pull/1023)).
 
 ## Plan
 

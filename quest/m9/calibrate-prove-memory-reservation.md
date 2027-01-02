@@ -44,7 +44,7 @@ Remaining implementation steps:
 ## Related
 
 - [Scale prover threads and memory budget from host limits](/quest/m23/scale-prover-threads-from-host-budget.md) - longer-term prover-kernel thread/memory scaling across Rattle crates
-- [Fix just/miri.sh double quest gate budget collapse](/quest/m9/fix-miri-budget-double-gate.md) - sibling `quest gate` reservation/budget calibration
+- [PR #1019](https://github.com/kixel-ai/snek/pull/1019) - sibling `quest gate` reservation/budget calibration for `just miri`
 - [Tier heavy gate checks to nightly and release gates with exact-SHA release verification](/quest/m9/tier-heavy-gate-checks-to-nightly-and-release.md) - open PR `#919` also edits `[tests.prove]` in `quest.toml`
 
 ## Hosts

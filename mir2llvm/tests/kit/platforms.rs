@@ -92,12 +92,12 @@ fn more(target: NativeTarget) -> &'static [Part] {
 
 /// A program, and what it has to say.
 pub struct Program {
-    name: String,
-    says: Says,
+    pub name: String,
+    pub says: Says,
 }
 
 /// What a program says, beside how it ends.
-enum Says {
+pub enum Says {
     Nothing,
     /// Addresses in this library.
     Trace(PathBuf),
@@ -447,9 +447,35 @@ impl Programs {
         self.link(format!("{}-O{level}", subject.name), &inputs)
     }
 
+    /// Makes a minimal runnable bundle directory (`run/` + `work/`, `programs.txt`, `run.sh`) for probe tests.
+    pub fn bundle(folder: &Path, target: NativeTarget, all: Vec<Program>) -> Result<Programs> {
+        let (run, work) = (folder.join("run"), folder.join("work"));
+        for it in [&run, &work] {
+            std::fs::create_dir_all(it).map_err(|error| format!("{}: {error}", it.display()))?;
+        }
+        Programs {
+            target,
+            run,
+            work,
+            stand_ins: Vec::new(),
+            all,
+        }
+        .list()
+    }
+
+    pub fn run_dir(&self) -> &Path {
+        &self.run
+    }
+
     /// Runs them all there, and says how many ended as they have to.
     pub fn run(&self, root: &Path, place: &Place) -> Result<String> {
-        let mut command = match place {
+        let mut command = self.command(root, place)?;
+        let said = tools::run_within(&mut command, ALL)?;
+        self.parse(root, &said)
+    }
+
+    pub fn command(&self, root: &Path, place: &Place) -> Result<Command> {
+        Ok(match place {
             Place::Here(prefix) => {
                 let mut command = Command::new("bash");
                 command.arg(self.run.join("run.sh")).args(prefix);
@@ -490,10 +516,12 @@ impl Programs {
                 command.arg(&self.run).args([host, &there]);
                 command
             }
-        };
-        let said = tools::run_within(&mut command, ALL)?;
+        })
+    }
+
+    pub fn parse(&self, root: &Path, said: &str) -> Result<String> {
         let (mut wrong, mut skipped) = (String::new(), 0);
-        let mut rest = said.as_str();
+        let mut rest = said;
         for it in &self.all {
             let mark = format!("\n= {} ", it.name);
             let (own, after) = rest
@@ -501,15 +529,16 @@ impl Programs {
                 .ok_or(format!("{} didn't run: {rest}", it.name))?;
             let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
             rest = after;
-            let outcome: Result<()> = match (code.trim(), &it.says) {
+            let status = code.trim();
+            let outcome: Result<()> = match (status, &it.says) {
                 ("0", Says::Nothing) => Ok(()),
                 ("0", Says::Trace(library)) => lines::check_trace(root, library, own),
-                ("0", Says::Debugger(_)) if own.trim() == lines::NO_DEBUGGER => {
+                (status, Says::Debugger(_)) if status == lines::NO_DEBUGGER => {
                     skipped += 1;
                     continue;
                 }
                 ("0", Says::Debugger(level)) => lines::check_debugger(root, own, *level),
-                _ => Err(format!("it ended with {code}:\n{own}")),
+                _ => Err(format!("it ended with {status}:\n{own}")),
             };
             if let Err(error) = outcome {
                 let _ = writeln!(wrong, "{}: {error}", it.name);

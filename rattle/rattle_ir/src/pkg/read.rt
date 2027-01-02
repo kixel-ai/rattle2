@@ -239,21 +239,15 @@ mod mir {
         statement!(constant, ReadConstant, local, witness, name, index);
         statement!(vector, Vector, local, op);
 
-        fn payload(input: &mut Input<'a>, tag: &str) -> Result<Self> {
+        fn leaf(input: &mut Input<'a>, tag: &str) -> Result<Self> {
             match tag {
                 "assign" => Self::assign(input),
                 "store" => Self::store(input),
                 "call" => Self::call(input),
-                "with_storage" => Self::storage(input),
-                "cond" => Self::cond(input),
-                "switch" => Self::switch(input),
-                "block" => Ok(Self::Block(input.read()?)),
-                "loop" => Ok(Self::Loop(input.read()?)),
                 "exit" => Ok(Self::Exit(input.read()?)),
                 "return" => Ok(Self::Return(input.read()?)),
                 "bulk" => Self::bulk(input),
                 "read_constant" => Self::constant(input),
-                "with_witness" => Ok(Self::WithWitness(input.read()?)),
                 "label" => Ok(Self::Label(input.read()?)),
                 "abort" => Ok(Self::Abort(input.read()?)),
                 "vector" => Self::vector(input),
@@ -271,7 +265,17 @@ mod mir {
                 };
             }
             let tag = input.tag(event)?;
-            let value = Self::payload(input, tag.as_str())?;
+            // A body can be dozens of scopes deep. Keep the temporaries for
+            // non-recursive variants out of the frame that reads the next body.
+            let value = match tag.as_str() {
+                "with_storage" => Self::storage(input),
+                "cond" => Self::cond(input),
+                "switch" => Self::switch(input),
+                "block" => Ok(Self::Block(input.read()?)),
+                "loop" => Ok(Self::Loop(input.read()?)),
+                "with_witness" => Ok(Self::WithWitness(input.read()?)),
+                leaf => Self::leaf(input, leaf),
+            }?;
             input.end_object()?;
             Ok(value)
         }

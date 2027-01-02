@@ -1003,6 +1003,22 @@ unreached = [
 ]
 
 ["rattle/rattle_fixtures"]
+unreached = [
+  "f2897.swap_bytes",
+  "f4756.to_mut_array",
+  "f5891.to_mut_array",
+  "f6138.to_mut_array",
+  "s378.LEDGER",
+]
+
+["rattle/rattle_fixtures".wasm32]
+unreached = [
+  "f2897.swap_bytes",
+  "f4756.to_mut_array",
+  "f5891.to_mut_array",
+  "f6138.to_mut_array",
+  "s378.LEDGER",
+]
 
 ["rattle/simd_tiles"]
 native = ["linux-arm64"]

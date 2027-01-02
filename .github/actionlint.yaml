@@ -9,3 +9,6 @@ paths:
   .github/workflows/{apt,rpm}-repo.yml:
     ignore:
       - unexpected key "queue" for "concurrency" section
+  .github/workflows/release-{brew,winget}.yml:
+    ignore:
+      - unexpected key "queue" for "concurrency" section

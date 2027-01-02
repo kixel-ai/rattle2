@@ -1,0 +1,114 @@
+name: WinGet package
+
+# Updates the kixel-ai.snek manifest in microsoft/winget-pkgs (via the token
+# owner's winget-pkgs fork, e.g. kixelated/winget-pkgs) after a snek-vX.Y.Z
+# GitHub Release is published. release.yml dispatches this on `main`; by hand:
+#   gh workflow run release-winget.yml --ref main -f tag=snek-v0.4.0
+# On any other ref it runs a dry run without requesting the `publish`
+# environment or checking any publishing credentials.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of the release, such as snek-v0.4.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Serialize pushes through the shared winget-pkgs fork on `main` without
+# cancelling queued releases; keep non-main dry runs independent.
+concurrency:
+  group: release-winget-${{ github.ref == 'refs/heads/main' && 'publish' || github.ref }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  PACKAGE_IDENTIFIER: kixel-ai.snek
+  # Single source of truth: dry-run/verify check and winget-releaser use the same regex.
+  INSTALLERS_REGEX: '^snek-x86_64-windows\.zip$'
+
+jobs:
+  dry-run:
+    name: Dry run WinGet manifest check
+    if: github.ref != 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read # required for gh attestation verify against release.yml provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release asset and attestation (dry run)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          packaging/winget.sh dry-run "$TAG"
+          echo "Dry run on $GITHUB_REF (not refs/heads/main): skipped winget-pkgs submission; publish environment and credentials were not checked."
+
+  publish:
+    name: Submit WinGet manifest
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    # Only `main` and release tags get the `publish` environment secrets.
+    environment:
+      name: publish
+      url: https://github.com/microsoft/winget-pkgs
+    permissions:
+      contents: read
+      attestations: read # required for gh attestation verify against release.yml provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release asset and parse version
+        id: verify
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          packaging/winget.sh verify-release "$TAG"
+          version=$(packaging/winget.sh parse-tag "$TAG")
+          {
+            echo "version=$version"
+            echo "tag=$TAG"
+          } >>"$GITHUB_OUTPUT"
+      - name: Check for WINGET_TOKEN
+        id: gate
+        shell: bash
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "$WINGET_TOKEN" ]; then
+            echo "::notice::WINGET_TOKEN is not set in publish environment; skipping winget-pkgs submission."
+            echo "enabled=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Sync the winget-pkgs fork
+        if: steps.gate.outputs.enabled == 'true'
+        id: fork
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: packaging/winget.sh sync
+      - name: Submit to winget-pkgs
+        if: steps.gate.outputs.enabled == 'true'
+        id: submit
+        uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
+        with:
+          identifier: ${{ env.PACKAGE_IDENTIFIER }}
+          version: ${{ steps.verify.outputs.version }}
+          release-tag: ${{ steps.verify.outputs.tag }}
+          installers-regex: ${{ env.INSTALLERS_REGEX }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: ${{ steps.fork.outputs.user }}

@@ -8,7 +8,7 @@ Non-goals: replacing or delaying the cleanly shipped [`snek-v0.3.0`](https://git
 
 ## Plan
 
-- Confirm the cleanly shipped [`snek-v0.3.0`](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) release (or bump past whatever latest `snek-v*` release exists).
+- Confirm the cleanly shipped [`snek-v0.3.0`](https://github.com/kixel-ai/snek/releases/tag/snek-v0.3.0) release (or bump past whatever latest `snek-v*` release exists), and run `gh workflow run check-publish-credentials.yml --ref main` to verify the `publish` environment's Homebrew App and `WINGET_TOKEN` credentials read-only before cutting the release.
 - Trigger `gh workflow run release.yml --ref main -f version=0.4.0` and wait for:
   - All 4 platform builds + `.deb`/`.rpm` checks + `SHA256SUMS` + `actions/attest-build-provenance` + `gh release create snek-v0.4.0 --latest`.
   - Dispatched publishers: `release-brew.yml` (`kixel-ai/homebrew-tap`), `apt-repo.yml` (`https://snek.kixel.me/apt`), and `rpm-repo.yml` (`https://snek.kixel.me/rpm`).

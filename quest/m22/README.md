@@ -15,7 +15,7 @@ Non-goals: publishing `snek` and its internal workspace crates to `crates.io` or
   4. `install-scripts.md` (`[S]`): add `site/public/install.sh` and `site/public/install.ps1` with `SHA256SUMS` verification and offline automated tests.
 - **Wave 2 (after maintainer Cloudflare/R2/GPG/GitHub App/tap setup):**
   5. `snek-kixel-me-apt-rpm-mir-worker.md` (`[M]`): extend the `snek-kixel-me` Worker to serve `/apt/*`, `/rpm/*`, and `/mir/*` from R2 buckets, and add GPG-signed `apt-repo.yml` and `rpm-repo.yml` publish workflows.
-  6. [`brew-tap-and-winget-publish.md`](/quest/m22/brew-tap-and-winget-publish.md) (`[S]`): wire `release-brew.yml` (pushing to `kixel-ai/homebrew-tap`) and `release-winget.yml` (updating `kixel-ai.snek` via `kixelated/winget-pkgs`).
+  6. `brew-tap-and-winget-publish.md` (`[S]`): wire `release-brew.yml` (pushing to `kixel-ai/homebrew-tap`) and `release-winget.yml` (updating `kixel-ai.snek` via `kixelated/winget-pkgs`).
   7. [`publish-tools-bundles-and-mir-cutover.md`](/quest/m22/publish-tools-bundles-and-mir-cutover.md) (`[S]`): seed `snek-mir`, build and upload the 4 platform LLVM 23 + Binaryen 133 bundles, pin `[tools.hosts]` and flip `mir-url` to `https://snek.kixel.me/mir` in root `snek.toml`.
   8. [`live-install-check-ci.md`](/quest/m22/live-install-check-ci.md) (`[S]`): add `.github/workflows/install-check.yml` verifying live user installs across `install.sh`, `install.ps1`, `brew`, `apt`, `dnf`, `mise`, and Windows `.zip`.
 - **Wave 3 (launch `snek-v0.4.0` and publish website downloads):**

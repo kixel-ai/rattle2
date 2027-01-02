@@ -281,10 +281,26 @@ pub fn limited(
     program: impl AsRef<OsStr>,
     more: &BTreeMap<String, String>,
 ) -> Command {
-    let mut command = command(environment, OsStr::new("sh"), more);
+    limited_seconds(environment, program, more, MOST_CPU)
+}
+
+/// Like [`limited`], with an explicit soft CPU time limit in seconds.
+pub(crate) fn limited_seconds(
+    environment: &Environment,
+    program: impl AsRef<OsStr>,
+    more: &BTreeMap<String, String>,
+    seconds: u32,
+) -> Command {
+    use std::os::unix::process::CommandExt;
+
+    let mut command = command(environment, program.as_ref(), more);
+    let limit = libc::rlim_t::from(seconds);
     // Only the soft limit, as the hard one sends SIGKILL, which is also what a host without memory does.
-    let script = format!("ulimit -S -t {MOST_CPU} && exec \"$@\"");
-    command.args(["-c", &script, "sh"]).arg(program);
+    // SAFETY: `limit_cpu_soft` performs only async-signal-safe `getrlimit`/`setrlimit` syscalls
+    // with no heap allocations or locks between `fork` and `exec`.
+    unsafe {
+        command.pre_exec(move || crate::unix::limit_cpu_soft(limit));
+    }
     command
 }
 

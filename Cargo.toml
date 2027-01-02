@@ -126,6 +126,21 @@ opt-level = 3
 [profile.dev.package.serde_json]
 opt-level = 3
 
+[profile.dev.package.toml]
+opt-level = 3
+
+[profile.dev.package.toml_parser]
+opt-level = 3
+
+[profile.dev.package.toml_datetime]
+opt-level = 3
+
+[profile.dev.package.serde_spanned]
+opt-level = 3
+
+[profile.dev.package.winnow]
+opt-level = 3
+
 # Model tests search every schedule with `klaw`, so optimize it in dev builds.
 [profile.dev.package.klaw]
 opt-level = 3
@@ -184,4 +199,19 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.sha2]
+opt-level = 3
+
+[profile.release.package.toml]
+opt-level = 3
+
+[profile.release.package.toml_parser]
+opt-level = 3
+
+[profile.release.package.toml_datetime]
+opt-level = 3
+
+[profile.release.package.serde_spanned]
+opt-level = 3
+
+[profile.release.package.winnow]
 opt-level = 3

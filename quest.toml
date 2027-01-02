@@ -154,6 +154,7 @@ inputs = [
   "mir2llvm/src/**",
   "mir2llvm/web.mjs",
   "mir2rs-rt/src/**",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/fmt.nix",
   "rattle-ir/fixtures/Cargo.toml",
@@ -746,6 +747,7 @@ paths = [
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
   "mir2rs-rt/src/wasm.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
@@ -808,6 +810,7 @@ paths = [
   "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/rattle-root.nix",
   "nix/shells/default.nix",
@@ -869,6 +872,7 @@ paths = [
   "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/pythons.nix",
   "nix/rattle-root.nix",
@@ -1053,6 +1057,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "mir2rs-rt/src/**",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "parity/*",
   "parity/src/**",
@@ -1072,6 +1077,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "mir2rs-rt/src/**",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "parity/*",
   "parity/src/**",
@@ -1117,6 +1123,7 @@ paths = [
   "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
@@ -1205,6 +1212,7 @@ paths = [
   "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",
@@ -2042,21 +2050,12 @@ set -euo pipefail
 export SNEK_BIN="$PWD/.tmp/targets/setup/debug/snek"
 out=$(mktemp -d .tmp/emit.XXXXXX)
 trap 'rm -rf "$out"' EXIT
-export out
-workers=${SNEK_JOBS:-$(nproc)}
-if [ -z "${SNEK_JOBS:-}" ]; then
-  for cap in "${QUEST_WORKERS:-}" "${CARGO_BUILD_JOBS:-}" 16; do
-    if [ -n "$cap" ] && [ "$cap" -lt "$workers" ]; then workers=$cap; fi
-  done
-fi
-case "$workers" in
-  ''|*[!0-9]*|0) echo "invalid worker count: $workers" >&2; exit 2 ;;
-esac
-git grep --untracked -lz '^\[rs\]' -- 'rattle/**/snek.toml' |
-  xargs -0 -r -P "$workers" -n 1 bash -c '
-    it=${1#rattle/}
-    rattle/snek.sh rs emit "${it%/snek.toml}" --out "$out/${it%/snek.toml}" || { echo "mir2rs refuses $1" >&2; exit 1; }
-  ' _
+crates=()
+while IFS= read -r -d '' file; do
+  it=${file#rattle/}
+  crates+=("${it%/snek.toml}")
+done < <(git grep --untracked -lz '^\[rs\]' -- 'rattle/**/snek.toml')
+rattle/snek.sh rs emit --out "$out" "${crates[@]}"
 '''
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
@@ -2098,6 +2097,7 @@ paths = [
   "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "rattle/snek_toml/mir/**",
   "record/marks/src/**",
@@ -2483,6 +2483,7 @@ paths = [
   "mir2rs-rt/src/guard.rs",
   "mir2rs-rt/src/rt.rs",
   "mir2rs-rt/src/simd.rs",
+  "mir2rs/build.rs",
   "mir2rs/src/**",
   "nix/shells/default.nix",
   "nix/shells/llvm.nix",

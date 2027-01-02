@@ -107,13 +107,22 @@ fn setup_names_every_program_that_is_missing() {
     let bin = folder.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let refused = |is_proving| {
-        check_programs(&pins, is_proving, bin.as_os_str())
-            .err()
-            .map(|it| it.to_string())
-            .unwrap_or_default()
+        check_programs_for(
+            &pins,
+            is_proving,
+            bin.as_os_str(),
+            RunnerHost::NativeX64,
+            ToolsSupply::PathOnly,
+            None,
+            None,
+        )
+        .err()
+        .map(|it| it.to_string())
+        .unwrap_or_default()
     };
     let named = |said: &str| ["`curl`,", "`git`,", "`cc`,"].map(|it| said.contains(it));
     assert_eq!(named(&refused(true)), [true, true, true]);
+    assert!(refused(true).contains("native (verified) runner"));
     assert!(refused(true).contains("build-essential"));
     // Only the native runner needs a C compiler.
     assert_eq!(named(&refused(false)), [true, true, false]);
@@ -136,7 +145,182 @@ fn setup_names_every_program_that_is_missing() {
     // What is here is neither downloaded nor cloned again.
     fs::create_dir_all(&pins.stdlib).unwrap();
     fs::create_dir_all(&pins.checkout).unwrap();
-    check_programs(&pins, false, OsStr::new("")).unwrap();
+    check_programs_for(
+        &pins,
+        false,
+        OsStr::new(""),
+        RunnerHost::NativeX64,
+        ToolsSupply::PathOnly,
+        None,
+        None,
+    )
+    .unwrap();
+}
+
+#[cfg(all(unix, feature = "llvm"))]
+#[test]
+fn hosted_linux_arm64_checks_llvm_tools_not_cc() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, pins) = bundled(folder.path(), "compiler");
+    let bin = folder.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+
+    let run = |is_proving, supply, plain: Option<&OsStr>| {
+        check_programs_for(
+            &pins,
+            is_proving,
+            bin.as_os_str(),
+            RunnerHost::HostedLinuxArm64,
+            supply,
+            plain,
+            None,
+        )
+        .err()
+        .map(|it| it.to_string())
+        .unwrap_or_default()
+    };
+
+    // Without LLVM tools, ARM64 names each hosted_llvm tool and "hosted (unproved) runner", never `cc`.
+    let err = run(true, ToolsSupply::PathOnly, None);
+    for tool in [
+        "`curl`,",
+        "`git`,",
+        "`clang`,",
+        "`opt`,",
+        "`llvm-link`,",
+        "`llc`,",
+    ] {
+        assert!(err.contains(tool), "missing {tool} in:\n{err}");
+    }
+    assert!(err.contains("hosted (unproved) runner"), "{err}");
+    assert!(!err.contains("`cc`"), "ARM64 must not ask for cc:\n{err}");
+    assert!(
+        !err.contains("macOS SDK"),
+        "Linux ARM64 must not ask for macOS SDK:\n{err}"
+    );
+
+    // `cc` alone does not satisfy ARM64; curl + git without LLVM still fails.
+    for name in ["curl", "git", "cc"] {
+        crate::stub::install(&bin.join(name), "exit 0\n").unwrap();
+    }
+    assert_eq!(run(false, ToolsSupply::PathOnly, None), "");
+    let err = run(true, ToolsSupply::PathOnly, None);
+    assert!(err.contains("`clang`,"), "{err}");
+
+    // Negative control: wrong LLVM major version or Apple clang must be rejected.
+    crate::stub::install(&bin.join("clang"), "echo 'Apple clang version 23.0.0'\n").unwrap();
+    for tool in ["opt", "llvm-link", "llc"] {
+        crate::stub::install(&bin.join(tool), "echo 'LLVM version 22.1.0'\n").unwrap();
+    }
+    let err = run(true, ToolsSupply::PathOnly, None);
+    for tool in ["`clang`,", "`opt`,", "`llvm-link`,", "`llc`,"] {
+        assert!(
+            err.contains(tool),
+            "expected wrong-version rejection for {tool}:\n{err}"
+        );
+    }
+    assert!(err.contains("unsupported version"), "{err}");
+
+    // Valid LLVM 23 tools pass even after removing `cc`.
+    fs::remove_file(bin.join("cc")).unwrap();
+    crate::stub::install(&bin.join("clang"), "echo 'clang version 23.1.6'\n").unwrap();
+    for tool in ["opt", "llvm-link", "llc"] {
+        crate::stub::install(&bin.join(tool), "echo 'LLVM version 23.1.6'\n").unwrap();
+    }
+    assert_eq!(run(true, ToolsSupply::PathOnly, None), "");
+
+    // Negative control: bad MIR2LLVM_CLANG is rejected; valid LLVM 23 MIR2LLVM_CLANG passes.
+    let bad_plain = folder.path().join("bad-clang");
+    crate::stub::install(&bad_plain, "echo 'clang version 18.1.3'\n").unwrap();
+    let err = run(true, ToolsSupply::PathOnly, Some(bad_plain.as_os_str()));
+    assert!(err.contains("MIR2LLVM_CLANG"), "{err}");
+    let good_plain = folder.path().join("good-clang");
+    crate::stub::install(&good_plain, "echo 'clang version 23.1.6'\n").unwrap();
+    assert_eq!(
+        run(true, ToolsSupply::PathOnly, Some(good_plain.as_os_str())),
+        ""
+    );
+
+    // With a downloadable or cached bundle, missing LLVM tools on PATH are allowed
+    // (Downloadable requires curl when tools are missing; Cached does not).
+    for tool in ["clang", "opt", "llvm-link", "llc"] {
+        fs::remove_file(bin.join(tool)).unwrap();
+    }
+    fs::create_dir_all(&pins.stdlib).unwrap();
+    fs::create_dir_all(&pins.checkout).unwrap();
+    assert_eq!(run(true, ToolsSupply::Downloadable, None), "");
+    fs::remove_file(bin.join("curl")).unwrap();
+    let err = run(true, ToolsSupply::Downloadable, None);
+    assert!(err.contains("`curl`,"), "{err}");
+    assert_eq!(run(true, ToolsSupply::Cached, None), "");
+}
+
+#[cfg(all(unix, feature = "llvm"))]
+#[test]
+fn hosted_mac_arm64_checks_llvm_and_macos_sdk() {
+    let folder = tempfile::tempdir().unwrap();
+    let (_, pins) = bundled(folder.path(), "compiler");
+    fs::create_dir_all(&pins.stdlib).unwrap();
+    fs::create_dir_all(&pins.checkout).unwrap();
+    let bin = folder.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    crate::stub::install(&bin.join("git"), "exit 0\n").unwrap();
+    crate::stub::install(&bin.join("clang"), "echo 'clang version 23.1.6'\n").unwrap();
+    for tool in ["opt", "llvm-link", "llc"] {
+        crate::stub::install(&bin.join(tool), "echo 'LLVM version 23.1.6'\n").unwrap();
+    }
+
+    let run = |is_proving, sdkroot: Option<&OsStr>| {
+        check_programs_for(
+            &pins,
+            is_proving,
+            bin.as_os_str(),
+            RunnerHost::HostedMacArm64,
+            ToolsSupply::PathOnly,
+            None,
+            sdkroot,
+        )
+        .err()
+        .map(|it| it.to_string())
+        .unwrap_or_default()
+    };
+
+    // Missing both SDKROOT and xcrun fails with SDK diagnostic and "hosted (unproved) runner".
+    let err = run(true, None);
+    assert!(err.contains("macOS SDK"), "{err}");
+    assert!(err.contains("xcode-select --install"), "{err}");
+    assert!(err.contains("hosted (unproved) runner"), "{err}");
+    assert!(!err.contains("`cc`"), "{err}");
+    assert_eq!(run(false, None), "");
+
+    // Negative controls: failing xcrun or nonexistent SDK path are rejected.
+    crate::stub::install(&bin.join("xcrun"), "exit 1\n").unwrap();
+    assert!(run(true, None).contains("macOS SDK"));
+
+    let missing_sdk = folder.path().join("no-such-sdk");
+    crate::stub::install(
+        &bin.join("xcrun"),
+        &format!("echo '{}'\n", missing_sdk.display()),
+    )
+    .unwrap();
+    assert!(run(true, None).contains("macOS SDK"));
+    assert!(run(true, Some(missing_sdk.as_os_str())).contains("macOS SDK"));
+
+    // Positive checks: valid SDK via xcrun or via SDKROOT passes.
+    let real_sdk = folder.path().join("MacOSX.sdk");
+    fs::create_dir(&real_sdk).unwrap();
+    crate::stub::install(
+        &bin.join("xcrun"),
+        &format!("echo '{}'\n", real_sdk.display()),
+    )
+    .unwrap();
+    assert_eq!(run(true, None), "");
+
+    // Negative control: invalid non-empty SDKROOT must fail closed even when xcrun succeeds.
+    assert!(run(true, Some(missing_sdk.as_os_str())).contains("macOS SDK"));
+
+    fs::remove_file(bin.join("xcrun")).unwrap();
+    assert_eq!(run(true, Some(real_sdk.as_os_str())), "");
 }
 
 #[test]

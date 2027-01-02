@@ -84,6 +84,26 @@ impl Extras {
                     });
                 }
             }
+            for (key, meta) in files(&runners, ".installed")? {
+                let path = runners.join(format!("{key}.installed"));
+                let target = fs::read_to_string(&path).ok().and_then(|it| {
+                    it.split_whitespace()
+                        .last()
+                        .and_then(|s| s.parse::<Digest>().ok())
+                });
+                let version = Version::of(&meta)?;
+                let used = target
+                    .and_then(|it| Version::read(&runners.join(it.to_string())).ok().flatten())
+                    .map_or(version.at, |it| it.at);
+                if is_old(used, limits, now) {
+                    scan.files.push(Candidate {
+                        path,
+                        version,
+                        pin: target.or(Some(key)),
+                        count: true,
+                    });
+                }
+            }
             for (key, meta) in files(&runners, "")? {
                 if meta.is_dir() && is_old(meta.modified()?, limits, now) {
                     scan.dirs.push(Candidate {

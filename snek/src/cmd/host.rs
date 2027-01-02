@@ -32,16 +32,26 @@ pub(crate) fn toolchain(selection: Selection) -> Result<ExitCode> {
     let store = Store::open(&cache()?, SystemTime::now())?;
     let path = std::env::var_os("PATH").unwrap_or_default();
     let is_installing = !selection.unsafe_rust_runner && selection.runner.is_none();
-    let is_proving = is_installing && runner::is_missing(&pins, &store)?;
-    toolchain::check_programs(&pins, is_proving, &path)?;
+    let is_proving = is_installing && runner::is_missing(&pins, &store, &root)?;
+    #[cfg(feature = "llvm")]
+    let supply = if !crate::is_native() && is_proving {
+        tools_bundle::ToolsBundle::of(Some(&root), cache()?).supply()
+    } else {
+        toolchain::ToolsSupply::PathOnly
+    };
+    #[cfg(not(feature = "llvm"))]
+    let supply = toolchain::ToolsSupply::PathOnly;
+    toolchain::check_programs(&pins, is_proving, &path, supply)?;
     toolchain::fetch(&pins, &store)?;
     if is_installing {
-        runner::install(&pins, &store)?;
+        runner::install(&pins, &store, &root)?;
     }
     if let Some(warning) = selection.unverified() {
         eprintln!("{warning}");
     }
-    if cfg!(target_os = "macos") && !has_sdk("xcrun") {
+    if cfg!(target_os = "macos")
+        && !toolchain::has_macos_sdk(&path, std::env::var_os("SDKROOT").as_deref())
+    {
         eprintln!(
             "note: this Mac has no macOS SDK, which `snek prove --executable` and `--tests` link with. Run `xcode-select --install` first"
         );
@@ -65,14 +75,6 @@ pub(crate) fn tools() -> Result<()> {
         bin.display()
     );
     Ok(())
-}
-
-/// Whether this `xcrun` finds the SDK. Proofs need none.
-fn has_sdk(xcrun: &str) -> bool {
-    let found = std::process::Command::new(xcrun)
-        .arg("--show-sdk-path")
-        .output();
-    found.is_ok_and(|it| it.status.success())
 }
 
 /// The checkout can be newer than either the ARM64 bundle or SNEK_BIN.

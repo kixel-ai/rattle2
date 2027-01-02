@@ -309,3 +309,35 @@ fn the_run_that_comes_second_can_delete_its_copy() {
     fs::remove_dir_all(&second).unwrap();
     crate::store::thaw(&to).unwrap();
 }
+
+#[test]
+fn supply_is_read_only_and_classifies_cache_state() {
+    use crate::toolchain::ToolsSupply;
+    let folder = tempfile::tempdir().unwrap();
+    let cache = folder.path().join("cache");
+    let sha256 = Digest::of(b"pinned-tools");
+
+    let unpinned = ToolsBundle {
+        pin: Err("no bundle".to_owned()),
+        cache: cache.clone(),
+        is_offline: false,
+        lease: Mutex::new(None),
+    };
+    assert_eq!(unpinned.supply(), ToolsSupply::PathOnly);
+    assert_eq!(unpinned.pinned_digest(), None);
+
+    let online = bundle(&cache, sha256, "https://example.invalid", false);
+    assert_eq!(online.pinned_digest(), Some(sha256));
+    assert_eq!(online.supply(), ToolsSupply::Downloadable);
+
+    let offline = bundle(&cache, sha256, "https://example.invalid", true);
+    assert_eq!(offline.supply(), ToolsSupply::PathOnly);
+    // Read-only classification must never create the cache dir, opening lock, or orphaned .used stamps.
+    assert!(!cache.exists());
+
+    fs::create_dir_all(cache.join("tools").join(sha256.to_string())).unwrap();
+    assert_eq!(online.supply(), ToolsSupply::Cached);
+    assert_eq!(offline.supply(), ToolsSupply::Cached);
+    assert!(!cache.join("tools").join(format!("{sha256}.used")).exists());
+    assert!(!cache.join("opening").exists());
+}

@@ -220,6 +220,9 @@ pub(crate) const fn use_hosted() -> bool {
     !crate::is_native()
 }
 
+/// LLVM tools that a non-LTO hosted build (such as the ARM64 runner) invokes on `PATH`.
+pub(crate) const RUNNER_TOOLS: [&str; 4] = ["clang", "opt", "llvm-link", "llc"];
+
 /// What a hosted build runs. Its `clang` also compiles C for this host, and links it.
 fn needs(target: NativeTarget, lto: Lto) -> Vec<&'static str> {
     let linker = match lto {
@@ -227,8 +230,26 @@ fn needs(target: NativeTarget, lto: Lto) -> Vec<&'static str> {
         Lto::Thin if target.is_apple() || target.is_windows() => Some("llvm-lto2"),
         Lto::Thin => Some("ld.lld"),
     };
-    let all = [tools::PLAIN_CLANG, "clang", "opt", "llvm-link", "llc"];
-    all.into_iter().chain(linker).collect()
+    [tools::PLAIN_CLANG]
+        .into_iter()
+        .chain(RUNNER_TOOLS)
+        .chain(linker)
+        .collect()
+}
+
+/// Command to compile a hosted C source for the target's baseline processor.
+fn compile_c_command(
+    target: NativeTarget,
+    source: &Path,
+    object: &Path,
+) -> Result<std::process::Command> {
+    let mut clang = tools::clang(target).map_err(anyhow::Error::msg)?;
+    clang.args([
+        "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
+    ]);
+    clang.args(hosted::baseline_flags(target));
+    clang.arg(source).arg("-o").arg(object);
+    Ok(clang)
 }
 
 /// Says what a Linux host lacks if `clang` can't find what comes with a compiler there, which no bundle has.
@@ -321,14 +342,41 @@ impl Builder {
         Ok(self.tools.selected_digest().unwrap_or(probed))
     }
 
+    /// The pinned tools-bundle digest configured for this host, if any, without activating it.
+    pub(crate) fn pinned_bundle_digest(&self) -> Option<Digest> {
+        self.tools.pinned_digest()
+    }
+
+    /// The tools-bundle digest if this builder activated the pinned bundle.
+    pub(crate) fn selected_bundle_digest(&self) -> Option<Digest> {
+        self.tools.selected_digest()
+    }
+
+    /// Fingerprint host LLVM tools already on `PATH` without downloading or activating
+    /// `ToolsBundle`. Returns `None` if any required tool is missing, fails, or is an
+    /// unsupported version.
+    pub(crate) fn path_versions(&self, lto: Lto) -> Option<Digest> {
+        let names = needs(self.target, lto);
+        for &name in &names {
+            if tools::probe(name, None).is_err() {
+                return None;
+            }
+        }
+        self.hash_tool_versions(&names).ok()
+    }
+
     fn probe(&self, lto: Lto) -> Result<Digest> {
         let names = needs(self.target, lto);
         self.tools.ready(&names)?;
         if let Some(digest) = self.tools.selected_digest() {
             return Ok(digest);
         }
+        self.hash_tool_versions(&names)
+    }
+
+    fn hash_tool_versions(&self, names: &[&str]) -> Result<Digest> {
         let mut parts = Vec::new();
-        for name in names {
+        for &name in names {
             let mut command = if name == tools::PLAIN_CLANG {
                 tools::plain_clang(self.target)
             } else {
@@ -470,11 +518,7 @@ impl Builder {
             .map_err(|it| anyhow::anyhow!(it))?;
         let compile_c = |source: &Path| -> Result<PathBuf> {
             let object = source.with_extension("o");
-            let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
-            clang.args([
-                "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread",
-            ]);
-            clang.arg(source).arg("-o").arg(&object);
+            let mut clang = compile_c_command(self.target, source, &object)?;
             tools::run_within(&mut clang, LIMIT).map_err(|it| with_hint(self.target, it))?;
             Ok(object)
         };

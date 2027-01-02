@@ -61,7 +61,11 @@ Standalone hosted executables may opt into a mimalloc object or a Rattle
 [`mir2llvm::library`](../mir2llvm/src/library.rs) have no allocator option and
 continue to use the host `malloc` ABI. A custom allocator cannot be combined
 with `--asan`. The allocator choice and ThinLTO mode are part of `snek`'s
-hosted executable cache key. Independently of `hosted::Allocator`, single-program
+hosted executable cache key. Custom allocator objects may register pre-`main`
+constructors (such as `mimalloc`'s `.init_array` initialization), which execute
+before `hosted.c`'s CPU-feature check in `main`; compile any custom allocator
+object for the target's baseline processor so it cannot trap with `SIGILL`
+before that check runs. Independently of `hosted::Allocator`, single-program
 hosted builds run a program's custom Rattle `#[global_allocator]`
 (`global::extern-*`) as normal lowered code on top of the underlying `HeapOp`
 runtime (`Program::join` still refuses joining programs with custom heaps;

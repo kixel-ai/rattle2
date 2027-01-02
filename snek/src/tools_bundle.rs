@@ -48,6 +48,30 @@ impl ToolsBundle {
         }
     }
 
+    /// The pinned bundle digest for this host, if configured, without activating or downloading.
+    pub(crate) fn pinned_digest(&self) -> Option<snek::Digest> {
+        self.pin.as_ref().ok().map(|pin| pin.sha256)
+    }
+
+    /// Reports how this bundle can supply LLVM without opening `Store` or writing `.used` stamps.
+    pub(crate) fn supply(&self) -> crate::toolchain::ToolsSupply {
+        let Ok(pin) = &self.pin else {
+            return crate::toolchain::ToolsSupply::PathOnly;
+        };
+        if self
+            .cache
+            .join("tools")
+            .join(pin.sha256.to_string())
+            .is_dir()
+        {
+            crate::toolchain::ToolsSupply::Cached
+        } else if !self.is_offline {
+            crate::toolchain::ToolsSupply::Downloadable
+        } else {
+            crate::toolchain::ToolsSupply::PathOnly
+        }
+    }
+
     /// Has this process run these programs of `mir2llvm::tools`: those on `PATH` if all are the tested versions, or else all of
     /// the bundle, which this gets if it isn't here.
     pub fn ready(&self, needs: &[&str]) -> Result<()> {

@@ -264,33 +264,34 @@ fn a_foreign_declaration_can_not_be_hidden() {
 #[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
 fn a_hosted_program_stays_conditional_after_removing_the_last_extern() {
     let world = World::new(TWO);
-    fs::write(world.disk.path().join("top/list.axioms"), b"").unwrap();
-    let digest = world.host.store.add_bytes(b"").unwrap();
-    let (plan, asks) = world.plan(
-        &world.crates(2),
-        &Mode::HostedLinked {
-            executable: None,
-            committed: ("list.axioms".into(), Some(digest)),
-        },
-    );
-    let (said, passed) = world.says(&plan, &asks, Action::Prove);
-    assert!(passed, "{said:?}");
-    if crate::is_native() {
-        assert_eq!(said, Verdict::Wrong);
-    } else {
-        assert_eq!(said, Verdict::Conditional(vec![], None));
-        let old = b"axiom top::gone\n";
-        fs::write(world.disk.path().join("top/list.axioms"), old).unwrap();
-        let digest = world.host.store.add_bytes(old).unwrap();
+    // There is no verdict sidecar. Only an explicitly empty committed list agrees.
+    for list in [None, Some(""), Some("axiom top::gone\n")] {
+        let digest = list.map(|text| {
+            fs::write(world.disk.path().join("top/list.axioms"), text).unwrap();
+            world.host.store.add_bytes(text.as_bytes()).unwrap()
+        });
         let (plan, asks) = world.plan(
             &world.crates(2),
             &Mode::HostedLinked {
                 executable: None,
-                committed: ("list.axioms".into(), Some(digest)),
+                committed: ("list.axioms".into(), digest),
             },
         );
         let (said, passed) = world.says(&plan, &asks, Action::Prove);
-        assert!(!passed && matches!(said, Verdict::Failed(..)), "{said:?}");
+        if list != Some("") {
+            let comparison = plan
+                .steps()
+                .position(|(_, step)| step.kind == Kind::Axioms)
+                .unwrap();
+            assert!(!passed, "{list:?}: {said:?}");
+            assert_eq!(said, Verdict::Failed(vec![comparison], vec![]));
+        } else if crate::is_native() {
+            assert!(passed);
+            assert_eq!(said, Verdict::Wrong);
+        } else {
+            assert!(passed);
+            assert_eq!(said, Verdict::Conditional(vec![], None));
+        }
     }
 }
 

@@ -163,13 +163,18 @@ impl Job {
         let committed = String::from_utf8(committed.clone()).map_err(|_| String::from("axiom path isn't UTF-8"))?;
         safe_path(&committed)?;
         let committed_path = format!("{root}/{committed}");
-        let expected = match fs::read_to_string(&committed_path) {
-            Ok(it) => it.split_inclusive('\n').filter(|it| !it.starts_with("    // Why: ")).collect::<String>(),
-            Err(it) if it.kind() == std::io::ErrorKind::NotFound => String::new(),
+        let (present, expected) = match fs::read_to_string(&committed_path) {
+            Ok(it) => (true, it.split_inclusive('\n').filter(|it| !it.starts_with("    // Why: ")).collect::<String>()),
+            Err(it) if it.kind() == std::io::ErrorKind::NotFound => {
+                let text = format!("error: the committed axiom list {committed} is missing\n");
+                errors.write_all(text.as_bytes()).map_err(|it| format!("can't write axiom diagnostics: {it}"))?;
+                (false, String::new())
+            }
             Err(it) => return Err(format!("can't read {committed_path}: {it}")),
         };
         if listed == expected {
-            return Ok(Done { status: 0, outputs: Vec::new(), kept: None, text: Vec::new() });
+            let status = if present { 0 } else { 1 };
+            return Ok(Done { status, outputs: Vec::new(), kept: None, text: Vec::new() });
         }
         let mut text = format!("error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, and test it\n --> {committed}:1:1\n");
         let expected: BTreeSet<_> = expected.lines().collect();

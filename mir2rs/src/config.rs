@@ -111,7 +111,14 @@ pub fn build() -> ExitCode {
             _ => Goal::Speed,
         };
         let out = PathBuf::from(variable("OUT_DIR")?);
-        let names = write_crate_cached(&folder, committed, &out, goal, None, cache::root().as_deref())?;
+        let names = write_crate_cached(
+            &folder,
+            committed,
+            &out,
+            goal,
+            None,
+            cache::root().as_deref(),
+        )?;
         // Cargo reuses OUT_DIR, and snek checks the entire directory against the translation.
         let failed = |error| format!("can't read {}: {error}", out.display());
         for entry in std::fs::read_dir(&out).map_err(failed)? {
@@ -248,7 +255,8 @@ fn source_paths(folder: &Path) -> Result<Vec<PathBuf>> {
     // is on disk now so adding a module or proof invalidates the build.
     let local = workspace.local_chain(folder)?;
     for crate_folder in local {
-        let mut of_program: Option<BTreeSet<PathBuf>> = (crate_folder == folder).then(BTreeSet::new);
+        let mut of_program: Option<BTreeSet<PathBuf>> =
+            (crate_folder == folder).then(BTreeSet::new);
         for part in ["src", "specs", "lemmas", "proofs"] {
             let dir = crate_folder.join(part);
             if dir.try_exists().map_err(|error| error.to_string())? {
@@ -314,12 +322,7 @@ impl WorkspaceManifests {
         Ok(walk.found)
     }
 
-    fn walk_chain(
-        &mut self,
-        folder: &Path,
-        include_program: bool,
-        walk: &mut Walk,
-    ) -> Result<()> {
+    fn walk_chain(&mut self, folder: &Path, include_program: bool, walk: &mut Walk) -> Result<()> {
         let own = relative_crate(folder, &self.repository, &self.repository)?;
         if !walk.active.insert(own.clone()) {
             return Err(format!("dependency cycle through `{own}`"));
@@ -418,9 +421,7 @@ fn check_new_sources(
         let name = format!("{name}/{}", own.to_string_lossy());
         if entry.file_type().map_err(failed)?.is_dir() {
             check_new_sources(crate_folder, &path, &name, listed, read_files, of_program)?;
-        } else if is_rattle_part(&name)
-            && !listed.contains(&path)
-            && !modules::is_for_tests(&name)
+        } else if is_rattle_part(&name) && !listed.contains(&path) && !modules::is_for_tests(&name)
         {
             let program_only = match of_program {
                 Some(set) => set,
@@ -581,7 +582,15 @@ pub const MAP: &str = "mir.map";
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
     let committed = proof::commit(folder)?;
     source_paths(folder)?;
-    write_crate_cached(folder, committed, out, goal, exports, cache::root().as_deref()).map(|_| ())
+    write_crate_cached(
+        folder,
+        committed,
+        out,
+        goal,
+        exports,
+        cache::root().as_deref(),
+    )
+    .map(|_| ())
 }
 
 /// What else decides whether a crate has a translation, matching `snek/src/rs.rs::trusted`.

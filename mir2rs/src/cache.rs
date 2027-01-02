@@ -13,9 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 const SUMS: &str = "sums";
-pub(crate) const EXPECTED_FILES: [&str; 6] = [
-    "api.rs", "lib.rs", "mir.rs", "mir.map", "rt.rs", "simd.rs",
-];
+pub(crate) const EXPECTED_FILES: [&str; 6] =
+    ["api.rs", "lib.rs", "mir.rs", "mir.map", "rt.rs", "simd.rs"];
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 

@@ -706,7 +706,12 @@ fn build_native(
     let mut unique_targets = BTreeMap::new();
     for (kind, targets) in wanted.values() {
         let glue = format!("{name}_{}", kind.suffix);
-        crate::c::validate_programs(manifest, std::slice::from_ref(&glue), kind.python, kind.node)?;
+        crate::c::validate_programs(
+            manifest,
+            std::slice::from_ref(&glue),
+            kind.python,
+            kind.node,
+        )?;
         unique_glues.insert(glue.clone());
         for &target_name in targets {
             let target = NativeTarget::named(target_name).map_err(|it| anyhow!(it))?;
@@ -719,8 +724,8 @@ fn build_native(
         // Stage and verify freshness of all glue crates once instead of per (kind, target) build.
         crate::glue::stage_for_names(repo, manifest, &glue_list)?;
         crate::ensure_named_fresh(repo, manifest, &glue_list)?;
-        let model_only = rattle_lower::library::config::model_only_in(&repo.root)
-            .map_err(|it| anyhow!(it))?;
+        let model_only =
+            rattle_lower::library::config::model_only_in(&repo.root).map_err(|it| anyhow!(it))?;
         let loaded_workers = crate::jobs::bounded(glue_list.len())?.min(glue_list.len());
         let next_glue = AtomicUsize::new(0);
         let loaded_map: Mutex<BTreeMap<String, crate::c::LoadedCrate>> =

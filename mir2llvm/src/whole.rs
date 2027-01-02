@@ -269,8 +269,8 @@ fn resolved(
                         };
                         let mut command = tools::command("llvm-lto2");
                         command.current_dir(folder).args(["dump-symtab", name]);
-                        let result =
-                            run_within(&mut command, limit).map(|out| (name.clone(), symbols(&out)));
+                        let result = run_within(&mut command, limit)
+                            .map(|out| (name.clone(), symbols(&out)));
                         has_failed.fetch_or(result.is_err(), Ordering::Relaxed);
                         done.lock()
                             .unwrap_or_else(|it| it.into_inner())

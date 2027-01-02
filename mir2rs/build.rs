@@ -24,7 +24,9 @@ fn main() -> io::Result<()> {
     // sibling crate directories do not exist; emit an empty digest so caching fails closed.
     let in_workspace = ["mir2rs", "rattle-ir", "rattle-lower", "snek-manifest"]
         .iter()
-        .all(|name| root.join(name).join("Cargo.toml").is_file() && root.join(name).join("src").is_dir());
+        .all(|name| {
+            root.join(name).join("Cargo.toml").is_file() && root.join(name).join("src").is_dir()
+        });
     if !in_workspace {
         println!("cargo::rustc-env=MIR2RS_TRANSLATOR_DIGEST=");
         return Ok(());

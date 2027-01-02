@@ -381,7 +381,8 @@ fn emit_many(
         .join(" ");
     let workers = crate::jobs::workers(16)?.min(resolved.len().max(1));
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<(usize, Result<PathBuf>)>> = Mutex::new(Vec::with_capacity(resolved.len()));
+    let results: Mutex<Vec<(usize, Result<PathBuf>)>> =
+        Mutex::new(Vec::with_capacity(resolved.len()));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             let resolved = &resolved;
@@ -693,9 +694,7 @@ fn rust_with_models(
     let files = files.map(|(name, text)| (name.to_owned(), text)).to_vec();
     // An edit meanwhile leaves it open which files these are of.
     ensure!(
-        read()? == manifest
-            && mir::committed(folder)? == mir
-            && self::trusted(folder)? == trusted,
+        read()? == manifest && mir::committed(folder)? == mir && self::trusted(folder)? == trusted,
         "{} changed meanwhile",
         folder.display()
     );

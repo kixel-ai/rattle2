@@ -720,10 +720,7 @@ fn a_test_ends_as_it_says() {
     // Direct execution via pre_exec, without wrapping the target in `sh`.
     let direct = processes.limited("true", &BTreeMap::new());
     assert!(
-        direct
-            .get_program()
-            .to_string_lossy()
-            .ends_with("true"),
+        direct.get_program().to_string_lossy().ends_with("true"),
         "expected direct exec without sh wrapper: {:?}",
         direct.get_program()
     );
@@ -741,12 +738,8 @@ fn a_test_ends_as_it_says() {
 #[test]
 fn soft_cpu_limit_delivers_sigxcpu_directly() {
     let processes = processes(&[]);
-    let mut command = super::environment::limited_seconds(
-        &processes.environment,
-        "sh",
-        &BTreeMap::new(),
-        1,
-    );
+    let mut command =
+        super::environment::limited_seconds(&processes.environment, "sh", &BTreeMap::new(), 1);
     // Burn CPU in a tight shell loop until the 1-second soft RLIMIT_CPU fires SIGXCPU.
     command.args(["-c", "while :; do :; done"]);
     let done = processes.run(command, false).unwrap();

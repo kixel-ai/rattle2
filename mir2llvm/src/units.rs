@@ -265,8 +265,17 @@ fn emit_program_with_workers(
     let counts = statement_counts(&own.program);
     let partitioned = split(&own.program, &counts, count);
     // Pre-emit small callees once across all CGUs when debug metadata is off (debug IDs are per-unit).
-    let small_cache = (!options.has_debug() && count.get() > 1)
-        .then(|| pre_emit_small(own, request, options, image, &unit_tag, &counts, max_workers));
+    let small_cache = (!options.has_debug() && count.get() > 1).then(|| {
+        pre_emit_small(
+            own,
+            request,
+            options,
+            image,
+            &unit_tag,
+            &counts,
+            max_workers,
+        )
+    });
 
     let emit_one = |index: usize, items: &[Item], emitter: &mut Emitter| -> Result<Unit> {
         let mut exports = String::new();
@@ -417,10 +426,7 @@ fn emit_program_with_workers(
                     let mut emitter = Emitter::new(own, request, options, image);
                     emitter.tag = unit_tag.clone();
                     loop {
-                        let next = indexed
-                            .lock()
-                            .unwrap_or_else(|it| it.into_inner())
-                            .next();
+                        let next = indexed.lock().unwrap_or_else(|it| it.into_inner()).next();
                         let Some((index, unit)) = next else {
                             return;
                         };

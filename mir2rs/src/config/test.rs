@@ -137,7 +137,14 @@ fn an_unlisted_source_must_match_its_folder() {
         let read_files = HashMap::new();
         let check = || {
             let mut of_program = Some(BTreeSet::new());
-            check_new_sources(root.path(), &dir, part, &listed, &read_files, &mut of_program)
+            check_new_sources(
+                root.path(),
+                &dir,
+                part,
+                &listed,
+                &read_files,
+                &mut of_program,
+            )
         };
         let (source, other) = if part == "src" {
             ("lib.rt", "Lib.antt")

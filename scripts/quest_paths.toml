@@ -169,6 +169,7 @@ files = [
   "rattle/snek_moq_c/mir/rpkg.sha256",
   "rattle/snek_moq_py/mir/rpkg.sha256",
   "rattle/spike/**",
+  "rattle/views/**",
   "rattle/wire_simd/**",
 ]
 

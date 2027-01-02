@@ -193,6 +193,8 @@ impl Emitter<'_, '_> {
         let receiver_count = usize::from(signature.receiver.is_some());
         let own_result = export.result.ty;
         let mut parameters = Vec::new();
+        let mut receiver_surface = None;
+        let mut written_parameters = Vec::new();
         // The body has names of its own, so that none of the source's can hide what it uses.
         let (mut places, mut names) = (Vec::new(), Vec::new());
         let mut has_callback = false;
@@ -217,6 +219,7 @@ impl Emitter<'_, '_> {
                     .incoming(&surface, receiver.ty, "self")
                     .map_err(|error| format!("receiver: {error}"))?,
             });
+            receiver_surface = Some(surface);
         }
         for (index, parameter) in export.parameters[receiver_count..].iter().enumerate() {
             let surface = parameter.written.clone()?;
@@ -231,6 +234,9 @@ impl Emitter<'_, '_> {
                 .as_ref()
                 .and_then(|it| it.view.as_ref())
                 .unwrap_or(&surface);
+            if !is_view {
+                written_parameters.push(written.clone());
+            }
             parameters.push(format!(
                 "{}: {}",
                 parameter.name,
@@ -305,7 +311,14 @@ impl Emitter<'_, '_> {
             true => renamed.as_ref().map(|it| it.given(&result)),
             false => None,
         };
-        let given = self.viewed(given.as_ref().unwrap_or(&result))?;
+        let mut given = self.viewed(given.as_ref().unwrap_or(&result))?;
+        if !is_view {
+            normalize_elided_output_lifetimes(
+                &mut given,
+                receiver_surface.as_ref(),
+                &written_parameters,
+            );
+        }
         let text = format!(
             "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior{ends}, whatever the arguments.{trust}\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
@@ -1300,5 +1313,212 @@ pub fn lifetimes(names: &[String]) -> String {
     match names {
         [] => String::new(),
         _ => format!("<{}>", names.join(", ")),
+    }
+}
+
+/// If Rust's lifetime elision binds every elided output lifetime to a named input lifetime
+/// (a named `&'a self` receiver or the sole named input lifetime of the parameters), write that
+/// lifetime explicitly on the return type so Rust 1.89+ `mismatched_lifetime_syntaxes` stays clean
+/// without suppressing an unknown-on-1.88 lint.
+fn normalize_elided_output_lifetimes(
+    given: &mut Surface,
+    receiver: Option<&Surface>,
+    parameters: &[Surface],
+) {
+    let Some(name) = elided_output_lifetime(receiver, parameters) else {
+        return;
+    };
+    name_elided_lifetimes(given, &name);
+}
+
+fn elided_output_lifetime(receiver: Option<&Surface>, parameters: &[Surface]) -> Option<String> {
+    if let Some(Surface::Reference { lifetime, .. }) = receiver {
+        return lifetime
+            .as_deref()
+            .filter(|it| *it != "'_")
+            .map(str::to_owned);
+    }
+    let mut slots = Vec::new();
+    if let Some(receiver) = receiver {
+        collect_input_lifetimes(receiver, &mut slots);
+    }
+    for parameter in parameters {
+        collect_input_lifetimes(parameter, &mut slots);
+    }
+    let first = slots.first()?.as_deref()?;
+    slots
+        .iter()
+        .all(|slot| slot.as_deref() == Some(first))
+        .then(|| first.to_owned())
+}
+
+fn collect_input_lifetimes(surface: &Surface, slots: &mut Vec<Option<String>>) {
+    let named = |lifetime: &Option<String>| {
+        lifetime
+            .as_deref()
+            .filter(|it| *it != "'_")
+            .map(str::to_owned)
+    };
+    match surface {
+        Surface::Reference {
+            lifetime, target, ..
+        } => {
+            slots.push(named(lifetime));
+            collect_input_lifetimes(target, slots);
+        }
+        Surface::Slice {
+            lifetime, element, ..
+        } => {
+            slots.push(named(lifetime));
+            collect_input_lifetimes(element, slots);
+        }
+        Surface::Str { lifetime } => slots.push(named(lifetime)),
+        // `is_self: true` prints as `self`/`Self` with no syntactic lifetime arguments, so its
+        // `impl` lifetimes do not contribute input lifetime slots to Rust's elision rules.
+        Surface::Named {
+            lifetimes,
+            is_self: false,
+            ..
+        } => {
+            for lifetime in lifetimes {
+                slots.push((lifetime != "'_").then(|| lifetime.clone()));
+            }
+        }
+        // A callback parameter is `&dyn Fn(...)` with an elided outer reference lifetime;
+        // its inner signature is higher-ranked and does not contribute input lifetime slots.
+        Surface::Callback(_) => slots.push(None),
+        _ => {
+            for part in surface.parts() {
+                collect_input_lifetimes(part, slots);
+            }
+        }
+    }
+}
+
+fn name_elided_lifetimes(surface: &mut Surface, name: &str) {
+    surface.visit_mut(&mut |it| match it {
+        Surface::Reference { lifetime, .. }
+        | Surface::Slice { lifetime, .. }
+        | Surface::Str { lifetime } => {
+            if lifetime.as_deref().is_none_or(|lt| lt == "'_") {
+                *lifetime = Some(name.to_owned());
+            }
+        }
+        Surface::Named {
+            lifetimes,
+            is_self: false,
+            ..
+        } => {
+            for lifetime in lifetimes {
+                if lifetime == "'_" {
+                    *lifetime = name.to_owned();
+                }
+            }
+        }
+        _ => {}
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slice(lifetime: Option<&str>) -> Surface {
+        Surface::Slice {
+            lifetime: lifetime.map(str::to_owned),
+            is_mut: false,
+            element: Box::new(Surface::Scalar("u8".into())),
+        }
+    }
+
+    fn named(name: &str, lifetimes: &[&str], is_self: bool) -> Surface {
+        Surface::Named {
+            name: name.into(),
+            lifetimes: lifetimes.iter().map(|it| (*it).to_owned()).collect(),
+            is_self,
+            path: name.into(),
+        }
+    }
+
+    fn reference(lifetime: Option<&str>, target: Surface) -> Surface {
+        Surface::Reference {
+            lifetime: lifetime.map(str::to_owned),
+            is_mut: false,
+            target: Box::new(target),
+        }
+    }
+
+    #[test]
+    fn named_single_input_lifetime_is_propagated_to_elided_outputs() {
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, None, &[slice(Some("'a"))]);
+        assert_eq!(given.rust(), "&'a [u8]");
+
+        let mut given = named("EntryRef", &["'_"], false);
+        normalize_elided_output_lifetimes(&mut given, None, &[slice(Some("'a"))]);
+        assert_eq!(given.rust(), "EntryRef<'a>");
+
+        let mut given = slice(None);
+        let param = reference(Some("'a"), named("EntryRef", &["'a"], false));
+        normalize_elided_output_lifetimes(&mut given, None, &[param]);
+        assert_eq!(given.rust(), "&'a [u8]");
+
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, None, &[slice(Some("'static"))]);
+        assert_eq!(given.rust(), "&'static [u8]");
+    }
+
+    #[test]
+    fn named_receiver_and_by_value_self_propagate_to_elided_outputs() {
+        let recv = reference(Some("'b"), named("Reader", &["'a"], true));
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, Some(&recv), &[]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        let mut given = named("EntryRef", &["'_"], false);
+        normalize_elided_output_lifetimes(&mut given, Some(&recv), &[]);
+        assert_eq!(given.rust(), "EntryRef<'b>");
+
+        let own_self = named("Own", &[], true);
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, Some(&own_self), &[slice(Some("'b"))]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        // `impl<'a> Cut<'a>` / `impl Cut<'_>`: `self`/`Self` carry no syntactic lifetime slots.
+        let cut_self = named("Cut", &["'a"], true);
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, Some(&cut_self), &[slice(Some("'b"))]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        let cut_elided = named("Cut", &["'_"], true);
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, Some(&cut_elided), &[slice(Some("'b"))]);
+        assert_eq!(given.rust(), "&'b [u8]");
+
+        let mut given = slice(None);
+        let param = reference(Some("'b"), named("Cut", &["'a"], true));
+        normalize_elided_output_lifetimes(&mut given, None, &[param]);
+        assert_eq!(given.rust(), "&'b [u8]");
+    }
+
+    #[test]
+    fn elided_or_multi_lifetime_inputs_leave_elided_outputs_unchanged() {
+        // Elided `EntryRef<'_> -> &[u8]` and `&self -> EntryRef<'_>` are clean on Rust 1.89+.
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(&mut given, None, &[named("EntryRef", &["'_"], false)]);
+        assert_eq!(given.rust(), "&[u8]");
+
+        let recv = reference(None, named("Reader", &["'a"], true));
+        let mut given = named("EntryRef", &["'_"], false);
+        normalize_elided_output_lifetimes(&mut given, Some(&recv), &[]);
+        assert_eq!(given.rust(), "EntryRef<'_>");
+
+        let mut given = slice(None);
+        normalize_elided_output_lifetimes(
+            &mut given,
+            None,
+            &[slice(Some("'a")), slice(Some("'b"))],
+        );
+        assert_eq!(given.rust(), "&[u8]");
     }
 }

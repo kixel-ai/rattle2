@@ -469,13 +469,20 @@ fn names(root: &Path, built: &Built) -> Result<()> {
     Ok(())
 }
 
-/// What [`DEBUGGER`] says where there is no GDB.
-pub const NO_DEBUGGER: &str = "no debugger";
+/// Status token emitted by `run.sh` when [`DEBUGGER`] sees that GDB is absent on the target host.
+pub const NO_DEBUGGER: &str = "no-debugger";
 
-/// Has GDB do [`DEBUGGED`] with a program.
+/// Has GDB do [`DEBUGGED`] with a program, or signals absence via `MIR2LLVM_NO_DEBUGGER` and exit 127.
 pub const DEBUGGER: &str = "\
 #!/usr/bin/env bash
-command -v gdb >/dev/null || { echo no debugger; exit 0; }
+if ! command -v gdb >/dev/null 2>&1; then
+	if [ -n \"${MIR2LLVM_NO_DEBUGGER:-}\" ]; then
+		: >\"$MIR2LLVM_NO_DEBUGGER\"
+	else
+		printf 'gdb is missing\\n' >&2
+	fi
+	exit 127
+fi
 exec gdb -nx -batch -x \"$PWD/debugger.gdb\" \"$PWD/PROGRAM\"
 ";
 

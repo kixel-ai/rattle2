@@ -1,0 +1,176 @@
+#![never_panics]
+
+mod aliases;
+
+pub use aliases::Aliases;
+
+mod decode;
+mod graph;
+mod sources;
+
+pub use graph::{Manifest, Outside};
+pub use sources::Sources;
+
+mod discovery;
+
+pub use discovery::*;
+
+mod schema;
+mod settings;
+mod validate;
+
+pub use decode::{Digest, Error};
+pub use schema::*;
+
+mod snapshot;
+
+use snapshot::Snapshot;
+use decode::bad;
+
+fn graph(op: u8, text: &str, out: &mut Vec<u8>) -> Result<(), Error> {
+    let mut fields = text.split('\0');
+    let root = Root::parse(fields.next().ok_or(bad("root", ""))?)?;
+    let mut outside = std::collections::BTreeMap::new();
+    let mut roots = None;
+    let mut brought = Vec::new();
+    if op == b'x' {
+        let selection = fields.next().ok_or(bad("roots", ""))?;
+        if selection != "*" {
+            let mut selected = Vec::new();
+            if !selection.is_empty() {
+                for name in selection.split(',') {
+                    selected.push(String::from(name));
+                }
+            }
+            roots = Some(selected);
+        }
+        let pins = Root::parse(fields.next().ok_or(bad("pins", ""))?)?;
+        for (name, from) in pins.external {
+            let entry = Entry::parse(fields.next().ok_or(bad("external", &name))?)?;
+            outside.insert(
+                name,
+                Outside {
+                    from,
+                    deps: entry.deps,
+                    model_only: entry.model_only,
+                },
+            );
+        }
+        // A blank folder separates bundled entries from repository entries.
+        loop {
+            let folder = fields.next().ok_or(bad("brought", ""))?;
+            if folder.is_empty() {
+                break;
+            }
+            let source = fields.next().ok_or(bad("entry", folder))?;
+            brought.push((String::from(folder), Entry::parse(source)?));
+        }
+    }
+    let mut entries = Vec::new();
+    while let Some(folder) = fields.next() {
+        let source = fields.next().ok_or(bad("entry", folder))?;
+        entries.push((String::from(folder), Entry::parse(source)?));
+    }
+    let manifest = Manifest::new(root, entries)?;
+    let manifest = if op == b'x' {
+        manifest.resolve(outside, brought, roots.as_deref())?
+    } else {
+        manifest
+    };
+    if op == b'x' {
+        manifest.model_only().snapshot(out);
+    }
+    for folder in manifest.entries().keys() {
+        if op == b'x' {
+            let chain = manifest.chain(folder)?;
+            for item in &chain {
+                manifest.is_model_only(item).snapshot(out);
+                manifest.is_brought(item).snapshot(out);
+            }
+            chain.snapshot(out);
+        }
+        folder.snapshot(out);
+        manifest.declared(folder)?.snapshot(out);
+        manifest.library_declared(folder)?.snapshot(out);
+        manifest
+            .settings(folder, Digest::of(b"stdlib"))?
+            .snapshot(out);
+    }
+    Ok(())
+}
+
+fn run(input: &[u8], out: &mut Vec<u8>) -> Result<(), Error> {
+    let (&op, bytes) = input.split_first().ok_or(bad("operation", ""))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| bad("utf8", ""))?;
+    match op {
+        b'r' => Root::parse(text)?.snapshot(out),
+        b'e' => Entry::parse(text)?.snapshot(out),
+        b'p' => parse(text)?.snapshot(out),
+        b'f' => Entry::parse(text)?.check_ffi()?,
+        b'g' | b'x' => graph(op, text, out)?,
+        b'h' => Root::historical(text)?.snapshot(out),
+        b'a' => {
+            let (one, rest) = text.split_once('\0').ok_or(bad("aliases", ""))?;
+            let (more, name) = rest.split_once('\0').ok_or(bad("aliases", ""))?;
+            Entry::parse(one)?
+                .aliases
+                .join(Entry::parse(more)?.aliases)?
+                .apply(name)
+                .snapshot(out);
+        }
+        b'l' => {
+            let mut fields = text.split('\0');
+            let program = fields.next().ok_or(bad("empty", ""))?;
+            let mut folders = Vec::new();
+            for arg in fields {
+                folders.push(String::from(arg));
+            }
+            check_chain(program, &folders)?;
+        }
+        b'i' => {
+            let (source, name) = text.split_once('\0').ok_or(bad("pin", ""))?;
+            String::from(Root::parse(source)?.pin(name)?).snapshot(out);
+        }
+        b't' => {
+            let (source, files) = text.split_once('\0').ok_or(bad("tree", ""))?;
+            let mut paths = Vec::new();
+            for file in files.split('\0') {
+                paths.push(String::from(file));
+            }
+            Root::parse(source)?.discover_tree(&paths)?.snapshot(out);
+        }
+        b'n' => normalize_name(text)?.snapshot(out),
+        b'c' => {
+            CratePattern::parse(text)?;
+        }
+        b'd' => Digest::parse(text)?.snapshot(out),
+        _ => return Err(bad("operation", "")),
+    }
+    Ok(())
+}
+
+pub fn replay(input: &[u8]) -> Vec<u8> {
+    let mut out = vec![1_u8];
+    if let Err(e) = run(input, &mut out) {
+        out = vec![0_u8];
+        String::from(e.kind).snapshot(&mut out);
+        e.name.snapshot(&mut out);
+    }
+    out
+}
+
+pub fn replayed(input: &[u8]) -> u64 {
+    let mut digest: u64 = 0xcbf29ce484222325;
+    for &byte in &replay(input) {
+        digest = (digest ^ byte as u64).wrapping_mul(0x100000001b3);
+    }
+    digest
+}
+
+fn main() -> u8 {
+    if replayed(b"ehosted = true") == 0 {
+        1
+    } else {
+        0
+    }
+}

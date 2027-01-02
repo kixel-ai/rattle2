@@ -39,6 +39,10 @@ shell = [
 # headroom (kixel-ai/quest docs/gate.md), keeping at least the ordinary 4 CPU / 4 GiB reservation.
 # The five FFI language/library suites fit that floor on azure-x64 (Dec 28–Jan 1, maxima
 # 3.47 CPU and 3.25 GiB over 29–30 successful gates each).
+# `prove` and `docs-status` reserve 18G (Jan 2, 2027, azure-arm, QUEST_WORKERS=16: complete cold
+# prove peaked at 15.53 GiB non-reclaimable RSS + swap, excluding reclaimable file page cache as
+# Quest's Linux sampler does; +10% headroom = 17.08 GiB -> 18G; fleet gate profiles over the last
+# 20 runs peaked at 13.99 GiB on azure-x64, 12.99 on fedora, 10.66 on desktop, 9.39 on azure-arm).
 
 # Each concurrent Cargo build owns its target directory, including its intermediates.
 # Fetch needs the FFI generator but no Rust translator. Keep it and its consumers independent of mir2rs.
@@ -401,7 +405,7 @@ run = 'SNEK_BIN="$PWD/.tmp/targets/setup/ffi/debug/snek" rattle/snek.sh upload -
 tier = "gate"
 after = ["ffi-tools"]
 cpus = 16
-memory = "45G"
+memory = "18G"
 paths = [
   ".gitattributes",
   "ffi/library.toml",
@@ -425,14 +429,12 @@ if rattle/snek.sh toolchain --can-prove; then
   # Elsewhere, an edit of one of our tools has `mir2llvm` compile it again, with the LLVM of its shell.
   if [ "$(uname -m)" = x86_64 ]; then
     rattle/snek.sh prove --check
-    rattle/snek.sh prove --tests klaw
     rattle/snek.sh prove --tests sha256
-    rattle/snek.sh prove --tests snek_json snek_toml
+    rattle/snek.sh prove --tests snek_json snek_toml snek_manifest snek_cli
   else
     nix/with-llvm.sh rattle/snek.sh prove --check
-    nix/with-llvm.sh rattle/snek.sh prove --tests klaw
     nix/with-llvm.sh rattle/snek.sh prove --tests sha256
-    nix/with-llvm.sh rattle/snek.sh prove --tests snek_json snek_toml
+    nix/with-llvm.sh rattle/snek.sh prove --tests snek_json snek_toml snek_manifest snek_cli
   fi
   # Compare the native search with the same transcript as moq_relay/tests/handoff.rs.
   handoff() {
@@ -484,12 +486,12 @@ rattle/test_runner_regressions.sh
 '''
 
 # Each `**Proven**` row in docs/*.md and rattle/**/README.md matches what `snek status --json` proves.
-# Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh`, `klaw`, or `test_runner.sh`.
+# Kept separate from `prove` so pure documentation edits do not rerun `zlib/check.sh` or `test_runner.sh`.
 # On a cold docs-only run prove --check needs the full prove reservation.
 [tests.docs-status]
 tier = "gate"
 cpus = 16
-memory = "45G"
+memory = "18G"
 after = ["prove"]
 paths = [
   "README.md",
@@ -1510,7 +1512,9 @@ paths = [
   "rattle/slab_pyraw/**",
   "rattle/slab_store/**",
   "rattle/snek_archive/**",
+  "rattle/snek_cli/**",
   "rattle/snek_json/**",
+  "rattle/snek_manifest/**",
   "rattle/snek_moq_c/**",
   "rattle/snek_moq_kt/**",
   "rattle/snek_moq_py/**",
@@ -1784,7 +1788,9 @@ paths = [
   "rattle/slab_pyraw/**",
   "rattle/slab_store/**",
   "rattle/snek_archive/**",
+  "rattle/snek_cli/**",
   "rattle/snek_json/**",
+  "rattle/snek_manifest/**",
   "rattle/snek_moq_c/**",
   "rattle/snek_moq_kt/**",
   "rattle/snek_moq_py/**",
@@ -2093,18 +2099,18 @@ paths = [
   "**/snek.toml",
   "generated/build.rs",
   "generated/lib.rs",
+  "generated/snek_manifest/**",
   "generated/snek_toml/**",
-  "mir2rs-rt/src/guard.rs",
-  "mir2rs-rt/src/rt.rs",
-  "mir2rs-rt/src/simd.rs",
+  "mir2rs-rt/src/**",
   "mir2rs/build.rs",
   "mir2rs/src/**",
+  "rattle/snek_manifest/mir/**",
   "rattle/snek_toml/mir/**",
   "record/marks/src/**",
   "record/src/**",
 ]
 after = ["mir"]
-run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/manifest-corpus" cargo test -p snek_toml --test differential manifests'
+run = 'CARGO_TARGET_DIR="$PWD/.tmp/targets/manifest-corpus" cargo test -p snek_toml -p snek_manifest --test differential manifests'
 
 # The generated crates and those that use them, on each target that `snek` has. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.

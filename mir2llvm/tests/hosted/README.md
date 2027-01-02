@@ -55,6 +55,15 @@ to use host `malloc`. Set `MIR2LLVM_TEST_ALLOCATOR` to a pinned allocator
 object when running the hosted C gate to exercise over-aligned, zeroed,
 reallocating and impossible-size allocations through that object.
 
+Single-program hosted `mir2llvm` builds also run a program's custom Rattle
+`#[global_allocator]` (`global::extern-{allocate,allocate_zeroed,reallocate,deallocate}`)
+directly, independently of `hosted::Allocator`: `rattle-lower` lowers
+`global::extern-*` as normal Rattle code while `heap::alloc::impl-Allocator-for-Heap::*`
+underneath lowers to `@mir2llvm_{allocate,allocate_zeroed,reallocate,deallocate}`
+with opaque allocator calls so `-O3` preserves `Err(AllocError)`. `Program::join`
+still refuses joining programs with custom heaps. `just llvm hosted` exercises
+live-byte tracking and deterministic OOM refusal at `-O0` and `-O3` (tested only).
+
 ## `snek` opt-in
 
 On x86-64 Linux, `snek` keeps Rattle's native executable backend as the default.

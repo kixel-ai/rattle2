@@ -79,17 +79,31 @@ fn proof_budget_for(
 /// The number of interpreter workers. With no explicit setting it never exceeds the host or
 /// the ambient share.
 pub fn workers(default: usize) -> Result<usize> {
+    Ok(workers_for(
+        explicit()?,
+        ambient("QUEST_WORKERS")?,
+        ambient("CARGO_BUILD_JOBS")?,
+        available(),
+        default,
+    ))
+}
+
+fn workers_for(
+    explicit: Option<NonZeroUsize>,
+    quest_workers: Option<usize>,
+    cargo_build_jobs: Option<usize>,
+    available: usize,
+    default: usize,
+) -> usize {
     let default = default.max(1);
-    if let Some(jobs) = explicit()? {
-        return Ok(jobs.get());
+    if let Some(jobs) = explicit {
+        return jobs.get();
     }
-    let mut result = available().min(default);
-    for name in ["QUEST_WORKERS", "CARGO_BUILD_JOBS"] {
-        if let Some(value) = ambient(name)? {
-            result = result.min(value.max(1));
-        }
+    let mut result = available.min(default);
+    for value in [quest_workers, cargo_build_jobs].into_iter().flatten() {
+        result = result.min(value.max(1));
     }
-    Ok(result.max(1))
+    result.max(1)
 }
 
 /// How many interpreters may run at once, each of which takes a core. Explicit jobs are that many, as in [`workers`], not the
@@ -140,6 +154,9 @@ const MIRI_REST_MIB: u64 = 9 * 1024;
 const MIRI_MOST: usize = 32;
 
 /// SNEK_MIRI_JOBS, or else explicit jobs, or else as many as have both a core and their memory.
+/// On hosts or cgroups with less than `MIRI_MIB + MIRI_REST_MIB` (10 GiB) available, reserves
+/// all available memory for one interpreter instead of more than the host allows, and fails below
+/// `MIRI_MIB` (1 GiB).
 #[cfg(all(unix, feature = "rs"))]
 pub fn miri() -> Result<Miri> {
     let own = setting("SNEK_MIRI_JOBS", std::env::var_os("SNEK_MIRI_JOBS"))?;
@@ -156,20 +173,30 @@ fn miri_for(
     cores: usize,
     memory: impl FnOnce() -> Result<u64>,
 ) -> Result<Miri> {
-    let interpreters = match asked {
-        Some(asked) => asked.get(),
+    let (interpreters, limit_mib) = match asked {
+        Some(asked) => (asked.get(), None),
         None => {
-            let room = (memory()? >> 20).saturating_sub(MIRI_REST_MIB) / MIRI_MIB;
-            usize::try_from(room)
+            let limit_mib = memory()? >> 20;
+            ensure!(
+                limit_mib >= MIRI_MIB,
+                "Miri needs at least {MIRI_MIB} MiB of memory, but this host or cgroup only allows {limit_mib} MiB (set SNEK_MIRI_JOBS to override)"
+            );
+            let room = limit_mib.saturating_sub(MIRI_REST_MIB) / MIRI_MIB;
+            let interpreters = usize::try_from(room)
                 .unwrap_or(usize::MAX)
                 .min(cores)
-                .clamp(1, MIRI_MOST)
+                .clamp(1, MIRI_MOST);
+            (interpreters, Some(limit_mib))
         }
     };
     let mib = u64::try_from(interpreters)?
         .checked_mul(MIRI_MIB)
         .and_then(|it| it.checked_add(MIRI_REST_MIB))
         .context("SNEK_MIRI_JOBS is too large")?;
+    let mib = match limit_mib {
+        Some(limit) => mib.min(limit),
+        None => mib,
+    };
     Ok(Miri { interpreters, mib })
 }
 
@@ -225,6 +252,19 @@ mod test {
     }
 
     #[test]
+    fn workers_honors_ambient_quest_workers_and_cargo_build_jobs() {
+        assert_eq!(workers_for(None, None, None, 128, usize::MAX), 128);
+        assert_eq!(workers_for(None, Some(4), None, 128, usize::MAX), 4);
+        assert_eq!(workers_for(None, Some(256), None, 128, usize::MAX), 128);
+        assert_eq!(workers_for(None, Some(16), Some(6), 128, usize::MAX), 6);
+        // Explicit jobs outrank ambient worker limits.
+        assert_eq!(
+            workers_for(NonZeroUsize::new(12), Some(4), Some(2), 128, usize::MAX),
+            12
+        );
+    }
+
+    #[test]
     fn invalid_values_fail_loudly() {
         assert!(parse("").is_err());
         assert!(parse("0").is_err());
@@ -236,6 +276,7 @@ mod test {
 mod miri_test {
     use super::*;
 
+    const MIB: u64 = 1 << 20;
     const GIB: u64 = 1 << 30;
 
     fn derived(cores: usize, gib: u64) -> Miri {
@@ -245,17 +286,71 @@ mod miri_test {
     #[test]
     fn miri_has_a_core_and_memory_for_each_interpreter() {
         for cores in [1, 4, 24, 32, 128] {
-            for gib in [0, 1, 4, 8, 16, 31, 64, 502] {
+            for gib in [1, 4, 8, 9, 10, 16, 31, 64, 502] {
                 let it = derived(cores, gib);
                 assert!((1..=cores.min(MIRI_MOST)).contains(&it.interpreters));
-                // Only the one that there always is may need more than there is.
-                assert!(it.interpreters == 1 || it.mib <= gib * 1024, "{it:?}");
+                // Even the single interpreter on a < 10 GiB host never reserves more than the host has.
+                assert!(it.mib <= gib * 1024, "{it:?} on {gib} GiB");
+                assert!(it.mib >= MIRI_MIB, "{it:?} on {gib} GiB");
                 assert!(it.interpreters <= derived(cores, gib + 1).interpreters);
             }
         }
         // Neither bound hides the other.
         assert_eq!(derived(4, 502).interpreters, 4);
         assert!(derived(32, 8).interpreters < derived(32, 64).interpreters);
+        // Small hosts (< 10 GiB) run one interpreter and cap memory to what is available.
+        assert_eq!(
+            derived(32, 8),
+            Miri {
+                interpreters: 1,
+                mib: 8 * 1024,
+            }
+        );
+        assert_eq!(
+            derived(32, 4),
+            Miri {
+                interpreters: 1,
+                mib: 4 * 1024,
+            }
+        );
+        assert_eq!(
+            derived(32, 1),
+            Miri {
+                interpreters: 1,
+                mib: 1024,
+            }
+        );
+    }
+
+    #[test]
+    fn miri_fails_clearly_below_minimum_memory() {
+        for bytes in [0, 512 * MIB, 1023 * MIB, GIB - 1] {
+            let error = format!("{:#}", miri_for(None, 32, || Ok(bytes)).unwrap_err());
+            assert!(
+                error.contains("1024 MiB") && error.contains("SNEK_MIRI_JOBS"),
+                "{bytes}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn ambient_quest_workers_caps_derived_miri_budget() {
+        let cores = workers_for(None, Some(4), None, 128, usize::MAX);
+        assert_eq!(
+            miri_for(None, cores, || Ok(502 * GIB)).unwrap(),
+            Miri {
+                interpreters: 4,
+                mib: 4 * MIRI_MIB + MIRI_REST_MIB,
+            }
+        );
+        // Explicit SNEK_MIRI_JOBS outranks ambient QUEST_WORKERS.
+        assert_eq!(
+            miri_for(NonZeroUsize::new(16), cores, || Ok(502 * GIB)).unwrap(),
+            Miri {
+                interpreters: 16,
+                mib: 16 * MIRI_MIB + MIRI_REST_MIB,
+            }
+        );
     }
 
     #[test]

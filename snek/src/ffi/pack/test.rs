@@ -1055,22 +1055,52 @@ fn kotlin_needs_coroutines_only_to_suspend_and_leaves_no_jar() -> Tested {
     assert!(pom(&unzip(&root.join(&artifacts[1]))?).contains("<version>1.8.0</version>"));
     assert!(fs::read_to_string(&log)?.contains("coroutines.jar"));
 
-    // Discovery needs only `kotlinc` on PATH (neither `javac` nor `jar` is invoked).
+    // Run real `Tools::discover` in a child process whose PATH holds only the stub `kotlinc`
+    // (no `javac` or `jar` anywhere on PATH, so any restored probe would fail even on a JDK host).
     let only_kotlinc = installed.join("bin");
     assert!(!only_kotlinc.join("javac").exists() && !only_kotlinc.join("jar").exists());
-    kotlin::Tools::discover_with(bindings, |it| match it {
-        "PATH" => Some(only_kotlinc.as_os_str().to_owned()),
-        "KOTLIN_STDLIB" => Some(installed.join("lib/kotlin-stdlib.jar").into_os_string()),
-        "COROUTINES" => Some(jar.as_os_str().to_owned()),
-        _ => None,
-    })?;
-    let missing = kotlin::Tools::discover_with(bindings, |_| None)
-        .err()
-        .unwrap();
+    let run_discover = |path: &std::ffi::OsStr| -> std::io::Result<std::process::Output> {
+        Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "--nocapture",
+                "ffi::pack::test::kotlin_discover_in_isolated_path",
+            ])
+            .env("PATH", path)
+            .env("SNEK_TEST_KOTLIN_BINDINGS", bindings)
+            .env("KOTLIN_STDLIB", installed.join("lib/kotlin-stdlib.jar"))
+            .env("COROUTINES", &jar)
+            .output()
+    };
+    let ok = run_discover(only_kotlinc.as_os_str())?;
     assert!(
-        missing.to_string().contains("cannot find kotlinc on PATH"),
-        "{missing}"
+        ok.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&ok.stdout),
+        String::from_utf8_lossy(&ok.stderr)
     );
+    let missing = run_discover(std::ffi::OsStr::new(""))?;
+    assert!(
+        !missing.status.success(),
+        "empty PATH unexpectedly succeeded"
+    );
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    let stdout = String::from_utf8_lossy(&missing.stdout);
+    assert!(
+        stderr.contains("cannot find kotlinc on PATH")
+            || stdout.contains("cannot find kotlinc on PATH"),
+        "{stdout}\n{stderr}"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn kotlin_discover_in_isolated_path() -> Tested {
+    let Some(bindings) = std::env::var_os("SNEK_TEST_KOTLIN_BINDINGS") else {
+        return Ok(());
+    };
+    kotlin::Tools::discover(Path::new(&bindings))?;
     Ok(())
 }
 

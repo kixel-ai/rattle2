@@ -357,7 +357,7 @@ class Checkout:
         below = self.packages_below(roots)
         for name in below:
             found |= self.sources(name)
-        if "mir2rs" in below and "snek" in below:
+        if "mir2rs" in below:
             found |= self.translator_sources()
         # Those of all are shorter, and stay as they are when there is one more.
         generated = {name for name, it in self.packages.items() if it["folder"].startswith("generated/")}

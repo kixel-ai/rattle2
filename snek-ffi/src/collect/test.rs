@@ -1,7 +1,7 @@
 //! What has no C form and is refused by name, and which facts the glue takes away. The replay checks what crosses.
 
 use super::*;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use rattle_ir::{
     interface::{Form, Interface},
@@ -65,7 +65,7 @@ fn fixture<'a>(
             path,
             module: None,
             name: name.into(),
-            kind: Rc::new(Kind::Opaque(None)),
+            kind: Arc::new(Kind::Opaque(None)),
             numbers: &[],
             is_copy: marks.contains("copy"),
             is_eq: marks.contains("eq"),
@@ -135,7 +135,7 @@ fn a_struct_without_fields() {
     let program = Program::default();
     let interface = interface(&types);
     let mut unit = fixture(&program, &interface, &types);
-    unit.exports.named[0].kind = Rc::new(Kind::Value(Value {
+    unit.exports.named[0].kind = Arc::new(Kind::Value(Value {
         variants: vec![(String::new(), Shape::Unit, Vec::new())],
         memory: None,
         traits: ValueTraits::ALL,
@@ -164,7 +164,7 @@ fn a_non_exhaustive_value_is_refused() {
     let program = Program::default();
     let interface = interface(&types);
     let mut unit = fixture(&program, &interface, &types);
-    unit.exports.named[0].kind = Rc::new(Kind::Value(Value {
+    unit.exports.named[0].kind = Arc::new(Kind::Value(Value {
         variants: vec![(String::new(), Shape::Unit, Vec::new())],
         memory: None,
         traits: ValueTraits::ALL,
@@ -275,7 +275,7 @@ fn a_value_with_an_opaque_field_does_not_gain_ffi_debug() {
             .iter_mut()
             .find(|it| it.path == "c::Page")
             .unwrap();
-        page.kind = Rc::new(Kind::Value(Value {
+        page.kind = Arc::new(Kind::Value(Value {
             variants: vec![(
                 String::new(),
                 Form::Named,

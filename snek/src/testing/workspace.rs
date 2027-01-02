@@ -359,6 +359,8 @@ impl Workspace {
                     "generated/build.rs",
                     "generated/lib.rs",
                     "mir2rs/Cargo.toml",
+                    "mir2rs/build.rs",
+                    "mir2rs/src/cache.rs",
                     "mir2rs/src/config.rs",
                     "mir2rs-rt/src/wasm.rs",
                     "rattle-ir/src/proof.rs",

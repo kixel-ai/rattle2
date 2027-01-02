@@ -141,7 +141,14 @@ pub fn run(task: Task) -> Result<()> {
     let targets: Vec<_> = if task.targets.is_empty() {
         vec![host.context("this host needs a --target")?]
     } else {
-        task.targets.iter().flat_map(|it| &it.0).copied().collect()
+        // Deduplicate while preserving order so parallel workers never race on `out/<target>/work`.
+        let mut seen = BTreeSet::new();
+        task.targets
+            .iter()
+            .flat_map(|it| &it.0)
+            .copied()
+            .filter(|target| seen.insert(target.name()))
+            .collect()
     };
     let mut has_drivers = false;
     for program in &task.programs {
@@ -178,19 +185,22 @@ pub fn run(task: Task) -> Result<()> {
         model_only: &model_only,
     };
     if let (true, [host]) = (task.targets.is_empty(), targets.as_slice()) {
-        return build_loaded(&ctx, &task.programs, &config, &name, *host, &out, None);
+        let output = build_loaded(&ctx, &task.programs, &config, &name, *host, &out, None)?;
+        print!("{output}");
+        return Ok(());
     }
     let workers = crate::jobs::workers(targets.len())?.min(targets.len().max(1));
     if workers <= 1 {
         for target in targets {
             let out = out.join(target.name());
-            build_loaded(&ctx, &task.programs, &config, &name, target, &out, None)
+            let output = build_loaded(&ctx, &task.programs, &config, &name, target, &out, None)
                 .with_context(|| format!("for {}", target.name()))?;
+            print!("{output}");
         }
         return Ok(());
     }
     let next = AtomicUsize::new(0);
-    let results: Mutex<Vec<(usize, Result<()>)>> = Mutex::new(Vec::with_capacity(targets.len()));
+    let results = Mutex::new(Vec::with_capacity(targets.len()));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             let ctx = &ctx;
@@ -223,7 +233,8 @@ pub fn run(task: Task) -> Result<()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     results.sort_by_key(|(index, _)| *index);
     for (_, outcome) in results {
-        outcome?;
+        let output = outcome?;
+        print!("{output}");
     }
     Ok(())
 }
@@ -298,6 +309,7 @@ pub(crate) fn load_crate(
 }
 
 /// Makes the libraries for one target, reusing preloaded packages and an optional precompiled `runtime.ll`.
+/// Returns buffered stdout lines so parallel target builds never interleave output.
 pub(crate) fn build_loaded(
     ctx: &BuildContext<'_>,
     programs: &[String],
@@ -306,8 +318,11 @@ pub(crate) fn build_loaded(
     target: NativeTarget,
     out: &Path,
     runtime_ir: Option<&Path>,
-) -> Result<()> {
+) -> Result<String> {
+    use std::fmt::Write as _;
+
     let options = config.options(target);
+    let mut log = String::new();
     let mut library = Library {
         name,
         root: &ctx.repo.root,
@@ -344,11 +359,14 @@ pub(crate) fn build_loaded(
         let mut module = module.map_err(|it| anyhow!("{program}: {it}"))?;
         if config.simd_report {
             let count = module.scalarized.len();
-            println!(
+            let _ = writeln!(
+                log,
                 "{program} for {}: {count} vector operations go lane by lane",
                 target.name()
             );
-            module.scalarized.iter().for_each(|it| println!("  {it}"));
+            for it in &module.scalarized {
+                let _ = writeln!(log, "  {it}");
+            }
         }
         // Translation checked every import, including the driver's. Only the
         // host imports and runtime adapters belong in the extension tables.
@@ -436,13 +454,14 @@ pub(crate) fn build_loaded(
             .chain(built.import);
         for path in all.chain(built.symbols) {
             let size = size(&path)?;
-            println!("wrote {}, of {size} bytes", path.display());
+            let _ = writeln!(log, "wrote {}, of {size} bytes", path.display());
         }
         // Rattle's verdict is about the bodies that these take the place of.
         for program in programs {
             let (folder, c) = of(ctx.manifest, program)?;
             if !c.imports.is_empty() {
-                println!(
+                let _ = writeln!(
+                    log,
                     "conditional: what is proven holds here if C keeps the {} contracts in {}/imports.axioms",
                     c.imports.len(),
                     ctx.repo.path(folder)
@@ -450,7 +469,7 @@ pub(crate) fn build_loaded(
             }
         }
     }
-    Ok(())
+    Ok(log)
 }
 
 /// The bytes of a file, or of all files in a folder, as Apple's symbols are one.

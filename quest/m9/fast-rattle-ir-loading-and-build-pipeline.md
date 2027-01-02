@@ -19,8 +19,8 @@ Completed in [`#1021`](https://github.com/kixel-ai/snek/pull/1021) (steps 1–3 
   - `snek ffi pack slab --lang c,cpp,go,python,node,swift` (26 native libraries, default `quest gate` CPUs): `10,489.4 ms` → `8,516.5 ms` (**1.23×**, 100% byte-identical across all 182 packaged outputs and `module0.ll`).
 
 Remaining work once `#919` merges:
-1. Measure `ffi/release/reproduce.sh slab --lang python,swift,kotlin,c,cpp,go,node,web` and `ffi/release/consume.sh` wall time and peak CPU/RSS on Linux x86-64 and ARM64.
-2. If either fits within blocking gate budgets, re-promote it to `tier = "gate"` in [`quest.toml`](/quest.toml), run `just fix`, and verify `nix develop --command just ci`. Otherwise document why it stays in `tier = "nightly"` and close this quest.
+1. Measure full `[tests.crates]` (`snek test` end-to-end wall/CPU time against base), `ffi/release/reproduce.sh slab --lang python,swift,kotlin,c,cpp,go,node,web`, and `ffi/release/consume.sh` wall time and peak CPU/RSS on Linux x86-64 and ARM64.
+2. If `ffi-release-reproduce` or `ffi-release-consume` fits within blocking gate budgets, re-promote it to `tier = "gate"` in [`quest.toml`](/quest.toml), run `just fix`, and verify `nix develop --command just ci`. Otherwise document why it stays in `tier = "nightly"` and close this quest.
 
 ## Waiting
 

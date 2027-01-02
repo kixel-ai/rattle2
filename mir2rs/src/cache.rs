@@ -123,6 +123,7 @@ fn open_lock(path: &Path) -> std::io::Result<File> {
     }
     OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .open(path)

@@ -262,36 +262,14 @@ impl Library<'_> {
             run(&mut tools::passes(&passes, &module, &output))?;
             parts.push(output);
         }
-        let headers = match options.has_debug && (runtime_ir.is_none() || !self.sources.is_empty())
-        {
+        let headers = match options.has_debug && !self.sources.is_empty() {
             true => run(tools::plain_clang(target).arg("-print-resource-dir"))?,
             false => String::new(),
         };
         if let Some(prebuilt) = runtime_ir {
             parts.push(prebuilt.to_path_buf());
         } else {
-            let source = work.join("runtime.c");
-            let output = work.join("runtime.ll");
-            let mut clang = whole::runtime(&source, options, Image::Library, &output)?;
-            if options.has_debug {
-                clang.args(["-gline-tables-only", "-fdebug-compilation-dir=."]);
-                clang.arg("-fasynchronous-unwind-tables");
-                clang.arg(match target.is_windows() {
-                    true => "-gcodeview",
-                    false => "-gdwarf-5",
-                });
-                let folders = [
-                    (self.root, ""),
-                    (work.as_path(), "mir2llvm/src/"),
-                    (Path::new(headers.trim()), "clang/"),
-                ];
-                for (from, to) in folders {
-                    clang.arg(format!("-ffile-prefix-map={}/={to}", from.display()));
-                }
-            }
-            run(&mut clang)?;
-            whole::settle(&output)?;
-            parts.push(output);
+            parts.push(compile_runtime(options, self.root, &work, self.limit)?);
         }
         for (index, source) in self.sources.iter().enumerate() {
             let output = work.join(format!("source{}.bc", index + 1));

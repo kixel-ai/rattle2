@@ -253,8 +253,7 @@ fn resolved(
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         let next = AtomicUsize::new(0);
         let has_failed = AtomicBool::new(false);
-        let done: Mutex<BTreeMap<usize, Result<(String, Vec<Bitcode>), String>>> =
-            Mutex::new(BTreeMap::new());
+        let done = Mutex::new(BTreeMap::new());
         std::thread::scope(|scope| {
             for _ in 0..workers {
                 let names = &names;

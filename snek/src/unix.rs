@@ -37,32 +37,6 @@ pub fn leave_no_cores() -> io::Result<()> {
         .ok_or_else(io::Error::last_os_error)
 }
 
-/// Set only the soft CPU time limit (in seconds), keeping the current hard limit unchanged so
-/// exceeding it delivers `SIGXCPU` instead of `SIGKILL`.
-///
-/// Invokes only direct `getrlimit` / `setrlimit` syscalls and constructs a stack-only `io::Error`
-/// from `errno` on failure, so it is async-signal-safe for `CommandExt::pre_exec`.
-pub fn limit_cpu_soft(seconds: libc::rlim_t) -> io::Result<()> {
-    let mut limit = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
-    // SAFETY: `limit` is a valid writable `libc::rlimit` and `RLIMIT_CPU` is a valid resource.
-    if unsafe { libc::getrlimit(libc::RLIMIT_CPU, &mut limit) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    limit.rlim_cur = if limit.rlim_max == libc::RLIM_INFINITY {
-        seconds
-    } else {
-        seconds.min(limit.rlim_max)
-    };
-    // SAFETY: `limit` came from `getrlimit` and satisfies `rlim_cur <= rlim_max`.
-    if unsafe { libc::setrlimit(libc::RLIMIT_CPU, &limit) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
 /// Leaves a file, with the lock on it, to the program that this process becomes and to what that starts.
 #[cfg(feature = "rs")]
 pub fn keep_after_exec(file: &std::fs::File) -> io::Result<()> {

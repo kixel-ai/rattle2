@@ -1,0 +1,36 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/simd_tiles` compile this same
+//! file as Rust, against the translation, so it has to mean the same in both languages.
+
+#[derive(Clone, Copy)]
+struct Hash(u64);
+
+impl Hash {
+    fn all(&mut self, bytes: &[u8]) {
+        for it in bytes.iter() {
+            self.0 = (self.0 ^ (*it as u64))
+                .wrapping_mul(0x100000001b3)
+                .rotate_left(5);
+        }
+    }
+}
+
+/// Turns the first 64 bytes both ways, with zeros for missing ones, and then each tile of up to 200 bytes.
+pub fn turn_cases(bytes: &[u8]) -> u64 {
+    let mut hash = Hash(bytes.len() as u64);
+    let mut tile = [0u8; 64];
+    let mut all = [0u8; 200];
+    for i in 0..200 {
+        if i < bytes.len() {
+            all[i] = bytes[i];
+            if i < 64 {
+                tile[i] = bytes[i];
+            }
+        }
+    }
+    hash.all(&crate::turned(tile, true));
+    hash.all(&crate::turned(tile, false));
+    let length = if bytes.len() < 200 { bytes.len() } else { 200 };
+    crate::turn_all(all.split_at_mut(length).0);
+    hash.all(&all);
+    hash.0
+}

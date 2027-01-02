@@ -4,7 +4,7 @@
 
 Cut `[tests.crates]` (`snek test --strict-targets`, measured up to 1,033s / ~4.3 CPU-h per single run on `15 CPUs, 41 GiB`) cold-rebuild CPU burn by ~45–55% (~150–280 CPU-h/7d) by removing duplicate 32-bit build-only sweeps (`web` 55 build-only + `armv7-gnu` 55 build-only = 110 redundant cross-compiles) and scoping blocking `release` (`-O3`, `debug_assertions` off) to `mir2rs-rt` runtime tests + SIMD/core non-shadow crates while keeping full 32-bit `wasm32` layout coverage (11 tested + 41 build-only + `no spike`) in the blocking gate and running full 58-crate `release` + `web` + `armv7-gnu` on both x86-64 and ARM64 nightlies (enforced before release).
 
-Non-goals: dropping any `snek test` target permanently, dropping 32-bit layout checks (`docs/testing.md:57`) for non-`test-32bit` crates in the gate, dropping `debug_assertions`-off (`release`) testing of `mir2rs-rt` (`rt.rs:242`, `simd.rs:1666`) in the gate, weakening Miri concurrency controls (tracked in [`/quest/m9/bound-miri-concurrency-and-budget.md`](/quest/m9/bound-miri-concurrency-and-budget.md)), or changing `~/.cache/snek/tests` pass-key format across tiers.
+Non-goals: dropping any `snek test` target permanently, dropping 32-bit layout checks (`docs/testing.md:59`) for non-`test-32bit` crates in the gate, dropping `debug_assertions`-off (`release`) testing of `mir2rs-rt` (`rt.rs:242`, `simd.rs:1666`) in the gate, weakening Miri concurrency controls (`snek/src/jobs.rs`), or changing `~/.cache/snek/tests` pass-key format across tiers.
 
 ## Plan
 
@@ -40,10 +40,6 @@ Implementation steps:
 ## Required
 
 - [Move heavy non-PR-blocking validation suites to Quest nightly and release-gate tiers](/quest/m9/tier-heavy-gate-checks-to-nightly-and-release.md) - adds `arm64-nightly.yml`, wires `tier = "nightly"` on both x86-64 and ARM64, and enforces green nightlies in `release.yml` so `crates-nightly` runs on both architectures before demoting targets from the gate
-
-## Related
-
-- [Bound Miri concurrency to one CPU- and memory-aware budget](/quest/m9/bound-miri-concurrency-and-budget.md) - sibling `snek/src/tester.rs` resource-bounding work
 
 ## Hosts
 

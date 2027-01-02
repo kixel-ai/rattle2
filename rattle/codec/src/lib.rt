@@ -60,3 +60,9 @@ pub fn trimmed(bytes: Vec<u8>) -> (Vec<u8>, bool) {
     }
     (bytes, is_shorter)
 }
+
+/// Only what no function that Rust calls reaches calls this, so nothing stands in for it.
+#[total]
+pub fn inverted(byte: u8) -> u8 {
+    !byte
+}

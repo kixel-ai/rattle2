@@ -12,7 +12,7 @@ Eliminate active structural duplication and god-files in core [`snek/src`](/snek
 4. **Shared manifest-closure / settings-digest helper** in [`snek-manifest`](/snek-manifest/src/lib.rs) (eliminating ~270 LOC duplicated between `mir2rs/src/config.rs:360-505` and `snek/src/repo.rs`), plus deleting dead/copy-pasted code (`affected.rs:39,73` dead `is_resolved()` branches and `repo.rs:1399-1522` copy-pasted `*_at` test helpers; keep `hosted_llvm.rs:84-120`'s pinned compiler item-hash checks intact since `snek_runner::foreign::*` calls appear in MIR only as `#hash` and `wait`/`wait_at` share identical `(i32) -> i32` signatures).
 5. **Slim [`snek/src/main.rs`](/snek/src/main.rs) (2,550 LOC):** extract `Host`, `run_group`, `keep_answers`, `standings`, `fetch`, `upload`, and `interpret` into dedicated modules (`snek/src/host.rs`, `cmd/` submodules) with explicit imports instead of `use super::super::*;`.
 
-Non-goals: extracting `snek/src/ffi_publish.rs` into `snek-ffi-publish` (remains parked behind `m20`'s consumer pull gate in [`quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md`](/quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md)), retiring the Rust proof planner (`quest/m12/unify-snek-runner-and-retire-rust-decider.md`), or changing any CLI flags or `.rpkg` schemas.
+Non-goals: extracting `snek/src/ffi_publish.rs` into `snek-ffi-publish` (remains parked behind `m20`'s consumer pull gate in [`quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md`](/quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md)), retiring the Rust proof planner (see [the deletion budget](/quest/m12/README.md#runner-deletion-budget)), or changing any CLI flags or `.rpkg` schemas.
 
 ## Plan
 
@@ -41,8 +41,8 @@ Implementation steps:
 ## Related
 
 - [Extract snek-ffi-publish from snek/src](/quest/m20/consolidate-snek-plumbing-and-extract-ffi-publish.md) - remaining `m20`-gated extraction of `snek/src/ffi_publish.rs`
-- [Fix audit soundness bugs and consolidate single-source-of-truth helpers](/quest/m9/fix-audit-soundness-and-single-source-of-truth.md) - sibling `snek-manifest` / `snek-semver` consolidation
-- [Unify proven snek_runner across x86-64/ARM64/macOS and retire duplicate Rust decider](/quest/m12/unify-snek-runner-and-retire-rust-decider.md) - separate consolidation of proof planning/replay
+- [the three-host runner](https://github.com/kixel-ai/snek/pull/913) - retains Rust planning and replay after the deletion audit
+- [Fix audit soundness bugs and consolidate single-source-of-truth helpers](https://github.com/kixel-ai/snek/pull/922) - sibling `snek-manifest` / `snek-semver` consolidation
 
 ## Hosts
 

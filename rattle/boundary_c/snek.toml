@@ -28,6 +28,7 @@ pointers = [
   "boundary_raw::types::boundary_Bag",
   "boundary_raw::types::boundary_Bytes",
   "boundary_raw::types::boundary_Counter",
+  "boundary_raw::types::boundary_Drawer",
   "boundary_raw::types::boundary_Event",
   "boundary_raw::types::boundary_Journal",
   "boundary_raw::types::boundary_Kind",
@@ -53,6 +54,7 @@ borrows = [
   "boundary_raw::types::boundary_Bytes_mut",
   "boundary_raw::types::boundary_Bytes_ref",
   "boundary_raw::types::boundary_Counter_ref",
+  "boundary_raw::types::boundary_Drawer_ref",
   "boundary_raw::types::boundary_Event_ref",
   "boundary_raw::types::boundary_Journal_ref",
   "boundary_raw::types::boundary_Kind_ref",
@@ -107,6 +109,7 @@ borrows = [
 "boundary_c::functions::boundary_deposit_cases" = "boundary_deposit_cases"
 "boundary_c::functions::boundary_digit_cases" = "boundary_digit_cases"
 "boundary_c::functions::boundary_direct_cases" = "boundary_direct_cases"
+"boundary_c::functions::boundary_drawer_number" = "boundary_drawer_number"
 "boundary_c::functions::boundary_encode" = "boundary_encode"
 "boundary_c::functions::boundary_extended" = "boundary_extended"
 "boundary_c::functions::boundary_first_digit" = "boundary_first_digit"
@@ -135,12 +138,14 @@ borrows = [
 "boundary_c::functions::boundary_reverse" = "boundary_reverse"
 "boundary_c::functions::boundary_reverse_cases" = "boundary_reverse_cases"
 "boundary_c::functions::boundary_samples_number" = "boundary_samples_number"
+"boundary_c::functions::boundary_sash_number" = "boundary_sash_number"
 "boundary_c::functions::boundary_scaled" = "boundary_scaled"
 "boundary_c::functions::boundary_sent" = "boundary_sent"
 "boundary_c::functions::boundary_sentence" = "boundary_sentence"
 "boundary_c::functions::boundary_shelves" = "boundary_shelves"
 "boundary_c::functions::boundary_slip" = "boundary_slip"
 "boundary_c::functions::boundary_slip_number" = "boundary_slip_number"
+"boundary_c::functions::boundary_sole_number" = "boundary_sole_number"
 "boundary_c::functions::boundary_swapped" = "boundary_swapped"
 "boundary_c::functions::boundary_turn" = "boundary_turn"
 "boundary_c::functions::boundary_turned" = "boundary_turned"
@@ -152,7 +157,7 @@ borrows = [
 "boundary_c::functions::boundary_widest" = "boundary_widest"
 "boundary_c::functions::boundary_words" = "boundary_words"
 "boundary_c::functions::boundary_zoo" = "boundary_zoo"
-"boundary_c::library::boundary_abi_8ad8433cfb70d3f9" = "boundary_abi_8ad8433cfb70d3f9"
+"boundary_c::library::boundary_abi_84aebe3cffdfe82f" = "boundary_abi_84aebe3cffdfe82f"
 "boundary_c::library::boundary_contract" = "boundary_contract"
 "boundary_c::library::boundary_hold_len" = "boundary_hold_len"
 "boundary_c::library::boundary_hold_ptr" = "boundary_hold_ptr"
@@ -186,6 +191,13 @@ borrows = [
 "boundary_c::of_counter::boundary_Counter_as_ref" = "boundary_Counter_as_ref"
 "boundary_c::of_counter::boundary_Counter_free" = "boundary_Counter_free"
 "boundary_c::of_counter::boundary_Counter_new" = "boundary_Counter_new"
+"boundary_c::of_drawer::boundary_Drawer_as_ref" = "boundary_Drawer_as_ref"
+"boundary_c::of_drawer::boundary_Drawer_free" = "boundary_Drawer_free"
+"boundary_c::of_drawer::boundary_Drawer_from_fields" = "boundary_Drawer_from_fields"
+"boundary_c::of_drawer::boundary_Drawer_get_label" = "boundary_Drawer_get_label"
+"boundary_c::of_drawer::boundary_Drawer_get_pages" = "boundary_Drawer_get_pages"
+"boundary_c::of_drawer::boundary_Drawer_get_sash" = "boundary_Drawer_get_sash"
+"boundary_c::of_drawer::boundary_Drawer_into_fields" = "boundary_Drawer_into_fields"
 "boundary_c::of_event::boundary_Event_as_ref" = "boundary_Event_as_ref"
 "boundary_c::of_event::boundary_Event_free" = "boundary_Event_free"
 "boundary_c::of_event::boundary_Event_get_data" = "boundary_Event_get_data"

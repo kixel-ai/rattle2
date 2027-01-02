@@ -9,6 +9,7 @@ use crate::direct::{
 };
 use crate::owned::{Address, Counter, Journal, Loan, Reader, Shared, Vault, hash, joined, longer, returned};
 use crate::parcels::{bag, last, latest, paid, price, put, slip, slip_number, weighed};
+use crate::unread::{Drawer, Letter, Pane, Sash, Sole, drawer_number, letter_number, sash_number, sole_number};
 use crate::values::{
     Code, Kind, Message, Noisy, Sample, Scale, Shelf, Wide, add_sample, chosen, coded, last_mut, last_shelf, piped, repeat,
     samples_number, scaled, sent, sentence, shelves, turn, widest, words,
@@ -22,7 +23,7 @@ use std::ops::Range;
 
 struct Here;
 
-shown! { hidden Journal, Reader<'a>, Counter, Vault, Shared, Loan, Address, Acked, Noisy, Code, Bag, Weight }
+shown! { hidden Journal, Reader<'a>, Counter, Vault, Shared, Loan, Address, Acked, Noisy, Code, Bag, Weight, Letter }
 shown! { struct Route { port, others, sample } }
 shown! { struct Sample { is_last, at, level } }
 shown! { struct Wide { small, number } }
@@ -31,6 +32,10 @@ shown! { struct Shelf { journal, column } }
 shown! { struct Stride { from, step } }
 shown! { struct Window { range, last } }
 shown! { struct Stamp { is_paid, day } }
+shown! { struct Pane { width, height } }
+shown! { struct Sash { left, right } }
+shown! { struct Drawer { label, pages, sash } }
+shown! { enum Sole { Here } }
 shown! { enum Signal { Idle, Level(level), Span { start, len }, At(column), Near[column, is_near], Wide(number) } }
 shown! { enum Refused { Short, Unknown } }
 shown! { enum Only { Pair[small, large] } }
@@ -89,6 +94,7 @@ pub fn script() -> String {
     callbacks(&mut log);
     parcels(&mut log);
     aliases(&mut log);
+    unread(&mut log);
     log.into_text()
 }
 
@@ -455,4 +461,19 @@ fn aliases(log: &mut Log<Here>) {
     call!(log, logged(log.object("log", &mut own), &[1, 2], ports));
     call!(log, Journal::bytes(log.object("log", &own)));
     call!(log, halvings(9));
+}
+
+#[partial]
+fn unread(log: &mut Log<Here>) {
+    call!(log, sole_number(&Sole::Here));
+    let pane = Pane { width: 65535, height: 4294967295 };
+    let sash = Sash { left: None, right: pane };
+    call!(log, sash_number(&sash));
+    let sash = Sash { left: Some(pane), right: pane };
+    call!(log, sash_number(&sash));
+    call!(log, drawer_number(&Drawer { label: None, pages: Vec::new(), sash: None }));
+    let mut pages = Vec::new();
+    pages.push(7);
+    call!(log, drawer_number(&Drawer { label: Some(String::from("é")), pages, sash: Some(sash) }));
+    call!(log, letter_number(None));
 }

@@ -190,7 +190,7 @@ pub(crate) fn run(
     );
     tidy(&host.store, limits);
     let mut ran = ran?;
-    ran.0.runner_warning = chosen.selection.unverified(is_native());
+    ran.0.runner_warning = chosen.selection.unverified();
     let dependencies = std::mem::take(&mut ran.0.dependencies);
     let said = ran.0.text(&ran.1);
     let done = finish(ran, chosen.json, raw)?;

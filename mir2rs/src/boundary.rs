@@ -1084,7 +1084,7 @@ impl Emitter<'_, '_> {
             let number = external_number(index);
             let _ = writeln!(
                 arms,
-                "        {number} => {}::call{index}(a0, a1),",
+                "{number} => {}::call{index}(a0, a1),",
                 self.modules.path(module)
             );
         }
@@ -1117,7 +1117,7 @@ impl Emitter<'_, '_> {
             .map_err(|error| format!("a stand-in can't give its result: {error}"))?;
         let (_, end) = path.split_once("::").ok_or("it isn't in a crate")?;
         Ok(format!(
-            "pub unsafe fn {name}({}) -> {} {{\n    rt::no_unwind(|| {{ let result = ::{module}::{end}({}); {result} }})\n}}\n",
+            "pub unsafe fn {name}({}) -> {} {{\nrt::no_unwind(|| {{ let result = ::{module}::{end}({}); {result} }})\n}}\n",
             parameters.join(", "),
             self.ty(own_result)?,
             arguments.join(", ")
@@ -1179,7 +1179,7 @@ impl Emitter<'_, '_> {
             );
             let _ = writeln!(
                 text,
-                "#[cfg(target_pointer_width = \"32\")]\ncompile_error!({message:?});\n"
+                "#[cfg(target_pointer_width = \"32\")]\ncompile_error!({message:?});"
             );
         }
         for name in crates {
@@ -1210,7 +1210,7 @@ impl Emitter<'_, '_> {
                 );
                 let _ = writeln!(
                     text,
-                    "#[cfg(not(all(target_pointer_width = \"64\", target_endian = \"little\")))]\ncompile_error!({message:?});\n"
+                    "#[cfg(not(all(target_pointer_width = \"64\", target_endian = \"little\")))]\ncompile_error!({message:?});"
                 );
             }
         }

@@ -37,6 +37,16 @@ pub fn leave_no_cores() -> io::Result<()> {
         .ok_or_else(io::Error::last_os_error)
 }
 
+/// Leaves a file, with the lock on it, to the program that this process becomes and to what that starts.
+#[cfg(feature = "rs")]
+pub fn keep_after_exec(file: &std::fs::File) -> io::Result<()> {
+    // SAFETY: the descriptor is valid while `file` is borrowed, and `F_SETFD` takes no pointer.
+    let result = unsafe { libc::fcntl(std::os::fd::AsRawFd::as_raw_fd(file), libc::F_SETFD, 0) };
+    (result == 0)
+        .then_some(())
+        .ok_or_else(io::Error::last_os_error)
+}
+
 /// Send a signal to a process group.
 pub fn kill_process_group(pgid: i32, signal: Signal) -> io::Result<()> {
     let group = pgid.checked_neg().ok_or_else(|| {

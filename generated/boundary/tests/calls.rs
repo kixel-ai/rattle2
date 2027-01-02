@@ -11,6 +11,7 @@ extern crate boundary as direct;
 extern crate boundary as owned;
 extern crate boundary as parcel;
 extern crate boundary as parcels;
+extern crate boundary as unread;
 extern crate boundary as values;
 
 use boundary::{Column, count_if, deposit, first_digit, mask, remaining, reverse};

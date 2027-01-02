@@ -85,7 +85,7 @@ fetch() {
 			# Only a redirect response with a single Location can start another request.
 			next=$(awk '
 				$1 ~ /^HTTP\// { status = $2; count = 0 }
-				tolower($1) == "location:" { count++; location = $2 }
+				tolower($1) == "location:" { count++; location = $2; sub(/\r$/, "", location) }
 				END { if (status ~ /^30[12378]$/ && count == 1) print location }
 			' "$headers") || die "cannot read wget response"
 			case $next in

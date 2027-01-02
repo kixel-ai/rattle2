@@ -64,7 +64,15 @@ pub fn ours(name: &str) -> Vec<Bundled> {
 
 /// Everything that can go into a bootstrap proof, including the scripts, pins and the plan that invokes the compiler.
 pub fn bootstrap_key() -> snek::Digest {
-    let files = bootstrap_files().flat_map(|(name, bytes)| [name.as_bytes(), bytes]);
+    // On ARM64 the runner is packaged with mirtext. Include the scripts and
+    // tooling used to rebuild it when the pinned helper is stale.
+    let packaging = ["mirtext", "hosted", "corpus/join", "steps.py"]
+        .into_iter()
+        .filter(|_| !crate::is_native())
+        .flat_map(ours);
+    let files = bootstrap_files()
+        .chain(packaging)
+        .flat_map(|(name, bytes)| [name.as_bytes(), bytes]);
     let plan = include_bytes!("plan.rs").as_slice();
     snek::Digest::of_parts(files.chain([plan]))
 }

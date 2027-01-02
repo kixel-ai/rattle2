@@ -4,11 +4,11 @@
 
 ## Replace
 
-- **Rust & JS/TS cores** (`moq`, `kodecs`, our services, and eventually crypto/TLS/`rind`): protocols, codecs, parsers, routing, auth, and state machines live in native Rattle; only thin OS, async, GPU/driver, and DOM shells stay outside.
+- **Rust & JS/TS cores** (`moq`, `kodecs`, `snek` itself, and our services — exiting Rust across every repository we ship except `kixel-ai/rind`, while keeping `crates.io` publication via `snek`/`mir2rs` intact): protocols, codecs, parsers, routing, auth, state machines, and the `snek` compiler/CLI toolchain live in native Rattle; only thin C hosted/runtime shims, OS/async/GPU/driver/DOM shells, and minimal `mir2rs` `crates.io` test fixtures stay outside.
 - **Bindings (UniFFI):** ship directly on `snek ffi` and `snek js`, zero `rustc_private`.
 - **`release-plz`:** fast, fail-closed, semver-phase-gated `snek release` (Rattle `.rpkg` interfaces + materialized Rust) and `snek ffi publish`.
 - **C/C++ codecs, Verus & mutants:** zero-`unsafe` proven `Simd` codecs (H.264/H.265/AAC/Opus/AEC/containers) matching AVX2/NEON/Wasm SIMD, retiring Verus, mutants, and redundant harnesses.
-- **Unverified trust-base plumbing:** prove the small trusted kernel (`snek_runner`, `ffi_runtime`, pure runtime helpers) in native Rattle, keep host CLI/compiler plumbing in clean Rust backed by SMT validation and fuzzing, and retire duplicate layers (dual planners, and generated `.rt` FFI boilerplate whenever direct `mir2llvm` + `mir2llvm-tv` trampolines beat it).
+- **Unverified trust-base & Rust toolchain plumbing:** keep the small trusted certificate-checking kernel (`snek_runner` backed by `snek_key..snek_standing`, plus `ffi_runtime` and pure runtime helpers) isolated and proved in native Rattle, self-host the entire `snek` CLI/IR/lowering/codegen/TV/FFI/release/fuzzing toolchain in native Rattle backed by SMT validation, differential fuzzing, and stage-1 == stage-2 bootstrap checks (`quest/m24/`), and retire duplicate layers (duplicate Rust deciders, and generated `.rt` FFI boilerplate whenever direct `mir2llvm` + `mir2llvm-tv` trampolines beat it).
 
 ## Bold bets
 

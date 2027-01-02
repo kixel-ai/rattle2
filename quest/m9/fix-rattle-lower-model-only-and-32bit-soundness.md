@@ -19,7 +19,7 @@ Close verified fail-closed, 32-bit soundness, and conversion bugs across [`rattl
    - Fix `interface.rt::fields` (`interface.rt:622-654`) so tuple real-field numbering ignores ghost fields.
    - Support `name/mod.rt` directory modules (`interface.rt:398`), stop rooting private/unused `From`/`TryFrom` impls unconditionally (`interface.rt:134-162`), normalize qualified `#[derive(core::marker::Copy)]` (`interface.rt:539`), fix doc-comment clearing on `pub (crate)` / `extern "Rattle"` (`docs.rt:44-50`), and use `Names::new` in `print.rt:21-29` (`mirtext list`).
 
-Non-goals: multi-root `crates = [...]` schema changes (landed in [#825](https://github.com/kixel-ai/snek/pull/825)), `#[non_exhaustive]` preservation (landed in [#799](https://github.com/kixel-ai/snek/pull/799)), or unread borrowed interface types (tracked in [`/quest/m12/mirtext-include-interface-types.md`](/quest/m12/mirtext-include-interface-types.md)).
+Non-goals: multi-root `crates = [...]` schema changes (landed in [#825](https://github.com/kixel-ai/snek/pull/825)), `#[non_exhaustive]` preservation (landed in [#799](https://github.com/kixel-ai/snek/pull/799)), or unread borrowed interface types (landed in [#911](https://github.com/kixel-ai/snek/pull/911)).
 
 ## Plan
 
@@ -38,7 +38,3 @@ Decided 2026-12-31 (orchestrator, `/quest-plan` read-only bug hunt):
 
 3. **`rattle-lower` conversion, binding, `ValidatedUnit`, and `stand_ins` fixes:**
    - Reject `Surface::Callback` in `Builder::conversion`, fix `CheckedBinding::join`, fail closed on `Copy` + custom `Drop` in `value()`/`named()`, validate `Opaque` in `Storage`/`SizeOf` and out-of-bounds `Exit` in `finalize()`, add cycle guard to `share.rs::has_pointer`, bound `Lines::parse` RLE expansion, and reject short-name collisions in `stand_ins::axioms`.
-
-## Related
-
-- [`/quest/m12/mirtext-include-interface-types.md`](/quest/m12/mirtext-include-interface-types.md) - sibling `mirtext` completeness fix

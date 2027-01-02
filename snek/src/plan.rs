@@ -120,6 +120,15 @@ pub struct Foreign {
     pub stack: u32,
 }
 
+/// How to enter a tested executable linked with hosted foreign code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostedExecutable {
+    /// Top-level function in the program crate.
+    pub entry: String,
+    /// Requested code generation level.
+    pub level: Level,
+}
+
 /// What to do with some crates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -152,10 +161,10 @@ pub enum Mode {
     /// contracts, and no verdict.
     HostedLinked {
         /// How to compile it, if an executable was explicitly requested and its manifest has hosted foreign inputs.
-        executable: Option<Level>,
+        executable: Option<HostedExecutable>,
     },
     /// Build just the hosted foreign package and executable. No theorem, typing or verdict.
-    HostedUnproved,
+    HostedUnproved(HostedExecutable),
     /// Add the last one to its image, which is the result of that link.
     Joined {
         /// That file.
@@ -920,7 +929,14 @@ impl Plan {
                 "hosted mir2llvm refuses native images on this host".to_owned(),
             ));
         }
-        if !self.hosted && matches!(mode, Mode::HostedLinked { .. } | Mode::HostedUnproved) {
+        if !self.hosted
+            && matches!(
+                mode,
+                Mode::HostedLinked {
+                    executable: Some(_)
+                } | Mode::HostedUnproved(_)
+            )
+        {
             return Err(Error::Unsupported(
                 "hosted foreign link needs the hosted backend".to_owned(),
             ));
@@ -930,7 +946,7 @@ impl Plan {
                 return Err(Error::NotALibrary(last.folder.clone()));
             }
             Mode::Unproved
-            | Mode::HostedUnproved
+            | Mode::HostedUnproved(_)
             | Mode::Entry { .. }
             | Mode::Marks { .. }
             | Mode::Prove {
@@ -938,12 +954,12 @@ impl Plan {
             } if !last.has("src/main.rt") => {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
-            Mode::HostedUnproved => {
+            Mode::HostedUnproved(build) => {
                 let mut below = self.compiled(&crates, last);
                 let own = below
                     .pop()
                     .ok_or_else(|| Error::NotAProgram(last.folder.clone()))?;
-                self.hosted_linked(&crates, last, &own, &below, tools, Level::Default);
+                self.hosted_linked(&crates, last, &own, &below, tools, build);
                 return Ok(());
             }
             Mode::Unproved if self.hosted => {
@@ -1042,8 +1058,8 @@ impl Plan {
                         proof_of(&planned, &own),
                     );
                 }
-                if let Some(level) = executable {
-                    self.hosted_linked(&crates, last, &own, &planned, tools, *level);
+                if let Some(build) = executable {
+                    self.hosted_linked(&crates, last, &own, &planned, tools, build);
                 }
             }
             _ if last.has("src/main.rt") => {
@@ -1296,14 +1312,14 @@ impl Plan {
         own: &Planned,
         below: &[Planned],
         tools: &Tools,
-        level: Level,
+        build: &HostedExecutable,
     ) {
         let path = own.file("mir");
         let mir = self.joined(own, below, &path, tools);
         let expansion_step = self.expansion(last, own, below);
         let expansion = own.file("expansion");
         let package = format!("proofs/{}.hosted.json", own.stem);
-        let entry = format!("{}::main", own.name);
+        let entry = format!("{}::{}", own.name, build.entry);
         let mirtext = self.tool("mirtext", tools);
         let root = root_of(last, Role::Program);
         let mut command = words(["hosted-mirtext", "package"]);
@@ -1349,7 +1365,7 @@ impl Plan {
 
         let executable = format!("proofs/{}", own.stem);
         let axioms = format!("{executable}.axioms");
-        let mut command = self.hosted_build_command(&entry, Some(level), false, true);
+        let mut command = self.hosted_build_command(&entry, Some(build.level), false, true);
         command.push("--foreign".to_owned());
         let hosted = self.push(Step {
             kind: Kind::Build,
@@ -1828,6 +1844,23 @@ impl Plan {
             },
             needs,
         );
+    }
+
+    /// Build only the hosted tools needed to print and interpret MIR. Keep
+    /// LLVM work out of the plan sent to the certificate runner.
+    pub fn printing_helpers(&mut self, tools: &Tools) -> Vec<(&'static str, StepId)> {
+        if !self.hosted {
+            return Vec::new();
+        }
+        ["mirtext", "interpret"]
+            .into_iter()
+            .filter(|name| {
+                !tools.hosted_helpers.contains_key(*name)
+                    && (tools.hosted_packages.contains_key(*name)
+                        || tools.stale_helpers.contains_key(*name))
+            })
+            .map(|name| (name, self.tool(name, tools)))
+            .collect()
     }
 
     /// Compiles rattle/mirtext or rattle/interpret, which no proof covers.

@@ -93,7 +93,7 @@ pub(super) fn run(
     folders: &BTreeMap<String, String>,
 ) -> Result<Printed> {
     let (repo, store, sandbox, library) = (&host.repo, &host.store, &host.sandbox, &host.library);
-    let is_isolated = host.is_isolated(session.plan());
+    let is_isolated = session.plan().needs_hosted_driver();
     #[cfg(feature = "llvm")]
     let hosted = host.hosted.as_ref();
     #[cfg(feature = "llvm")]

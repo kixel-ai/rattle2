@@ -1,6 +1,6 @@
 # Checks, proves and translates crates of Rattle.
 
-# Get the pinned Rattle and its proven standard library, and bootstrap the native runner on x86-64 Linux.
+# Get the pinned Rattle and its proven standard library, and bootstrap the runner on each proving host.
 [group('core')]
 toolchain:
     quest gate rattle/snek.sh toolchain

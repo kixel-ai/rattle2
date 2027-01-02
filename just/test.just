@@ -17,7 +17,7 @@ test-fast *crates:
 miri *args:
     # This host test builds temporary crates and runs each under strict-provenance Miri.
     if [ "$#" -eq 0 ]; then nix develop .#nightly --command quest gate cargo test -p mir2rs --test runs strict_provenance_on_both_pointer_widths -- --ignored --exact; fi
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2llvm --exclude mir2llvm-tv --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    just/miri.sh {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude mir2llvm --exclude mir2llvm-tv --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Lint these packages, or those with a file that isn't as on origin/main, but not those that use one. That is the whole workspace if what all share changed.
 [group('test')]
@@ -40,10 +40,10 @@ fmt-check *files:
 test-prove: toolchain
     quest gate rattle/test.sh
 
-# Test the default native runner, also with all of `just test-prove` and `just test-external`.
+# Test the default runner with `just test-external` and, on Linux, `just test-prove`.
 [group('test')]
-test-runner: toolchain
-    quest gate rattle/test_runner.sh rattle/test_runner_regressions.sh rattle/test.sh rattle/test_external.sh
+test-runner: toolchain fetch
+    quest gate rattle/test_runner.sh rattle/test_runner_regressions.sh {{ if os() == "linux" { "rattle/test.sh" } else { "" } }} rattle/test_external.sh
 
 # Test `snek fmt` with the formatters of the pinned bundle.
 [group('test')]

@@ -14,7 +14,7 @@ pub(crate) fn run(chosen: Chosen, target: Option<Target>) -> Result<ExitCode> {
         false,
         false,
     )?;
-    let warning = chosen.selection.unverified(is_native());
+    let warning = chosen.selection.unverified();
     let (lines, folders) = host.standings(&chosen.crates, target)?;
     let text = if chosen.json {
         if let Some(warning) = warning {

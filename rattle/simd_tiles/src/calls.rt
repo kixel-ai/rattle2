@@ -1,0 +1,34 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/simd_tiles` compile this same file as Rust.
+
+use crate::{turn_all, turned};
+use record::{Log, call};
+
+struct Here;
+
+/// No two of them are the same, and neither is any of their turns.
+fn numbered<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    let mut next = 0u8;
+    for byte in &mut bytes {
+        *byte = next;
+        next = next.wrapping_add(1);
+    }
+    bytes
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    // Both ways, which give different tiles.
+    call!(log, turned(numbered::<64>(), true));
+    call!(log, turned(numbered::<64>(), false));
+    // No tile, a byte less than one, one, and two with some bytes after them that stay.
+    let mut none = [0u8; 0];
+    call!(log, turn_all(&mut none); none);
+    let mut less = numbered::<63>();
+    call!(log, turn_all(&mut less); less);
+    let mut one = numbered::<64>();
+    call!(log, turn_all(&mut one); one);
+    let mut more = numbered::<133>();
+    call!(log, turn_all(&mut more); more);
+    log.into_text()
+}

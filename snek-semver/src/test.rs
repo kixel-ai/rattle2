@@ -834,7 +834,7 @@ fn opaque_debug_changes_do_not_break_rust_callers() {
     old.interface.types.insert(
         "T".into(),
         Shape {
-            derives: vec!["Debug".into()],
+            derives: vec!["Copy".into(), "Debug".into()],
             implements: vec!["Debug".into()],
             fields: vec![Field {
                 docs: vec![],
@@ -848,6 +848,7 @@ fn opaque_debug_changes_do_not_break_rust_callers() {
     new.interface.types.insert(
         "T".into(),
         Shape {
+            derives: vec!["Copy".into()],
             fields: vec![Field {
                 docs: vec![],
                 is_public: true,
@@ -1778,4 +1779,91 @@ fn zeroed_constructors_are_public_api() {
     let removed = diff(&["c::T", "c::U"], &["c::T"]);
     assert_eq!((removed.level, removed.breaks.len()), (Level::Breaking, 1));
     assert_eq!(removed.breaks[0].path, "type c::U");
+}
+
+#[test]
+fn transparent_payload_can_neither_disappear_nor_appear() {
+    let wrapper = |ty| {
+        let mut p = package();
+        p.interface.types.insert(
+            "Wrapper".into(),
+            Shape {
+                reprs: vec!["transparent".into()],
+                fields: vec![Field {
+                    name: "value".into(),
+                    docs: vec![],
+                    is_public: false,
+                    ty,
+                }],
+                ..shape()
+            },
+        );
+        p
+    };
+    let value = wrapper(Type::Scalar("u32".into()));
+    let empty = wrapper(Type::Unit);
+    for report in [diff(&value, &empty), diff(&empty, &value)] {
+        assert!(
+            report
+                .breaks
+                .iter()
+                .any(|it| it.reason.contains("transparent")),
+            "{report:?}"
+        );
+    }
+}
+
+#[test]
+fn rust_debug_and_non_exhaustive_use_the_same_value_surface() {
+    let value = Shape {
+        fields: vec![Field {
+            name: "value".into(),
+            docs: vec![],
+            is_public: true,
+            ty: Type::Scalar("u32".into()),
+        }],
+        derives: vec!["Copy".into()],
+        ..shape()
+    };
+    for mut old in [
+        Shape {
+            derives: vec![],
+            ..value.clone()
+        },
+        Shape {
+            generics: vec!["T".into()],
+            ..value.clone()
+        },
+        Shape {
+            variants: Some(vec![Variant {
+                name: "A".into(),
+                docs: vec![],
+                fields: vec![],
+                form: Form::Unit,
+                ghosts: vec!["valid".into()],
+            }]),
+            derives: vec!["Copy".into()],
+            ..shape()
+        },
+        Shape {
+            drop: Some("T::drop".into()),
+            derives: vec![],
+            ..value
+        },
+    ] {
+        let mut a = package();
+        let mut b = package();
+        b.interface.types.insert(
+            "T".into(),
+            Shape {
+                is_non_exhaustive: true,
+                ..old.clone()
+            },
+        );
+        old.implements.push("Debug".into());
+        old.derives.push("Debug".into());
+        a.interface.types.insert("T".into(), old);
+        let report = diff(&a, &b);
+        assert!(report.breaks.is_empty(), "{report:?}");
+    }
 }

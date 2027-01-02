@@ -4,7 +4,7 @@ axiom snek_runner::foreign::link, of the symbol `snek_runner_link`
     // Why: it copies both path strings, hard-links regular immutable inputs with an EXDEV copy fallback, creates symlinks for the toolchain directories, and keeps no state. `process_test.c` checks both forms.
 
 axiom snek_runner::foreign::spawn, of the symbol `snek_runner_spawn`
-    // Why: it only reads the words, within their length, frees its copy of their addresses, and keeps no state. For `__step`, words after the marker are copied to a memfd and become stdin while argv ends at the marker. `posix_spawnp` returns an errno instead of ending this process. `process_test.c` tries both branches.
+    // Why: it only reads the words, within their length, frees its copy of their addresses, and keeps no state. For `__step`, words after the marker are copied to a private seekable file and become stdin while argv ends at the marker. `posix_spawnp` returns an errno instead of ending this process. `process_test.c` tries both branches.
 
 axiom snek_runner::foreign::spawn_at, of the symbol `snek_runner_spawn_at`
     // Why: it validates the command and directory byte strings, starts one child with a fresh working directory and minimal environment, and keeps no state. `process_test.c` tries the child-group and invalid-path branches.
@@ -16,4 +16,4 @@ axiom snek_runner::foreign::wait, of the symbol `snek_runner_wait`
     // Why: it takes no memory of ours, and refuses what is no child of this process. It may wait forever, which its contract allows. `process_test.c` tries it.
 
 axiom snek_runner::foreign::wait_at, of the symbol `snek_runner_wait_at`
-    // Why: it waits for the direct child without reaping it, kills only that child's private process group before reaping, and returns its status. `process_test.c` proves a descendant holding the output pipe is gone before the pipe is read.
+    // Why: it waits for the direct child and returns its status. On Linux it kills that child's private process group before reaping. On Darwin the compiler stays in the runner group supervised by snek.

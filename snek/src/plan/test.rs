@@ -53,7 +53,10 @@ fn hosted_runner_uses_the_unified_builder() {
     plan.add(
         &crates,
         &Mode::HostedLinked {
-            executable: Some(Level::Default),
+            executable: Some(HostedExecutable {
+                entry: "hosted".into(),
+                level: Level::Default,
+            }),
         },
         &logic(),
         &tools(),
@@ -64,7 +67,13 @@ fn hosted_runner_uses_the_unified_builder() {
         .steps()
         .find(|(_, step)| step.command.first().map(String::as_str) == Some(HOSTED_BUILD))
         .expect("hosted runner build");
-    assert!(hosted.1.command.iter().any(|it| it == "snek_runner::main"));
+    assert!(
+        hosted
+            .1
+            .command
+            .iter()
+            .any(|it| it == "snek_runner::hosted")
+    );
     assert!(
         hosted
             .1
@@ -164,7 +173,16 @@ fn a_hosted_plan_proves_a_foreign_program_and_builds_none() {
 #[test]
 fn unproved_foreign_packages_carry_no_proof_and_cannot_affect_the_next_build() {
     let mut plan = Plan::new().for_hosted(true);
-    for (name, mode) in [("first", Mode::HostedUnproved), ("next", Mode::Unproved)] {
+    for (name, mode) in [
+        (
+            "first",
+            Mode::HostedUnproved(HostedExecutable {
+                entry: "main".into(),
+                level: Level::Default,
+            }),
+        ),
+        ("next", Mode::Unproved),
+    ] {
         plan.add(&stacked(&[program(name)]), &mode, &logic(), &tools(), None)
             .unwrap();
     }

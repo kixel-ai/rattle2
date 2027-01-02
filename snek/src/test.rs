@@ -165,6 +165,8 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
         "snek_runner",
         "snek_runner.mir",
         "snek_runner.axioms",
+        "snek_runner-unproved",
+        "snek_runner-unproved.axioms",
     ] {
         fs::write(out.path().join(name), b"old")?;
     }
@@ -172,6 +174,8 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
     assert!(!out.path().join("snek_runner").exists());
     assert!(!out.path().join("snek_runner.mir").exists());
     assert!(!out.path().join("snek_runner.axioms").exists());
+    assert!(!out.path().join("snek_runner-unproved").exists());
+    assert!(!out.path().join("snek_runner-unproved.axioms").exists());
     drop(older);
     assert_eq!(fs::read(out.path().join("helper"))?, b"old");
     assert_eq!(fs::read_dir(out.path())?.count(), 1);
@@ -432,19 +436,15 @@ fn an_unproven_runner_shares_no_receipts_and_publishes_nothing() {
         unsafe_rust_runner: false,
         runner: Some("runner".into()),
     };
-    let root = |it: &Selection, native, publish| it.root(cache, native, publish).ok();
+    let root = |it: &Selection, publish| it.root(cache, publish).ok();
     let own = |name: &str| Some(cache.join(name));
-    assert_eq!(root(&rust, true, false), own("unsafe-rust-runner"));
-    assert_eq!(root(&rust, true, true), None);
-    assert!(rust.unverified(true).is_some());
-    assert_eq!(root(&named, true, false), own("custom-runner"));
-    // `setup::find` then compares its digest with that of the installed one.
-    assert_eq!(root(&named, true, true), Some(cache.to_owned()));
-    // Elsewhere the Rust decides anyway.
-    for it in [&rust, &named, &Selection::default()] {
-        assert_eq!(root(it, false, true), Some(cache.to_owned()));
-        assert!(it.unverified(false).is_none());
-    }
+    assert_eq!(root(&rust, false), own("unsafe-rust-runner"));
+    assert_eq!(root(&rust, true), None);
+    assert!(rust.unverified().is_some());
+    assert_eq!(root(&named, false), own("custom-runner"));
+    // setup::find compares its digest with that of the installed runner.
+    assert_eq!(root(&named, true), Some(cache.to_owned()));
+    assert_eq!(root(&Selection::default(), false), Some(cache.to_owned()));
 }
 
 /// The runner decides what is proven on x86-64, so the hosted steps that follow take only its proofs.
@@ -550,7 +550,10 @@ fn hosted_inputs_do_not_select_a_backend_or_run_during_native_planning() -> Resu
                         assert_eq!(
                             mode,
                             Mode::HostedLinked {
-                                executable: Some(level)
+                                executable: Some(HostedExecutable {
+                                    entry: "main".into(),
+                                    level
+                                })
                             }
                         );
                     } else {
@@ -560,7 +563,10 @@ fn hosted_inputs_do_not_select_a_backend_or_run_during_native_planning() -> Resu
                 assert_eq!(
                     resolve(Mode::Unproved)?,
                     if build {
-                        Mode::HostedUnproved
+                        Mode::HostedUnproved(HostedExecutable {
+                            entry: "main".into(),
+                            level: Level::Default,
+                        })
                     } else {
                         Mode::Unproved
                     }

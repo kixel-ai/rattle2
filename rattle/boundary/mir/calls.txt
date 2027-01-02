@@ -171,3 +171,9 @@
 {"call":"logged","args":[{"object":"log"},"0102",[[80,false]]],"result":"1"}
 {"call":"Journal::bytes","args":[{"object":"log"}],"result":"0102"}
 {"call":"halvings","args":["9"],"result":3}
+{"call":"sole_number","args":["Here"],"result":"4"}
+{"call":"sash_number","args":[{"left":null,"right":{"width":65535,"height":4294967295}}],"result":"5"}
+{"call":"sash_number","args":[{"left":{"width":65535,"height":4294967295},"right":{"width":65535,"height":4294967295}}],"result":"5"}
+{"call":"drawer_number","args":[{"label":null,"pages":[],"sash":null}],"result":"6"}
+{"call":"drawer_number","args":[{"label":"é","pages":[7],"sash":{"left":{"width":65535,"height":4294967295},"right":{"width":65535,"height":4294967295}}}],"result":"6"}
+{"call":"letter_number","args":[null],"result":"7"}

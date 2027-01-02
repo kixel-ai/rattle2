@@ -108,6 +108,14 @@ impl Scratch {
         })
     }
 
+    /// Leaves the folder to the program that this process becomes. The next run removes it once that and all that it started have
+    /// ended, as it does for a run that was killed.
+    pub fn leave(self) -> Result<()> {
+        crate::unix::keep_after_exec(&self._lock)?;
+        std::mem::forget(self);
+        Ok(())
+    }
+
     /// Has whatever gets these variables use it.
     pub fn join(&self, environment: &mut Environment) {
         if let Some(jobs) = &self.jobs {

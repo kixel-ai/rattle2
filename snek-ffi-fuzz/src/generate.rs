@@ -221,8 +221,7 @@ impl Maker {
         });
     }
 
-    /// One that a reference can lead to. `snek ffi` wants a `&[T]` for a `&Vec<T>`, and a number by value. The package of a crate has no
-    /// type without a size that is only behind a reference.
+    /// One that a reference can lead to. `snek ffi` wants a `&[T]` for a `&Vec<T>`, and a number by value.
     fn lent(&mut self, is_mut: bool) -> Ty {
         let count = self.api.types.len();
         let named = self.rng.below(count);
@@ -232,7 +231,6 @@ impl Maker {
                 let it = self.number();
                 self.vec(it)
             }
-            _ if self.has_no_size(&Ty::Named(named)) => Ty::Object(Class::Handle(0)),
             _ => Ty::Named(named),
         }
     }

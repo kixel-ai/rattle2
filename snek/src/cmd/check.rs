@@ -38,7 +38,7 @@ pub(crate) fn run(
         O3Options::default(),
     );
     if let Ok((outcome, _)) = &mut ran {
-        outcome.runner_warning = chosen.selection.unverified(is_native());
+        outcome.runner_warning = chosen.selection.unverified();
         misses::explain(&host, &chains, outcome);
     }
     tidy(&host.store, limits);

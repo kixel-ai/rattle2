@@ -257,3 +257,27 @@ fn show_both_ratios_and_library_size() {
         serde_json::json!({"head":1234,"base":1000})
     );
 }
+
+#[test]
+fn allowances_select_one_crate_even_when_port_names_repeat() {
+    let rows = || {
+        let mut new = comparison("shared", 10, None);
+        new.name = "wait".into();
+        vec![new, comparison("shared", 202, Some(200))]
+    };
+    let error = gate(rows(), "--allow-new shared").unwrap_err();
+    assert!(error.to_string().contains("ambiguous"));
+    assert!(gate(rows(), "--allow-new wait::shared").is_err());
+    gate(
+        rows(),
+        "--allow-new wait::shared --allow-regression bit_loops::shared=1",
+    )
+    .unwrap();
+    assert!(
+        gate(
+            vec![comparison("shared", 10, None)],
+            "--allow-new shared --allow-new bit_loops::shared"
+        )
+        .is_err()
+    );
+}

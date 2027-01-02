@@ -250,7 +250,10 @@ static void io_checks(void) {
   assert(fcntl(pipe_fds[0], F_GETFD) & FD_CLOEXEC);
   assert(fcntl(pipe_fds[1], F_GETFD) & FD_CLOEXEC);
 #else
-  assert(!pipe(pipe_fds));
+  assert(mir2llvm_sys_pipe2(pipe_fds, 0040000) == -EINVAL);
+  assert(!mir2llvm_sys_pipe2(pipe_fds, 02000000));
+  assert(fcntl(pipe_fds[0], F_GETFD) & FD_CLOEXEC);
+  assert(fcntl(pipe_fds[1], F_GETFD) & FD_CLOEXEC);
 #endif
   assert(write(pipe_fds[1], "pipe", 4) == 4);
   char pipe_first[4] = {0}, pipe_second[4] = {0};

@@ -16,7 +16,14 @@ mod test;
 const READERS: usize = 8;
 
 fn key(pins: &Pins, sandbox: &Sandbox) -> Digest {
+    // A change to the hosted compiler must rebuild the installed ARM64 program.
+    let backend = if crate::is_native() {
+        ""
+    } else {
+        env!("SNEK_HOSTED_DIGEST")
+    };
     Digest::of_parts([
+        backend.as_bytes(),
         bundle::bootstrap_key().as_bytes(),
         sandbox.digest().as_bytes(),
         pins.compiler.as_bytes(),
@@ -45,30 +52,10 @@ pub(super) fn find(
                 path.display()
             );
             fs::copy(path, to)?;
-            #[cfg(unix)]
-            {
-                let bytes = fs::read(to)?;
-                let machine = bytes
-                    .get(18..20)
-                    .and_then(|it| it.try_into().ok())
-                    .map(u16::from_le_bytes);
-                let expected = if cfg!(target_arch = "x86_64") {
-                    62
-                } else if cfg!(target_arch = "aarch64") {
-                    183
-                } else {
-                    0
-                };
-                ensure!(
-                    bytes.starts_with(b"\x7fELF\x02\x01") && machine == Some(expected),
-                    "--runner {} targets ELF machine {}, but this host needs {}; build snek_runner for this host",
-                    path.display(),
-                    machine.map_or_else(|| "unknown".to_owned(), |it| it.to_string()),
-                    expected
-                );
-            }
+            crate::repo::ensure_host_arch("--runner", to)
+                .with_context(|| format!("build {} for this host", path.display()))?;
             let digest = hash(to)?;
-            if crate::is_native() && publish {
+            if publish {
                 let dir = store.runner(key(pins, sandbox))?;
                 let (pinned, hints) = loaded(&dir, None)
                     .context("--runner needs a pinned runner for --write or --upload")?;
@@ -80,8 +67,6 @@ pub(super) fn find(
             }
             Ok(Some((digest, Vec::new())))
         }
-        // Elsewhere the Rust decides, unless one that `mir2llvm` built is named, and `snek toolchain` installs none.
-        None if !crate::is_native() => Ok(None),
         None => {
             let dir = store.runner(key(pins, sandbox))?;
             loaded(&dir, Some(to)).map(Some).with_context(|| format!(
@@ -155,16 +140,15 @@ fn states(pins: &Pins) -> Result<Vec<u8>> {
 
 /// Whether [`install`] still has to prove and link one.
 pub(crate) fn is_missing(pins: &Pins, store: &Store) -> Result<bool> {
-    if !crate::is_native() || !toolchain::is_here(pins) {
-        return Ok(crate::is_native());
+    if !crate::can_prove() || !toolchain::is_here(pins) {
+        return Ok(crate::can_prove());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
     Ok(loaded(&store.runner(key(pins, &sandbox))?, None).is_err())
 }
 
 pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
-    // Elsewhere the Rust decides.
-    if !crate::is_native() {
+    if !crate::can_prove() {
         return Ok(());
     }
     let sandbox = Sandbox::new(&caches()?, pins, store)?;
@@ -176,7 +160,7 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
     if loaded_locked(&dir, None).is_ok() {
         return Ok(());
     }
-    eprintln!("proving the native snek runner with Rust");
+    eprintln!("bootstrapping the snek runner with Rust");
     let work = tempfile::tempdir_in(parent)?;
     let root = work.path();
     bundle::bootstrap(root)?;
@@ -197,12 +181,23 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         command
             .current_dir(root)
             .env_remove("CARGO_MANIFEST_DIR")
+            .env_remove("MIR2LLVM_HOSTED_ALLOCATOR")
+            .env_remove("MIR2LLVM_HOSTED_CGUS")
+            .env_remove("MIR2LLVM_HOSTED_FEATURES")
             .env("SNEK_BIN", &exe);
         command
     };
     output(command("git".as_ref()).args(["init", "-q"]))?;
-    let proof = command(exe.as_os_str())
-        .args(["prove", "--unsafe-rust-runner", "snek_runner"])
+    let mut bootstrap = command(exe.as_os_str());
+    bootstrap.args(["prove", "--unsafe-rust-runner"]);
+    let output = if crate::is_native() {
+        "snek_runner"
+    } else {
+        bootstrap.arg("--executable");
+        "snek_runner-unproved"
+    };
+    let proof = bootstrap
+        .arg("snek_runner")
         .output()
         .context("couldn't start the Rust bootstrap")?;
     // The goals are on stdout. The private checkout and its logs go away when this returns.
@@ -213,7 +208,8 @@ pub(crate) fn install(pins: &Pins, store: &Store) -> Result<()> {
         String::from_utf8_lossy(&proof.stdout)
     );
 
-    let program = root.join(".tmp/proofs/snek_runner");
+    let program = root.join(".tmp/proofs").join(output);
+    crate::repo::ensure_host_arch("bootstrapped snek_runner", &program)?;
     let hints = states(pins)?;
     let seal = Digest::of_parts([hash(&program)?.as_bytes(), &hints]);
     let installed = tempfile::Builder::new()

@@ -1545,6 +1545,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
+name = "simd_tiles"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+ "swole",
+]
+
+[[package]]
 name = "siphasher"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1633,6 +1642,7 @@ dependencies = [
 name = "snek-manifest"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
  "sha2",
  "toml",

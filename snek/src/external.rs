@@ -31,16 +31,9 @@ mod test;
 struct Root {
     #[serde(default)]
     external: BTreeMap<String, External>,
-    /// The folder with its crates.
-    #[serde(rename = "crates-dir")]
-    crates_dir: Option<String>,
-    /// What that was called. Nobody can edit a commit, and reading on without it would look in the wrong folder.
-    #[serde(rename = "crates_dir")]
-    old_crates_dir: Option<String>,
+    crates: Vec<String>,
     #[serde(default)]
-    crates: Option<Vec<String>>,
-    #[serde(default)]
-    skipped: Vec<String>,
+    skipped: BTreeSet<String>,
 }
 
 /// The same of a crate's.
@@ -405,112 +398,36 @@ fn brought(
 /// What the commit has of a crate, and where the crates are that it uses, but for those that only `snek` has.
 fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, External)>)> {
     let own = format!("{}/snek.toml", from.path);
-    let (entry, root): (Entry, Root) = (tree.toml(&own)?, tree.toml("snek.toml")?);
-    let legacy_dir = match (root.crates_dir, root.old_crates_dir) {
-        (Some(_), Some(_)) => bail!(
-            "{}:snek.toml has both `crates-dir` and `crates_dir`",
-            from.rev
-        ),
-        (new, old) => new.or(old),
-    };
-    let legacy_base = legacy_dir
-        .clone()
-        .or_else(|| root.crates.is_none().then(manifest::crates_dir));
-    let patterns: Vec<_> = root
-        .crates
-        .unwrap_or_else(|| {
-            let directory = legacy_base.clone().unwrap_or_else(manifest::crates_dir);
-            vec![if directory == "." {
-                "*".to_owned()
-            } else {
-                format!("{directory}/*")
-            }]
-        })
-        .into_iter()
-        .map(|it| CratePattern::parse(&it).map_err(|error| anyhow!(error)))
-        .collect::<Result<_>>()?;
-    let skipped: Vec<_> = root
-        .skipped
-        .iter()
-        .map(|skip| {
-            if let Some(base) = legacy_base.as_deref().filter(|it| *it != ".")
-                && !skip.starts_with(&format!("{base}/"))
-            {
-                format!("{base}/{skip}")
-            } else {
-                skip.clone()
-            }
-        })
-        .collect();
-    let mut discovered = BTreeMap::new();
-    for path in tree
-        .blobs
-        .keys()
-        .filter(|it| it.ends_with("/snek.toml") && *it != "snek.toml")
-    {
-        let folder = path.trim_end_matches("/snek.toml");
-        let matched = patterns.iter().any(|pattern| {
-            let mut candidate = Some(folder);
-            while let Some(path) = candidate {
-                if pattern.matches(path) {
-                    return true;
-                }
-                candidate = path.rsplit_once('/').map(|(parent, _)| parent);
-            }
-            false
-        });
-        if matched
-            && !skipped
-                .iter()
-                .any(|skip| folder == skip || folder.starts_with(&format!("{skip}/")))
-        {
-            let name = manifest::normalize_name(folder).map_err(|error| anyhow!(error))?;
-            ensure!(
-                discovered.insert(name.clone(), folder.to_owned()).is_none(),
-                "{} has two crates named `{name}`",
-                from.rev
-            );
-        }
-    }
+    let entry: Entry = tree.toml(&own)?;
+    let mut table: toml::Table = tree.toml("snek.toml")?;
+    snek_manifest::adapt_crates(&mut table)
+        .map_err(|error| anyhow!("{}:snek.toml: {error}", from.rev))?;
+    let root: Root = table
+        .try_into()
+        .map_err(|error| anyhow!("{}:snek.toml: {error}", from.rev))?;
+    let patterns = CratePattern::parse_all(&root.crates).map_err(anyhow::Error::msg)?;
+    let discovered = snek_manifest::discover_tree(tree.blobs.keys(), &patterns, &root.skipped)
+        .map_err(|error| anyhow!("{}: {error}", from.rev))?;
     let (mut deps, mut names) = (Vec::new(), Vec::new());
     for dep in &entry.deps {
         names.push(module_name(dep));
         let module = manifest::normalize_name(dep).map_err(|error| anyhow!(error))?;
-        let path = discovered
-            .get(&module)
-            .cloned()
-            .or_else(|| {
-                let old = format!("{}/{}", legacy_base.clone().unwrap_or_default(), dep);
-                tree.blobs
-                    .contains_key(&format!("{old}/snek.toml"))
-                    .then_some(old)
-            })
-            .unwrap_or_else(|| format!("rattle/{dep}"));
-        let beside = External {
-            path,
-            ..from.clone()
-        };
-        let is_beside = tree
-            .blobs
-            .contains_key(&format!("{}/snek.toml", beside.path));
-        let place = match root.external.get(dep) {
-            Some(it) => {
-                ensure!(
-                    !is_beside,
-                    "`{dep}` is both {} and in its [external]",
-                    beside.place()
-                );
-                it.clone()
-            }
-            None if !is_beside && bundle::CRATES.contains(&dep.as_str()) => continue,
-            None => {
-                ensure!(
-                    is_beside,
-                    "it uses `{dep}`, and {}/snek.toml isn't there",
-                    beside.place()
-                );
-                beside
-            }
+        let place = match (root.external.get(dep), discovered.get(&module)) {
+            (Some(_), Some(path)) => bail!(
+                "`{dep}` is both {} and in its [external]",
+                External {
+                    path: path.clone(),
+                    ..from.clone()
+                }
+                .place()
+            ),
+            (Some(it), None) => it.clone(),
+            (None, Some(path)) => External {
+                path: path.clone(),
+                ..from.clone()
+            },
+            (None, None) if bundle::CRATES.contains(&dep.as_str()) => continue,
+            (None, None) => bail!("it uses `{dep}`, and {} has no such crate", from.rev),
         };
         deps.push((module_name(dep), place));
     }

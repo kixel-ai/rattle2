@@ -24,9 +24,9 @@ use environment::inherited;
 use passes::Passes;
 use process::Processes;
 use scratch::Scratch;
-use snek::testing::targets::Host;
+use snek::testing::targets::{Host, Target, Tool};
 use snek::testing::workspace::TRANSLATOR;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -38,6 +38,15 @@ fn target_lanes(cpus: usize, job_count: usize) -> usize {
     } else {
         cpus.div_euclid(4).max(1).min(job_count)
     }
+}
+
+/// What each lane takes at once. All targets of Miri are one, as each of them starts as many interpreters as the whole run may have.
+/// It is the first, since it takes the longest.
+fn queues<T>(jobs: Vec<T>, is_miri: impl Fn(&T) -> bool) -> Vec<Vec<T>> {
+    let (miri, others): (Vec<_>, Vec<_>) = jobs.into_iter().partition(is_miri);
+    let others = others.into_iter().map(|it| vec![it]);
+    let miri = (!miri.is_empty()).then_some(miri);
+    miri.into_iter().chain(others).collect()
 }
 
 impl GateReport {
@@ -77,7 +86,7 @@ use process::Environment;
 #[cfg(test)]
 use snek::Digest;
 #[cfg(test)]
-use snek::testing::targets::{Target, named};
+use snek::testing::targets::named;
 #[cfg(test)]
 use std::ffi::OsStr;
 
@@ -96,7 +105,15 @@ pub fn run(
     let mut chosen = words.choose(&host, &environment)?;
     let repo = Repo::find()?;
     let cpus = crate::jobs::workers(thread::available_parallelism()?.get())?;
-    let scratch = Scratch::new(&repo.root, cpus, target_lanes(cpus, chosen.targets.len()))?;
+    let has_miri = chosen.targets.iter().any(|it| it.tool == Tool::Miri);
+    // Without Miri nothing reads it, and a host whose memory is unknown can still run the rest.
+    let interpreters = if has_miri {
+        crate::jobs::miri()?.interpreters
+    } else {
+        1
+    };
+    let most = queues(chosen.targets.iter().collect(), |it| it.tool == Tool::Miri).len();
+    let scratch = Scratch::new(&repo.root, cpus, target_lanes(cpus, most))?;
     scratch.join(&mut environment);
     let folder: PathBuf = scratch.folder.clone();
     let processes = Processes::new(environment, move || scratch::remove(&folder))?;
@@ -127,6 +144,7 @@ pub fn run(
         scratch: &scratch,
         is_arm_linux: host.arch == "aarch64" && host.os == "linux",
         lanes: cpus.div_euclid(8).max(1).min(cpus),
+        interpreters,
     };
     if !chosen.skipped.is_empty() {
         let skipped = chosen
@@ -180,8 +198,7 @@ pub fn run(
             );
         }
     }
-    let lanes = target_lanes(cpus, jobs.len());
-    let results = process::each(&jobs, lanes, |(target, parts)| {
+    let gate = |(target, parts): &(&Target, BTreeSet<Part>)| {
         let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             deciding::gate(&tester, &passes, target, parts.clone(), &written)
         }))
@@ -190,11 +207,16 @@ pub fn run(
         if let Ok(report) = &report {
             println!("{}", report.text());
         }
-        Ok(report)
+        report
+    };
+    let queues = queues(jobs, |it| it.0.tool == Tool::Miri);
+    let lanes = target_lanes(cpus, queues.len());
+    let results = process::each(&queues, lanes, |queue| {
+        Ok(queue.iter().map(gate).collect::<Vec<_>>())
     })?;
     passes.forget();
     let (mut is_good, mut broken) = (true, Vec::new());
-    for it in results {
+    for it in results.into_iter().flatten() {
         match it {
             Ok(it) => is_good &= it.good,
             Err(error) => broken.push(format!("{error:#}")),

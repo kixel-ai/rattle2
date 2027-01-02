@@ -128,6 +128,13 @@ c = ["native.c"]
 "#;
     let manifest = of(&[("a", text)]).unwrap();
     assert!(manifest.foreign("a").unwrap().hosted.is_some());
+    let other = text.replace(
+        "[foreign.hosted]",
+        "[foreign.hosted]\nentry = \"other::main\"",
+    );
+    assert!(
+        matches!(of(&[("a", &other)]), Err(Error::BadHosted(_, reason)) if reason.contains("entry"))
+    );
 }
 
 #[test]

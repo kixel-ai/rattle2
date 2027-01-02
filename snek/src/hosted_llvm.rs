@@ -514,11 +514,8 @@ impl Builder {
         link.arg("-o").arg(work.join("program"));
         tools::run_within(&mut link, LIMIT).map_err(|it| with_hint(self.target, it))?;
         fs::create_dir_all(&folder)?;
-        // Use a distinct name even across threads. Close the writable
-        // descriptor before publishing an executable (ETXTBSY on Linux).
-        let temporary = tempfile::NamedTempFile::new_in(&folder)?.into_temp_path();
-        fs::rename(work.join("program"), &temporary)?;
-        temporary.persist(&executable)?;
+        // The linker has closed its output in this build's private scratch directory.
+        fs::rename(work.join("program"), &executable)?;
         Ok(executable)
     }
 }

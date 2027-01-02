@@ -6,7 +6,7 @@ use snek_ledger::settle::{Aim, Claim};
 use snek_plan::covers::{Subject, are_libraries, is, is_chain, split};
 use snek_plan::crates::{Crate, is_same};
 use snek_plan::memo::Checked;
-use snek_plan::steps::{Planned, bodies, interface, theorem_of_program};
+use snek_plan::steps::{Planned, bodies, interface, theorem_of_program, typing};
 
 /// What a conditional proof is of. It is what was asked for, and no part of the plan.
 #[derive(Clone, Copy)]
@@ -17,6 +17,8 @@ pub enum Role<'a> {
     Linked(&'a Foreign),
     /// A program that is added to an image which someone else linked.
     Joined(&'a Joining),
+    /// A program whose theorem and types are checked without a linked image or an axiom list.
+    Hosted,
 }
 
 /// The steps of a program that its verdict reads, by their numbers in the plan, with that itself.
@@ -43,6 +45,7 @@ pub fn assumes(plan: &mut Checked<'_>, aim: &Aim, of: &Subject, role: &Role<'_>)
     }
     match role {
         Role::Library => is_library(aim, of, &made),
+        Role::Hosted => is_hosted(it, aim, of, &made),
         Role::Joined(joining) => is_added(it, aim, of, &made, joining),
         Role::Linked(foreign) => is_whole(it, aim, of, &made, foreign),
     }
@@ -60,6 +63,34 @@ fn is_library(aim: &Aim, of: &Subject, made: &[Planned]) -> bool
         Claim::Conditional(None) => true,
         _ => false,
     }
+}
+
+/// A hosted program has exactly the program proof steps. Typing consumes this theorem in place of a linked verdict.
+fn is_hosted(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned]) -> bool
+    requires { length made.now ≤ length aim.now.needs / 5 }
+    ensures { result ≡ true → specs.IsHosted it.now.steps aim.now of.now made.now }
+{
+    let needs = aim.needs.as_slice();
+    let at = made.len() * 5;
+    if !of.as_program || made.len() + 1 != of.chain.len() || needs.len() - at != 4 {
+        return false;
+    }
+    let Claim::Conditional(None) = &aim.claim else { return false };
+    let one = &of.chain[made.len()];
+    let has_interface = is(it, needs, needs[at], &interface(one, true, made));
+    if !has_interface {
+        return false;
+    }
+    let has_bodies = is(it, needs, needs[at + 1], &bodies(one, true, made));
+    if !has_bodies {
+        return false;
+    }
+    let checked = needs[at + 2];
+    let has_theorem = is(it, needs, checked, &theorem_of_program(one, &of.logic, made));
+    if !has_theorem {
+        return false;
+    }
+    is(it, needs, needs[at + 3], &typing(one, &of.logic, made, checked))
 }
 
 /// Whether the claim is that of a program in an image that someone else linked.

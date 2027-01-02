@@ -23,7 +23,7 @@ just fmt-rattle [--check] [PATH...] # format the .rt and .antt files changed sin
 just docs                       # regenerate docs/catalog.md and root README index, check all links; `just ci` also compares proven rows with `snek status`
 just site                       # serve the website in site/public, which has no build step
 just deploy-site                # check its links, and publish it to snek.kixel.me (needs CLOUDFLARE_API_TOKEN). site.yml does this when site/ changes on `main`
-just toolchain                  # download pinned Rattle + stdlib and bootstrap the native runner on x86-64 Linux
+just toolchain                  # download pinned Rattle + stdlib and bootstrap the runner on each proving host
 just check moq_wire             # fast trial of proofs in seconds (`--only fn1,fn2` for specific functions; proves nothing)
 just check-changed              # trial crates changed relative to origin/main
 just lookup length append       # find lemmas, specs, and contracts in pinned Rattle libraries
@@ -58,7 +58,7 @@ just tv --check-coverage --all-targets
 
 In a downstream checkout, run that binary from within the repository that owns `snek.toml`. Use `snek fetch CRATE` to populate the package cache, then `snek tv CRATE`. This checks the recorded package hashes and validates the pre-optimization LLVM for the `[rs]` exports. `--coverage FILE` enforces [exact per-target exceptions](mir2llvm.md#each-function-against-its-mir). `--dump-smt DIR` saves unsolved and refuted questions in a new or empty directory.
 
-Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 55 crates and four MIR fixtures on native targets and for 34 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
+Rattle **proves** its 64-bit MIR. Fetching and validating a package adds no proof. The local gate **SMT-validates** pre-optimization LLVM IR for 56 crates and four MIR fixtures on native targets and for 35 of those crates and the same fixtures on wasm32. LLVM optimizations, machine code and runtime behavior are **tested** only.
 
 ### Rust and LLVM backends
 
@@ -84,7 +84,7 @@ just test-fast [CRATE...]       # test generated Rust in debug on this host only
 just miri [-E 'package(slab)']  # run Miri on uncached crates or filtered tests
 just clippy [PACKAGE...]        # run Clippy with warnings denied on changed or named packages
 just test-prove                 # test snek against true/false contracts and damaged caches, as `just ci` does on Linux
-just test-runner                # test the native Rattle runner plus test-prove and test-external
+just test-runner                # test the native Rattle runner plus test-external and, on Linux, test-prove
 just test-fmt                   # test `snek fmt` with the pinned bundle's formatters
 just test-standalone [SNEK]     # test snek in an isolated repository with none of our scripts
 just test-external              # test snek on crates using [external] pinned repositories

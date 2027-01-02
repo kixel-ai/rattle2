@@ -6,9 +6,9 @@ from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_ledger.types use Conditional, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
 use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Plans use AreLibraries, Is, IsChain
-from Rattle.snek_plan.specs.Steps use bodies, interface, theorem_of_program
+from Rattle.snek_plan.specs.Steps use bodies, interface, theorem_of_program, typing
 from Rattle.snek_plan.types use covers-Subject as Subject, crates-Crate as Crate, crates-Logic as Logic, steps-Planned as Planned
-from Rattle.snek_standing.types use Joined, Library, Linked, assumes-Own as Own, assumes-Role as Role
+from Rattle.snek_standing.types use Hosted, Joined, Library, Linked, assumes-Own as Own, assumes-Role as Role
 from RattleGenerated.Prelude use None, Some, eqb, false, true
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -64,6 +64,21 @@ abbrev pub IsLibrary : Aim → Subject → List Planned → Type 0
 IsLibrary aim of made =
     (of.as_program ≡ false) × (length made ≡ length of.chain) × (aim.claim ≡ Conditional None) × ¬ (foreign_of of.chain ≡ [])
 
+-- This checks no image, so it can never supply an axiom list or stand for a linked verdict.
+pub record IsHosted (steps : List Step) (aim : Aim) (of : Subject) (made : List Planned) : Type 0 where
+  pub one : Crate
+  pub program : of.as_program ≡ true
+  pub is_last : (suc (length made) ≡ length of.chain) × (at of.chain (length made) ≡ Some one)
+  pub claims : aim.claim ≡ Conditional None
+  pub front : ℕ
+  pub compiled : ℕ
+  pub checked : ℕ
+  pub typed : ℕ
+  pub has_interface : Is steps aim.needs front (interface one true made)
+  pub has_bodies : Is steps aim.needs compiled (bodies one true made)
+  pub has_theorem : Is steps aim.needs checked (theorem_of_program one of.logic made)
+  pub has_typing : Is steps aim.needs typed (typing one of.logic made checked)
+
 abbrev pub IsAdded : List Step → Aim → Subject → List Planned → Joining → Type 0
 IsAdded steps aim of made joining = (of.as_program ≡ true) × IsProgram steps aim of made joining
 
@@ -74,6 +89,7 @@ IsWhole steps aim of made foreign =
 
 abbrev pub AsRole : List Step → Aim → Subject → List Planned → Role → Type 0
 AsRole _ aim of made Library = IsLibrary aim of made
+AsRole steps aim of made Hosted = IsHosted steps aim of made
 AsRole steps aim of made (Joined joining) = IsAdded steps aim of made joining.now
 AsRole steps aim of made (Linked foreign) = IsWhole steps aim of made foreign.now
 

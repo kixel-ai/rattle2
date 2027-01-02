@@ -4,7 +4,7 @@
 
 Port the remaining half of [`snek-ffi`](/snek-ffi/src) (~11k prod LOC: Python, Kotlin/JNI, and Node/N-API binding generators, foreign `staticlib` driver build wiring, and `snek ffi pack` archive assembly & verification across all 7 native languages + web — replacing `regex-lite` in [`snek/src/ffi/pack/native.rs`](/snek/src/ffi/pack/native.rs) with exact string parsing) into native Rattle (`rattle/snek_ffi`), verified end-to-end across all target language smoke suites.
 
-Non-goals: deleting Rust `snek-ffi` yet (kept until Wave 5 cutover) or changing `snek ffi publish` (ported in [`rattle-snek-release.md`](/quest/m24/rattle-snek-release.md)).
+Non-goals: deleting Rust `snek-ffi/` yet (kept until Wave 5 alongside `snek-ffi-fuzz`, `snek-ffi/examples/{bind,replay}`, and `snek-ffi/` test/include assets so no throwaway `rattle-ir`/`rattle-lower`/`mir2llvm` struct-conversion shims are written) or changing `snek ffi publish` (ported in [`rattle-snek-release.md`](/quest/m24/rattle-snek-release.md)).
 
 ## Plan
 
@@ -23,7 +23,7 @@ Implementation steps:
    - **Proven (64-bit Rattle MIR):** pure Python/Kotlin/Node generator modules prove panic-free, memory-safe, and syscall-free; the `snek ffi pack` driver proves conditional on `calls_with_children` external runtime axioms.
    - **Tested only:**
      - Assert byte-for-byte identical generated Python, Kotlin, and Node binding sources and deterministic archive contents against Rust `snek-ffi` / `snek ffi pack` across permanent fixtures (`boundary`, `courier`, `kept`).
-     - Run native FFI language smoke suites (C, C++, Go, Python, Kotlin, Node, web) built by `rattle/snek_ffi`, plus `just fix`, `just docs`, and `nix develop --command quest gate just ci`.
+     - Run native FFI language smoke suites (C, C++, Go, Python, Kotlin, Node, web) built by `rattle/snek_ffi`, plus `just fix`, `just docs`, and `nix develop --command just ci`.
 
 ## Required
 

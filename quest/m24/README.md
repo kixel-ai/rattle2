@@ -18,15 +18,15 @@ Baseline audited on `main` (`81612a4f3`):
 
 | Bucket / Crate | `.rs` files | Prod LOC | Test LOC | Disposition & owning milestone/quest |
 |---|---:|---:|---:|---|
-| **`snek-manifest`** | 5 | 1,296 | 330 | Rewrite in Rattle (`m24/rattle-snek-manifest-and-cli-core.md`), delete Rust in Wave 5 |
-| **`rattle-ir` + `rattle-ir/fixtures`** | 33 | 8,001 | 1,706 | Rewrite in Rattle (`m24/rattle-ir-and-fixtures.md`), delete Rust in Wave 5 |
-| **`rattle-lower`** | 18 | 6,860 | 1,525 | Rewrite in Rattle (`m24/rattle-lower.md`), delete Rust in Wave 5 |
-| **`snek-ts`** | 2 | 736 | 349 | Rewrite in Rattle (`m24/rattle-snek-semver-and-ts.md`), delete Rust in Wave 5 |
-| **`snek-semver`** | 2 | 1,464 | 1,781 | Rewrite in Rattle (`m24/rattle-snek-semver-and-ts.md`), delete Rust in Wave 5 |
-| **`mir2rs`** | 24 | 7,807 | 8,108 | Rewrite in Rattle (`m24/rattle-mir2rs.md`), delete Rust in Wave 5 (`crates.io` emission intact) |
+| **`snek-manifest`** | 5 | 1,296 | 330 | Rewrite in Rattle (`m24/rattle-snek-manifest-and-cli-core.md`), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
+| **`rattle-ir` + `rattle-ir/fixtures`** | 33 | 8,001 | 1,706 | Rewrite in Rattle (`m24/rattle-ir-and-fixtures.md`), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
+| **`rattle-lower`** | 18 | 6,860 | 1,525 | Rewrite in Rattle (`m24/rattle-lower.md`), in `mir2rs` bootstrap cycle — delete Rust in Wave 5 |
+| **`snek-ts`** | 2 | 736 | 349 | Rewrite in Rattle (`m24/rattle-snek-semver-and-ts.md`), cut over via committed zero-`build-dep` `snek rs emit --out` Rust (freshness-checked in `just ci`) over a `mir2rs`-expressible JSON boundary & delete handwritten Rust in the same PR |
+| **`snek-semver`** | 2 | 1,464 | 1,781 | Rewrite in Rattle (`m24/rattle-snek-semver-and-ts.md`), delete Rust in Wave 5 (avoids a `rattle_ir::Package` conversion shim for `Library::several` and `read_v1`/`read_v2`) |
+| **`mir2rs`** | 24 | 7,807 | 8,108 | Rewrite in Rattle (`m24/rattle-mir2rs.md`), in bootstrap cycle — delete Rust in Wave 5 (`crates.io` emission intact) |
 | **`mir2llvm` + `mir2llvm/bench`** | 69 | 18,306 | 12,638 | Rewrite in Rattle (`m24/rattle-mir2llvm-core.md` + `rattle-mir2llvm-driver.md`), delete Rust in Wave 5 |
 | **`mir2llvm-tv`** | 38 | 18,911 | 4,024 | Rewrite in Rattle (`m24/rattle-mir2llvm-tv.md`), delete Rust in Wave 5 |
-| **`snek-ffi`** | 51 | 22,348 | 3,527 | Rewrite in Rattle (`m24/rattle-snek-ffi-c-cpp-go-swift.md` + `rattle-snek-ffi-py-kt-node-pack.md`), delete Rust in Wave 5 |
+| **`snek-ffi`** | 51 | 22,348 | 3,527 | Rewrite in Rattle (`m24/rattle-snek-ffi-c-cpp-go-swift.md` + `rattle-snek-ffi-py-kt-node-pack.md`), delete Rust in Wave 5 alongside `snek-ffi-fuzz` and `snek-ffi/` assets |
 | **`snek-release`** | 27 | 13,509 | 7,014 | Rewrite in Rattle (`m24/rattle-snek-release.md`), delete Rust in Wave 5 |
 | **`snek`** (CLI + host driver) | 179 | 38,606 | 25,022 | Rewrite in Rattle (`m24/rattle-snek-cli-proving-and-store.md` + `rattle-snek-cli-backends-and-test.md`), keeping a separate `snek_runner` child process on all 3 proving hosts (verified `x86-model` on `x86_64-linux`, hosted `mir2llvm` on ARM64 Linux/macOS); delete Rust in Wave 5 |
 | **`mir2llvm-fuzz` + `snek-ffi-fuzz`** | 23 | 10,118 | 542 | Rewrite in Rattle (`m24/rattle-fuzzers.md`), delete Rust in Wave 5 |
@@ -42,11 +42,20 @@ Baseline audited on `main` (`81612a4f3`):
 Decided 2027-01-01 (maintainer + orchestrator, `/quest-plan` self-hosting `snek` in native Rattle):
 - ✅ **Self-host `snek` in native Rattle and update [`VISION.md`](/VISION.md#replace) (maintainer):** exit Rust completely across all org repositories except `kixel-ai/rind`, while keeping `crates.io` publication via `snek`/`mir2rs` + `mir2rs-rt` templates 100% intact (rejected: keeping host CLI/compiler plumbing in Rust permanently; dropping `crates.io` publication).
 - ✅ **Keep a separate `snek_runner` child process on all 3 proving hosts (maintainer):** `rattle/snek_bin` builds via hosted `mir2llvm` (required for `std::process::Command` across all 4 targets), ports the planner, store service, and runner transport protocol, and keeps delegating proof/status certificate verification to a separate [`rattle/snek_runner`](/rattle/snek_runner) child process on all three proving hosts (`x86_64-linux` via verified `x86-model`, `aarch64-linux` and `aarch64-darwin` via hosted `mir2llvm`, matching `m12` and preserving one uniform code path and process/fd boundary across all three proving hosts). On a cold runner cache (`~/.cache/snek/runners/` empty or key changed), `snek toolchain` (and explicit `--bootstrap-runner`, tested only, separate receipts, refusing `--write`/`--upload`) uses `snek_bin`'s in-process `snek_key..snek_standing` strictly to prove and link `snek_runner` (rejected: running certificate checking in-process on ARM64 Linux/macOS with a platform-divergent code path; silently downgrading `x86_64-linux` from `x86-model` to `mir2llvm`).
+- ✅ **Per-crate cutover for `snek-ts` via committed zero-`build-dep` `snek rs emit --out` Rust (Decided 2027-01-02, maintainer, `/quest-plan` PR audit + review refinements):** cut **`snek-ts`** (pure, depends only on `serde`, zero `rattle-ir` types) over in [`rattle-snek-semver-and-ts.md`](/quest/m24/rattle-snek-semver-and-ts.md) by committing zero-`build-dep` `snek rs emit --out` `.rs` into `snek-ts/` (freshness-checked in `just ci`, so clean checkouts, `just fetch`, `snek/release.sh`, and `snek/package.nix` build with an empty `~/.cache/snek/mir`) behind a `mir2rs`-expressible JSON boundary and deleting handwritten `snek-ts/src/lib.rs` in the same PR. Crates in `mir2rs`'s own bootstrap cycle (`snek-manifest`, `rattle-ir`, `rattle-lower`, `mir2rs`), crates coupled to handwritten `rattle-ir`/`rattle-lower`/`mir2llvm`/`snek-ffi-fuzz` structs (`snek-semver` via `Library::several` & `read_v1`/`read_v2`, `snek-ffi`, `snek-release`), and hosted subprocess drivers (`mir2llvm`, `mir2llvm-tv`, `snek`, fuzzers) stay dual until Wave 5 stage-1 == stage-2 self-hosting cutover so zero throwaway conversion shims are written (rejected: `mir2rs::build()` build-deps inside `snek`'s Cargo graph, which deadlock `just fetch` on an empty cache; writing throwaway `rattle_ir::Package` or `snek-ffi-fuzz` conversion shims for `snek-semver`/`snek-ffi`/`snek-release` ahead of Wave 5).
 - ✅ **Bottom-up strangler-fig rewrite with differential parity and stage1 == stage2 self-hosting cutover** in 6 waves of landable `[S]`/`[M]` quests (rejected: big-bang rewrite).
 - ✅ **Keep subprocess tool architecture (`clang`/`opt`/`llc`/`lld`/`wasm-opt`, `z3`/`bitwuzla`, `curl`, `git`, `cargo`):** avoids binding `libLLVM`/`libz3`/`libcurl` C++ ABIs into the `snek` binary, preserves crash/memory isolation, and keeps `snek` binaries small and portable across all 4 release targets.
 - ✅ **Pure proven Rattle data-format foundation crates (`snek_json`, `snek_toml`, `snek_zstd`, `snek_archive`, `snek_cli`):** eliminates 13 third-party Rust dependencies (`serde_json`, `toml`, `toml_edit`, `ruzstd`/`zstd`, `flate2`, `tar`, `zip`, `base64`, `sha1`, `roxmltree`, `semver`, `regex-lite`, `clap`) and upgrades parsers/archive extractors to proven panic-free, bomb-safe, path-traversal-safe Rattle MIR (benchmarking pure-Rattle `snek_zstd` on 450 MB bundles before deciding whether optional `[foreign.hosted]` `libzstd` is needed for bundle compression).
 - ✅ **Port test suites & negative controls alongside every backend/validator:** `mir2llvm`'s LLVM/web/refusal suites, `mir2llvm-tv`'s planted-bug controls (`controls.rs`/`terms.rs`), and permanent `generated/*` fixture builds (migrated off `mir2rs::build()` onto `snek rs emit` / materialized sources) move off Rust before the Rust crates are deleted so zero negative-control or `crates.io` test coverage is lost.
 - ✅ **File verified upstream `kixel-ai/rattle` issues rather than working around stdlib/compiler ceilings locally:** filed [`kixel-ai/rattle#236`](https://github.com/kixel-ai/rattle/issues/236), [`#237`](https://github.com/kixel-ai/rattle/issues/237), [`#238`](https://github.com/kixel-ai/rattle/issues/238), and [`#239`](https://github.com/kixel-ai/rattle/issues/239), plus [`kixel-ai/snek#931`](https://github.com/kixel-ai/snek/issues/931).
+
+Decided 2027-01-02 (orchestrator, `/quest-plan` PR audit + `--role advice`):
+- ✅ **Harden Wave 1 foundation crates and sequence Wave 1 harness retirement:** plan [`harden-snek-json-and-toml.md`](/quest/m24/harden-snek-json-and-toml.md) (`[S]`, proving `#![total]`, adding TOML `Limits` + accurate array/table spans, tightening JSON `\n`/`\r`/`\t` escapes, and measuring native `mir2llvm` throughput while keeping intentional `toml_parser`/`toml_edit` BOM & overflowing-float parity) and [`retire-m24-generated-differential-harnesses.md`](/quest/m24/retire-m24-generated-differential-harnesses.md) (`[S]`, converting all six Wave 1 `generated/snek_*` harnesses together once Wave 0 + `#981` + `#990` land).
+- ✅ **Shared `m24` crate standards & quest-graph wiring:**
+  - Every pure `m24` library crate proves `#![total]` (where termination is provable), `specs/Allows.antt`, and `proofs/Guarantee.antt`, and registers permanent `[rs]` crates in `mir2llvm-tv/coverage.toml`.
+  - Sequence `rattle-ir-and-fixtures.md` behind [`authenticated-proved-mir-handoff.md`](/quest/m12/authenticated-proved-mir-handoff.md) (so Waves 2–4 inherit `MirFile` provenance and `rattle verdict --mir` cleanly via one edge) and sequence `rattle-snek-cli-proving-and-store.md` behind [`snek-audit-compiler-contracts.md`](/quest/m12/snek-audit-compiler-contracts.md).
+  - Split large 11k–19k LOC ports (`rattle-mir2llvm-core`, `rattle-mir2llvm-tv`, `rattle-snek-release`, `rattle-snek-ffi-*`, `rattle-snek-cli-proving-and-store`) into reviewable sub-crates / PRs when each unblocks (for reviewability, not an AnTT function limit — `kixel-ai/rattle#12` was already closed by `rattle#20`).
+  - Run `just fix` and `nix develop --command just ci` (without double-gating through `quest gate just ci`).
 
 ### Staged execution waves
 
@@ -55,28 +64,29 @@ Decided 2027-01-01 (maintainer + orchestrator, `/quest-plan` self-hosting `snek`
   2. [`hosted-syscall-parity-and-portable-command.md`](/quest/m24/hosted-syscall-parity-and-portable-command.md) (`[M]`, `Waiting` on `kixel-ai/rattle#36`, `#236`, `#237`) — full `std::fs`/`std::env`/`std::signal` + portable `Command` + static musl linking on Linux & macOS.
   3. [`hosted-windows-x64-runtime.md`](/quest/m24/hosted-windows-x64-runtime.md) (`[M]`, `Waiting` on `kixel-ai/rattle#236`, `#237`) — `x86_64-windows` hosted runtime (`hosted_win.c`) for native `snek.exe`.
 - **Wave 1 — Pure proven Rattle foundation crates (ready):**
-  4. [JSON](/rattle/snek_json/) and [TOML](/rattle/snek_toml/)
+  4. [JSON](/rattle/snek_json/) and [TOML](/rattle/snek_toml/) (hardening in [`harden-snek-json-and-toml.md`](/quest/m24/harden-snek-json-and-toml.md), `[S]`)
   5. [zstd](/rattle/snek_zstd/) and [archives](/rattle/snek_archive/)
   6. [`rattle-snek-manifest-and-cli-core.md`](/quest/m24/rattle-snek-manifest-and-cli-core.md) (`[S]`)
+  7. [`retire-m24-generated-differential-harnesses.md`](/quest/m24/retire-m24-generated-differential-harnesses.md) (`[S]`, after Wave 0 + `#990`)
 - **Wave 2 — Pure proven Rattle IR, lowering, semver, and TS:**
-  7. [`rattle-ir-and-fixtures.md`](/quest/m24/rattle-ir-and-fixtures.md) (`[M]`)
-  8. [`rattle-lower.md`](/quest/m24/rattle-lower.md) (`[M]`)
-  9. [`rattle-snek-semver-and-ts.md`](/quest/m24/rattle-snek-semver-and-ts.md) (`[S]`)
+  8. [`rattle-ir-and-fixtures.md`](/quest/m24/rattle-ir-and-fixtures.md) (`[M]`)
+  9. [`rattle-lower.md`](/quest/m24/rattle-lower.md) (`[M]`)
+  10. [`rattle-snek-semver-and-ts.md`](/quest/m24/rattle-snek-semver-and-ts.md) (`[M]`)
 - **Wave 3 — Backends, SMT translation validator, and FFI generators:**
-  10. [`rattle-mir2rs.md`](/quest/m24/rattle-mir2rs.md) (`[M]`)
-  11. [`rattle-mir2llvm-core.md`](/quest/m24/rattle-mir2llvm-core.md) (`[M]`)
-  12. [`rattle-mir2llvm-driver.md`](/quest/m24/rattle-mir2llvm-driver.md) (`[M]`)
-  13. [`rattle-mir2llvm-tv.md`](/quest/m24/rattle-mir2llvm-tv.md) (`[M]`)
-  14. [`rattle-snek-ffi-c-cpp-go-swift.md`](/quest/m24/rattle-snek-ffi-c-cpp-go-swift.md) (`[M]`)
-  15. [`rattle-snek-ffi-py-kt-node-pack.md`](/quest/m24/rattle-snek-ffi-py-kt-node-pack.md) (`[M]`)
+  11. [`rattle-mir2rs.md`](/quest/m24/rattle-mir2rs.md) (`[M]`)
+  12. [`rattle-mir2llvm-core.md`](/quest/m24/rattle-mir2llvm-core.md) (`[M]`)
+  13. [`rattle-mir2llvm-driver.md`](/quest/m24/rattle-mir2llvm-driver.md) (`[M]`)
+  14. [`rattle-mir2llvm-tv.md`](/quest/m24/rattle-mir2llvm-tv.md) (`[M]`)
+  15. [`rattle-snek-ffi-c-cpp-go-swift.md`](/quest/m24/rattle-snek-ffi-c-cpp-go-swift.md) (`[M]`)
+  16. [`rattle-snek-ffi-py-kt-node-pack.md`](/quest/m24/rattle-snek-ffi-py-kt-node-pack.md) (`[M]`)
 - **Wave 4 — Host CLI, release toolchain, and fuzzers:**
-  16. [`rattle-snek-release.md`](/quest/m24/rattle-snek-release.md) (`[M]`)
-  17. [`rattle-snek-cli-proving-and-store.md`](/quest/m24/rattle-snek-cli-proving-and-store.md) (`[M]`)
-  18. [`rattle-snek-cli-backends-and-test.md`](/quest/m24/rattle-snek-cli-backends-and-test.md) (`[M]`)
-  19. [`rattle-fuzzers.md`](/quest/m24/rattle-fuzzers.md) (`[M]`)
+  17. [`rattle-snek-release.md`](/quest/m24/rattle-snek-release.md) (`[M]`)
+  18. [`rattle-snek-cli-proving-and-store.md`](/quest/m24/rattle-snek-cli-proving-and-store.md) (`[M]`)
+  19. [`rattle-snek-cli-backends-and-test.md`](/quest/m24/rattle-snek-cli-backends-and-test.md) (`[M]`)
+  20. [`rattle-fuzzers.md`](/quest/m24/rattle-fuzzers.md) (`[M]`)
 - **Wave 5 — Self-hosting bootstrap, Rust deletion, and final cleanup:**
-  20. [`self-host-bootstrap-and-retire-rust-snek.md`](/quest/m24/self-host-bootstrap-and-retire-rust-snek.md) (`[M]`)
-  21. [`retire-migrate-and-native-rust-shells.md`](/quest/m24/retire-migrate-and-native-rust-shells.md) (`[S]`)
+  21. [`self-host-bootstrap-and-retire-rust-snek.md`](/quest/m24/self-host-bootstrap-and-retire-rust-snek.md) (`[M]`)
+  22. [`retire-migrate-and-native-rust-shells.md`](/quest/m24/retire-migrate-and-native-rust-shells.md) (`[S]`)
 
 ### Verification-tier boundaries (kept strictly separate)
 

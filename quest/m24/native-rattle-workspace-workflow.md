@@ -9,7 +9,7 @@ Non-goals: replacing `snek test` for `mir2rs` Rust targets (`miri`/`asan`/`wasm3
 ## Plan
 
 Verified baseline on `main`:
-- Today, building and running a native Rattle executable requires `snek prove --executable` / `--o3` / `--hosted` / `--unproved` with manual `.tmp/proofs/` path invocation, while `snek test` ([`snek/src/test.rs`](/snek/src/test.rs)) drives Cargo/Rust test targets over `generated/*`.
+- Today, building and running a native Rattle executable requires `snek prove --executable` / `--o3` / `--hosted` / `--unproved` with manual `.tmp/proofs/` path invocation, while `snek test` ([`snek/src/tester.rs`](/snek/src/tester.rs)) drives Cargo/Rust test targets over `generated/*`.
 - As org repositories exit Rust completely (keeping Rust only for materialized `crates.io` publication), developers and CI need ergonomic native Rattle build/run/test commands that work uniformly on `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`.
 
 Implementation steps:
@@ -17,7 +17,7 @@ Implementation steps:
 1. **Add `snek build` and `snek run` subcommands ([`snek/src/main.rs`](/snek/src/main.rs), `snek/src/cmd/`):**
    - `snek build [CRATE] [--release | --o3] [--hosted] [--from-mir] [--unproved] [--out PATH] [--json]`: builds a program crate (verified x86-64 default on `x86_64-linux`; hosted `mir2llvm` automatically on non-x86-64 hosts or when `--hosted` / `hosted = true` is set; `--from-mir` compiles a hosted executable directly from fetched proved `.rpkg.zst` MIR without running Rattle's prover, so non-proving hosts like `x86_64-windows` can build hosted executables once [`hosted-windows-x64-runtime.md`](/quest/m24/hosted-windows-x64-runtime.md) lands), never silently downgrading a proved build to `--unproved` and printing explicit verification tier (`proven`, `conditional`, `tested (mir2llvm)`, or `unproved`).
    - `snek run [CRATE] [build flags] -- [ARGS...]`: builds (hitting cache) and executes the resulting native binary with forwarded arguments, stdin/stdout/stderr, and exit status.
-2. **Add `snek test --native` ([`snek/src/test.rs`](/snek/src/test.rs), [`snek/src/plan.rs`](/snek/src/plan.rs)):**
+2. **Add `snek test --native` ([`snek/src/tester.rs`](/snek/src/tester.rs), [`snek/src/plan.rs`](/snek/src/plan.rs)):**
    - Run native Rattle `#[test]` suites across selected library/program crates (supporting `--filter`, `--jobs`, `--unproved` for fast dev-loop testing vs proved `--tests` default, and `--json` summary output) without invoking `cargo` or requiring `[rs]` exports.
    - Ensure hosted `mir2llvm` test binaries run cleanly on `aarch64-linux` and `aarch64-darwin` alongside native `x86-model` test binaries on `x86_64-linux`, reporting exact verification tier (`proven` vs `tested (mir2llvm)`).
 3. **Document & verify (proven vs tested):**

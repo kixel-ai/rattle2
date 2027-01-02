@@ -12,7 +12,7 @@
 
 ## Bold bets
 
-- **Own `kixel-ai/rattle` without artificial ceilings:** Upstream (`3237c149`) is frozen. Self-compile natively on x86-64/ARM64 Linux and macOS (zero `bwrap`/Nix for trusted builds), and aggressively fix language, stdlib, prover, and AnTT limits in our fork whenever they pay off — lifting the 3,000-function crate ceiling, proving 32-bit `core`/`alloc`, exporting authenticated MIR + proved optimization metadata, and speeding up AnTT.
+- **Own `kixel-ai/rattle` without artificial ceilings:** Upstream (`3237c149`) is frozen. Self-compile natively on x86-64/ARM64 Linux and macOS (zero `bwrap`/Nix for trusted builds), and aggressively fix language, stdlib, prover, and AnTT limits in our fork whenever they pay off — proving 32-bit `core`/`alloc`, exporting authenticated MIR + proved optimization metadata, and speeding up AnTT (the old `asm fn` crate ceiling in `kixel-ai/rattle#12` was resolved in `rattle#20`).
 - **One clean backend per target, fewest intermediates:**
   - *x86-64 Linux servers:* Keep Rattle's verified `x86-model` backend as the verified default (self-hosting, Landlock, verified syscalls, OOM-abort freedom, zero Rust on the hot path), with an explicit opt-in hosted `mir2llvm` path (planned in `quest/m21/`, `kixel-ai/rattle#27`) for fork-added hardware ops and unmodeled syscalls (`io_uring`, `SCM_RIGHTS`, `std::process`) until `x86-model` or LLVM verification converges.
   - *FFI & non-x86-64 hosts:* `mir2llvm` straight to LLVM, skipping `rustc` (and C for Python/Kotlin/Node) with typed Rattle contracts, zero hidden copies, and link/load-time ABI handshakes.

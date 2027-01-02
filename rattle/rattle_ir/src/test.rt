@@ -22,6 +22,10 @@ fn versions_and_structure() -> u8 {
             return 2;
         }
     }
+    let other = br#"{"program":[{"future":null}],"schema_version":5}"#;
+    if !matches!(program(other), Err(why) if why.contains("schema version 5")) {
+        return 4;
+    }
     if Package::read(br#"{"schema_version":4,"program":[]}"#).is_ok() {
         return 3;
     }

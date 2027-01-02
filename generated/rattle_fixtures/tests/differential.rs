@@ -33,6 +33,11 @@ site!(CalleeId);
 site!(OpenedId);
 site!(StmtId);
 
+fn canonical(types: &mut rattle_ir::types::Types<'_>, id: rattle_ir::types::Id) -> Option<String> {
+    let same = types.in_rattle(id);
+    Some(types.name(same))
+}
+
 fn files(pattern: &str) -> Vec<PathBuf> {
     let root = Path::new("../..");
     let output = Command::new("git")
@@ -99,6 +104,25 @@ fn mir() {
         agree(path, format!("m{mir}").as_bytes(), &pkg);
     }
     eprintln!("compared {} MIR fixtures", paths.len());
+}
+
+#[test]
+fn selected_mir() {
+    let json = proof::json(Path::new("../../rattle/boundary")).unwrap();
+    let pkg = Package::read(&json).unwrap();
+    let name = pkg.interface.types["boundary::direct::Stride"]
+        .equality
+        .as_ref()
+        .unwrap()
+        .method_path
+        .clone();
+    let expected = rattle_ir::pkg::text(&json, std::slice::from_ref(&name)).unwrap();
+    assert!(!expected.is_empty());
+    let mut input = format!("s{name}\0").into_bytes();
+    input.extend_from_slice(&json);
+    assert!(rattle_fixtures::replay(&input) == expected.as_bytes());
+    assert!(rattle_ir::pkg::text(&json, &["absent".into()]).is_err());
+    assert!(rattle_fixtures::replay(&[&b"sabsent\0"[..], &json].concat()).is_empty());
 }
 
 #[test]

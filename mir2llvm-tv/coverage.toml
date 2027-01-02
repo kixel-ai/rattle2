@@ -1004,20 +1004,20 @@ unreached = [
 
 ["rattle/rattle_fixtures"]
 unreached = [
-  "f2897.swap_bytes",
-  "f4756.to_mut_array",
-  "f5891.to_mut_array",
-  "f6138.to_mut_array",
-  "s378.LEDGER",
+  "f2915.swap_bytes",
+  "f4780.to_mut_array",
+  "f5919.to_mut_array",
+  "f6166.to_mut_array",
+  "s377.LEDGER",
 ]
 
 ["rattle/rattle_fixtures".wasm32]
 unreached = [
-  "f2897.swap_bytes",
-  "f4756.to_mut_array",
-  "f5891.to_mut_array",
-  "f6138.to_mut_array",
-  "s378.LEDGER",
+  "f2915.swap_bytes",
+  "f4780.to_mut_array",
+  "f5919.to_mut_array",
+  "f6166.to_mut_array",
+  "s377.LEDGER",
 ]
 
 ["rattle/simd_tiles"]

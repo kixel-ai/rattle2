@@ -72,6 +72,17 @@ impl<'a> Input<'a> {
 
     pub(super) fn skip_object(&mut self) -> Result<()> {
         object(self.event()?)?;
+        self.skip_contents()
+    }
+
+    pub(super) fn skip_value(&mut self) -> Result<()> {
+        match self.event()? {
+            Event::Array | Event::Object => self.skip_contents(),
+            _ => Ok(()),
+        }
+    }
+
+    fn skip_contents(&mut self) -> Result<()> {
         let mut depth: usize = 1;
         while depth != 0 {
             match self.event()? {

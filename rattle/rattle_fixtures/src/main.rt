@@ -24,6 +24,11 @@ site!(CalleeId);
 site!(StmtId);
 site!(OpenedId);
 
+fn canonical(types: &mut rattle_ir::types::Types<'_>, id: rattle_ir::types::Id) -> Option<String> {
+    let same = types.in_rattle(id).ok()?;
+    Some(types.name(same))
+}
+
 fn emitted(value: &impl Emit) -> Vec<u8> {
     let mut bytes = Vec::new();
     value.emit(&mut bytes);
@@ -82,6 +87,10 @@ fn run(bytes: &[u8]) -> Option<Vec<u8>> {
                 modules::needs_image(text).emit(&mut out);
             }
             return Some(out);
+        }
+        b's' => {
+            let (name, json) = pair(input)?;
+            return Some(pkg::text(json.as_bytes(), &[name.to_owned()]).ok()?.into_bytes());
         }
         b't' => return Some(pkg::text(input, &[]).ok()?.into_bytes()),
         b'p' => Package::read(input).ok()?,

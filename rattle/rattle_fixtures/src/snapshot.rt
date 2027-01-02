@@ -470,6 +470,7 @@ fields!(Layout, size, align, offsets, tag, tags, untagged);
 /// ABI layout and shared-reference safety for each reachable concrete type.
 fn concrete(api: &api::Interface, types: &mut Types<'_>, safety: &mut RefUnwindSafety<'_>, id: Id, out: &mut Vec<u8>) {
     types.name(id).emit(out);
+    super::canonical(types, id).emit(out);
     for abi in Abi::ALL {
         let layout = types.layout(id, abi);
         layout.is_ok().emit(out);
@@ -538,7 +539,11 @@ pub fn snapshot(program: &mir::Program, api: &api::Interface) -> Vec<u8> {
         all.push(&signature.result);
         for ty in all {
             Surface::read(ty, owner).emit(&mut out);
-            Surface::read_for_rust(ty, owner).emit(&mut out);
+            let rust = Surface::read_for_rust(ty, owner);
+            rust.emit(&mut out);
+            if let Ok(surface) = rust {
+                surface.rust().emit(&mut out);
+            }
             let id = written::intern(&mut types, ty);
             id.is_some().emit(&mut out);
             if let Some(id) = id {

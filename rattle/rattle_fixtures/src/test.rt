@@ -21,3 +21,92 @@ fn signature_and_body() -> u8 {
     }
     0
 }
+
+#[test]
+fn refuses_the_rest() -> u8 {
+    use crate::types::{Paths, Reader};
+    let mut paths = Paths::default();
+    paths.add("c::Own", 0);
+    paths.add("c::View", 1);
+    let malformed = [
+        "",
+        "(",
+        "(u8",
+        "u8)",
+        "(,)",
+        "(u8 u8)",
+        "(u8,,)",
+        "u8 u8",
+        "&",
+        "&'a",
+        "& mut",
+        "[u8",
+        "[u8;]",
+        "*u8",
+        "*mut",
+        "fn",
+        "fn(u8",
+        "fn() ->",
+        "Vec<",
+        "Vec<u8",
+        "Vec<u8>>",
+        "Vec<,>",
+        "a::",
+        "::a",
+        "a:b",
+        "dyn",
+        "dyn Send +",
+        "dyn 'a",
+        "&'1 u8",
+        "&' u8",
+        "&'a' u8",
+        "1",
+        "u8;",
+        "mut",
+        "\"u8\"",
+    ];
+    let unsupported = [
+        "[u8]",
+        "[u8; N + 1]",
+        "[u8; -1]",
+        "[u8; a::N]",
+        "[u8; {N}]",
+        "[u8; 1.5]",
+        "[u8; 0x]",
+        "[u8; 4u8]",
+        "[u8; 0b2]",
+        "[u8; 0x1_0000_0000_0000_0000]",
+        "_",
+        "impl Send",
+        "Fn(u8)",
+        "Fn(u8) + Send",
+        "&dyn Send + Sync",
+        "dyn Into<u8>",
+        "dyn ?Sized",
+        "dyn Send + 'a",
+        "dyn for<'a> Fn(&'a u8)",
+        "unsafe fn()",
+        "extern \"C\" fn()",
+        "<T as Iterator>::Item",
+        "Vec::<u8>",
+        "a<T>::b",
+        "Own<3>",
+        "Own<Item = u8>",
+        "vec![u8]",
+        "r#type",
+        "u8<T>",
+        "T<u8>",
+        "MaybeNan<u8>",
+        "MaybeNan",
+    ];
+    for text in malformed.iter().chain(&unsupported) {
+        let mut reader = Reader::new(&paths);
+        reader.generics = vec!["T".into(), "N".into()];
+        reader.owner = Some(Type::Scalar("u8".into()));
+        match reader.read(text, &[]) {
+            Err(error) if error.contains(format!("`{text}`").as_str()) => {}
+            _ => return 1,
+        }
+    }
+    0
+}

@@ -57,11 +57,32 @@ pub fn text(json: &[u8], functions: &[String]) -> Result<String> {
     }
 }
 
+// mirtext can put the version last. No rule for a particular schema
+// should interpret an earlier field until we know the version.
+fn check_version(json: &[u8]) -> Result<()> {
+    let mut input = Input::new(json)?;
+    object(input.event()?)?;
+    while let Some(key) = input.key()? {
+        if key.as_str() == "schema_version" {
+            let version: u64 = input.read()?;
+            if version != SCHEMA_VERSION {
+                return Err(format!(
+                    "this package has the schema version {version}, and this only reads {SCHEMA_VERSION}"
+                ));
+            }
+            return Ok(());
+        }
+        input.skip_value()?;
+    }
+    Err("missing schema_version".into())
+}
+
 // Translation consumes one item at a time. Only the source printer needs to
 // keep wire items around, since a selected function can name an earlier type.
 fn package<'a, T: Read<'a>>(json: &'a [u8]) -> Result<(T, Option<Interface>)> {
+    check_version(json)?;
     let mut input = Input::new(json)?;
-    let mut version = None;
+    let mut version: Option<u64> = None;
     let mut program = None;
     let mut interface: Option<Interface> = None;
     let mut targets = None;
@@ -69,7 +90,7 @@ fn package<'a, T: Read<'a>>(json: &'a [u8]) -> Result<(T, Option<Interface>)> {
     object(input.event()?)?;
     while let Some(key) = input.key()? {
         match key.as_str() {
-            "schema_version" => version_field(&mut input, &mut version)?,
+            "schema_version" => input.field(&mut version, "schema_version")?,
             "program" => input.field(&mut program, "program")?,
             "interface" => input.field(&mut interface, "interface")?,
             "targets" => input.field(&mut targets, "targets")?,
@@ -81,21 +102,12 @@ fn package<'a, T: Read<'a>>(json: &'a [u8]) -> Result<(T, Option<Interface>)> {
         }
     }
     input.finish()?;
-    version.ok_or("missing schema_version")?;
     match &mut interface {
         Some(api) => api.targets = targets.ok_or("missing targets")?,
         None if metadata || targets.is_some() => return Err("missing interface".into()),
         None => {}
     }
     Ok((program.ok_or("missing program")?, interface))
-}
-
-fn version_field(input: &mut Input<'_>, version: &mut Option<u64>) -> Result<()> {
-    input.field(version, "schema_version")?;
-    if *version != Some(SCHEMA_VERSION) {
-        return Err(format!("unsupported schema_version, expected {SCHEMA_VERSION}"));
-    }
-    Ok(())
 }
 
 impl<'a> Read<'a> for Program {

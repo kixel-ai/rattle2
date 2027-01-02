@@ -69,8 +69,9 @@ impl<'p> Reader<'p> {
             .filter(|it| ![VEC, STRING].contains(it))
             .collect();
         let mut left = own.iter();
-        let ty = self.ty(&syntax::parse(text)?, &mut left);
-        let ty = ty.map_err(|it| format!("`{text}`: {it}"))?;
+        let named = |it: String| format!("`{text}`: {it}");
+        let syntax = syntax::parse(text).map_err(named)?;
+        let ty = self.ty(&syntax, &mut left).map_err(named)?;
         match left.next() {
             None => Ok(ty),
             Some(it) => Err(format!("`{text}` doesn't name {it}")),

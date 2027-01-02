@@ -27,6 +27,8 @@ pub fn hosted_digest(root: &Path) -> io::Result<(String, Vec<PathBuf>)> {
     let mut hasher = Sha256::new();
     hasher.update(digest.as_bytes());
     for name in [
+        // The parent decodes the hosted step and supplies codegen defaults before build_with.
+        "snek/src/drive.rs",
         "snek/src/hosted_llvm.rs",
         "snek/src/hosted_llvm/imports.axioms",
         "rattle/snek_runner/process.c",

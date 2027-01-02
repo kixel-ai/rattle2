@@ -1,4 +1,9 @@
+use super::parent::*;
+use super::stage::{freeze, mode, thaw};
 use super::*;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+use std::time::Duration;
 
 /// Stages below `root`, with an empty stdlib and checkout.
 #[cfg(unix)]
@@ -169,7 +174,6 @@ fn freeze_again(folder: &Path) -> Result<()> {
 
 #[cfg(unix)]
 fn staging_hides_siblings_and_freezes_inputs() -> Result<()> {
-    use std::os::unix::fs::MetadataExt;
     let root = tempfile::tempdir()?;
     let sealed = Sealed {
         stdlib: root.path().join("stdlib"),

@@ -1,5 +1,5 @@
 use super::*;
-use crate::cores::using;
+use crate::cores::{Cores, using};
 use std::sync::{
     Arc, Barrier,
     atomic::{AtomicUsize, Ordering},

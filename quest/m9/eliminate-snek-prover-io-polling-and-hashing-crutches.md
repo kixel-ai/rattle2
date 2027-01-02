@@ -4,7 +4,7 @@
 
 Remove concrete I/O, hashing, synchronization, and networking crutches across `snek`, [`rattle/snek_runner`](/rattle/snek_runner), and `snek fetch`/`upload` — avoiding 100 MB per-run executable copies via hard-link pinning, streaming L1-sized buffers in `snek_runner` instead of allocating 112–256 MiB zero-filled buffers, replacing 1 ms / 200 ms `flock` polling loops with OS-blocking synchronization, replacing per-object `curl` subprocesses with pooled HTTP/2 transfers, and parallelizing Rattle unit tests and cache compression/GC.
 
-Non-goals: weakening proof-step sealing or `snek_runner`'s trust boundary (`harden-snek-runner-process-and-sealing.md` handles C-axiom hardening), changing `Toolchain.worker` or `worker.rs:59` executable digest handling (already owned by in-flight PR `#987` / [`decouple-worker-digest-from-snek-binary.md`](/quest/m9/decouple-worker-digest-from-snek-binary.md)), adding hardware SHA-NI/SHA2 intrinsics to `rattle/sha256` (tracked in `quest/m21/adopt-wave1-fork-stdlib.md`), or weakening crash/SIGKILL slot release invariants.
+Non-goals: weakening proof-step sealing or `snek_runner`'s trust boundary (`harden-snek-runner-process-and-sealing.md` handles C-axiom hardening), changing how [PR #987](https://github.com/kixel-ai/snek/pull/987) keys `Toolchain.worker`, adding hardware SHA-NI/SHA2 intrinsics to `rattle/sha256` (tracked in `quest/m21/adopt-wave1-fork-stdlib.md`), or weakening crash/SIGKILL slot release invariants.
 
 ## Plan
 
@@ -55,7 +55,6 @@ Implementation steps:
 
 - [Harden snek_runner process.c C-axioms, input sealing, and symlink checks](/quest/m12/harden-snek-runner-process-and-sealing.md) - sibling `rattle/snek_runner` changes; keep C axioms aligned
 - [Complete SHA-256 backend acceleration after fork pin](/quest/m21/adopt-wave1-fork-stdlib.md) - pairs streaming L1 buffers with hardware SHA-NI/SHA2
-- [Decouple Toolchain.worker from /proc/self/exe to stop invalidating 395 proof-suite steps on unrelated snek edits](/quest/m9/decouple-worker-digest-from-snek-binary.md) - in-flight PR `#987` touching `Toolchain.worker`
 - [Port snek CLI proving and store to native Rattle](/quest/m24/rattle-snek-cli-proving-and-store.md) - native Rattle port inherits streaming store + blocking sync
 
 ## Hosts

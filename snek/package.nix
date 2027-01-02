@@ -31,6 +31,7 @@ in
       fileset = lib.fileset.unions [
         (lib.fileset.fileFilter (it: it.hasExt "rs" || it.name == "Cargo.toml") ../.)
         ../Cargo.lock
+        ../rust-toolchain.toml
         ../mir2llvm
         ../mir2rs
         # Its hash is in `snek`, once there.

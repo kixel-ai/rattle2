@@ -24,6 +24,7 @@
 
 pub mod arms;
 pub mod equality;
+mod hash;
 pub mod interface;
 mod join;
 pub mod layout;

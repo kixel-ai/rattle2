@@ -5,9 +5,38 @@ use std::io::Write;
 use std::os::fd::FromRawFd;
 use std::path::PathBuf;
 
+// The bundled runner scans for this marker. Never embed the bare prefix.
+#[used]
+static WORKER_MARKER: &[u8] =
+    concat!("SNEK_WORKER_", "DIGEST=", env!("SNEK_WORKER_DIGEST")).as_bytes();
+
+pub(super) fn digest() -> Result<Digest> {
+    let hex = std::hint::black_box(WORKER_MARKER)
+        .strip_prefix(b"SNEK_WORKER_")
+        .and_then(|rest| rest.strip_prefix(b"DIGEST="))
+        .context("invalid worker digest marker")?;
+    std::str::from_utf8(hex)?
+        .parse()
+        .context("invalid worker digest")
+}
+
+pub(crate) fn dispatch() -> Option<std::process::ExitCode> {
+    use std::process::ExitCode;
+    if std::env::args_os().nth(1)? != "__step" {
+        return None;
+    }
+    Some(match main() {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            eprintln!("error: snek worker: {error:#}");
+            ExitCode::from(2)
+        }
+    })
+}
+
 /// The native runner is a process group leader. process.c passes the step
 /// over stdin so only the worker's fixed name appears in the argument list.
-pub(crate) fn main() -> Result<u8> {
+fn main() -> Result<u8> {
     use std::io::Read;
     #[cfg(target_os = "linux")]
     // SAFETY: getpgrp has no arguments or preconditions. If our parent
@@ -63,7 +92,7 @@ pub(crate) fn main() -> Result<u8> {
         checkout,
         commit,
         work_root,
-        worker: hash(&File::open(std::env::current_exe()?)?)?,
+        worker: digest()?,
         image_tools: Digest::of(&[]),
         source: source()?,
     };

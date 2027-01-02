@@ -107,6 +107,37 @@ fn the_digest_is_of_the_translator_alone() {
 }
 
 #[test]
+fn hosted_digest_covers_the_parents_codegen_choices() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    for name in ["mir2llvm", "rattle-ir", "rattle-lower", "snek-manifest"] {
+        fs::create_dir_all(root.join(name).join("src"))?;
+        fs::write(root.join(name).join("Cargo.toml"), "")?;
+    }
+    for name in [
+        "snek/src/drive.rs",
+        "snek/src/hosted_llvm.rs",
+        "snek/src/hosted_llvm/imports.axioms",
+        "rattle/snek_runner/process.c",
+    ] {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, "")?;
+    }
+    let (before, inputs) = translator::hosted_digest(root)?;
+    let driver = root.join("snek/src/drive.rs");
+    assert!(
+        inputs.contains(&driver),
+        "Cargo must track the hosted driver"
+    );
+    fs::write(root.join("snek/src/main.rs"), "// unrelated CLI edit")?;
+    assert_eq!(translator::hosted_digest(root)?.0, before);
+    fs::write(driver, "const DEFAULT_LEVEL: u8 = 3;")?;
+    assert_ne!(translator::hosted_digest(root)?.0, before);
+    Ok(())
+}
+
+#[test]
 fn target_resolves_a_library_folder() {
     let repo = crate::repo::Repo::find().unwrap();
     let manifest = repo.manifest().unwrap();

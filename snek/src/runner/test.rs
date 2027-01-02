@@ -430,13 +430,7 @@ fn confirmation_checks_the_saved_states_and_the_pin() {
     assert!(runner.confirm(&world.host.toolchain).is_err());
 }
 
-/// The answers and the report of a test are only worth what made the program that gave them.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[test]
-#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
-fn what_ran_has_to_come_from_a_verdict() {
-    // `top` returns what this does, and nothing prints a program that ends badly.
-    let world = World::new("pub fn two() -> u8 { 0 }\n\n#[test]\nfn is_two() { let _ = two(); }\n");
+fn printing_plan(world: &World) -> (Plan, Asks) {
     let told = world.crates(2);
     let printing = snek::plan::Printing {
         wanted: snek::answers::Wanted {
@@ -452,6 +446,117 @@ fn what_ran_has_to_come_from_a_verdict() {
     plan.add(&told, &PROVE, logic, tools, Some(&printing))
         .expect("a plan");
     asks.note(&plan, &told, &PROVE, None).expect("its crates");
+    (plan, asks)
+}
+
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner_regressions.sh"]
+fn worker_marker_seals_the_real_executable() -> Result<()> {
+    let world = World::new(TWO);
+    let host = &world.host;
+    let worker = host.store.scratch().join("worker");
+    let image = fs::read(&worker)?;
+    let expected = env!("SNEK_WORKER_DIGEST");
+    assert_eq!(host.toolchain.worker.to_string(), expected);
+    let prefix = ["SNEK_WORKER_", "DIGEST="].concat();
+    let prefix = prefix.as_bytes();
+    let offsets = image
+        .windows(prefix.len())
+        .enumerate()
+        .filter_map(|(i, bytes)| (bytes == prefix).then_some(i + prefix.len()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        offsets.len(),
+        1,
+        "the bundled runner must not match its own source"
+    );
+    assert_eq!(&image[offsets[0]..offsets[0] + 64], expected.as_bytes());
+
+    // Rust replay checks the runner's actual lookup key. A confirmation alone
+    // would check only the shared sandbox digest, which excludes the worker.
+    let (plan, asks) = printing_plan(&world);
+    let check = |toolchain| -> Result<()> {
+        let session = Session::new(&plan, toolchain, Policy::OnlyLook, 1);
+        let (session, _, verdicts) =
+            host.drive(session, Action::Status, &asks, &BTreeMap::new(), |_| {
+                Ok(None)
+            })?;
+        assert!(verdicts.is_some(), "{NEEDS}");
+        assert!(
+            plan.steps()
+                .any(|(id, step)| step.kind == Kind::Build && session.resolved(id).is_some())
+        );
+        Ok(())
+    };
+    check(host.toolchain.clone())?;
+    let mut wrong = host.toolchain.clone();
+    wrong.worker = Digest::of(b"another worker");
+    assert!(
+        check(wrong)
+            .unwrap_err()
+            .to_string()
+            .contains("the runner didn't do what snek would")
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner_regressions.sh"]
+fn refuses_damaged_worker_markers() -> Result<()> {
+    let world = World::new(TWO);
+    let host = &world.host;
+    let runner = host.runner.as_ref().expect(NEEDS);
+    runner.confirm(&host.toolchain)?;
+    // Only this run's private copy changes. Keep the same, otherwise valid,
+    // host message and compiler pin, including when putting the marker back.
+    let worker = host.store.scratch().join("worker");
+    let prefix = ["SNEK_WORKER_", "DIGEST="].concat();
+    let good = format!("{prefix}{}", host.toolchain.worker);
+    let other = format!("{prefix}{}", Digest::of(b"another worker"));
+    for (image, diagnostic) in [
+        (String::from("no marker"), "missing worker digest marker"),
+        (
+            format!("{prefix}{}", "a".repeat(63)),
+            "truncated worker digest marker",
+        ),
+        (
+            format!("{good}{prefix}{}", "F".repeat(64)),
+            "malformed worker digest marker",
+        ),
+        (
+            format!("{good}{other}"),
+            "conflicting worker digest markers",
+        ),
+    ] {
+        fs::write(&worker, image)?;
+        let mut child = Command::new(&runner.path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        super::write(child.stdin.as_mut().unwrap(), &runner.host)?;
+        let output = child.wait_with_output()?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains(diagnostic),
+            "wanted {diagnostic}, got {stderr}"
+        );
+        fs::write(&worker, &good)?;
+        runner.confirm(&host.toolchain)?;
+    }
+    fs::write(worker, good.repeat(2))?;
+    runner.confirm(&host.toolchain)
+}
+
+/// The answers and the report of a test are only worth what made the program that gave them.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "it needs the toolchain and the runner: rattle/test_runner.sh"]
+fn what_ran_has_to_come_from_a_verdict() {
+    // `top` returns what this does, and nothing prints a program that ends badly.
+    let world = World::new("pub fn two() -> u8 { 0 }\n\n#[test]\nfn is_two() { let _ = two(); }\n");
+    let (plan, asks) = printing_plan(&world);
     let (said, has_passed) = world.says(&plan, &asks, Action::Prove);
     assert!(has_passed);
     assert_eq!(said, Verdict::Answered);

@@ -160,12 +160,18 @@ fn a_hosted_proof_without_a_verdict_records_the_program_and_retires_its_outputs(
         .collect();
     assert_eq!(programs, [None, Some("snek_runner")]);
     let out = tempfile::tempdir()?;
-    for name in ["helper", "snek_runner", "snek_runner.mir"] {
+    for name in [
+        "helper",
+        "snek_runner",
+        "snek_runner.mir",
+        "snek_runner.axioms",
+    ] {
         fs::write(out.path().join(name), b"old")?;
     }
     let older = take_outputs(&plan, out.path())?;
     assert!(!out.path().join("snek_runner").exists());
     assert!(!out.path().join("snek_runner.mir").exists());
+    assert!(!out.path().join("snek_runner.axioms").exists());
     drop(older);
     assert_eq!(fs::read(out.path().join("helper"))?, b"old");
     assert_eq!(fs::read_dir(out.path())?.count(), 1);

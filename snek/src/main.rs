@@ -603,12 +603,13 @@ fn proof_program<'a>(plan: &'a Plan, aim: &'a Aim) -> Option<&'a str> {
         .then_some(bodies.crate_name.as_str())
 }
 
-/// Even a proof with no exports invalidates an earlier executable and MIR.
+/// Retire the executable, MIR and axiom list together. Even a failed run
+/// or a replacement without assumptions must leave no old claims beside it.
 fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
     let exports = plan
         .exports()
         .iter()
-        .map(|it| it.name.trim_end_matches(".mir"));
+        .map(|it| it.name.trim_end_matches(".mir").trim_end_matches(".axioms"));
     let programs = plan
         .aims()
         .iter()
@@ -616,7 +617,10 @@ fn take_outputs(plan: &Plan, out: &Path) -> Result<Older> {
     let mut older = Older::default();
     for program in exports.chain(programs).collect::<BTreeSet<_>>() {
         older.take(&out.join(program))?;
-        older.take(&out.join(format!("{program}.mir")))?;
+        if !program.contains('.') {
+            older.take(&out.join(format!("{program}.mir")))?;
+            older.take(&out.join(format!("{program}.axioms")))?;
+        }
     }
     Ok(older)
 }

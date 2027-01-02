@@ -160,7 +160,10 @@ fn package_files(dir: &Path, files: &mut BTreeSet<PathBuf>) -> Result<()> {
 impl Builder {
     pub(super) fn compile_c(&self, source: &Path, object: &Path, include: &Path) -> Result<()> {
         let mut clang = tools::clang(self.target).map_err(anyhow::Error::msg)?;
+        // __FILE__ and assert() must not embed a fresh scratch path on every build.
+        let staged = source.parent().context("C snapshot has no parent")?;
         clang
+            .arg(format!("-ffile-prefix-map={}=/snek", staged.display()))
             .args([
                 "-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c", "-fPIE", "-pthread", "-I",
             ])

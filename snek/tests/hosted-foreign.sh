@@ -17,6 +17,8 @@ cd "$work"
 crate=rattle/fixture
 cp -r "$original" "$crate"
 cp "$crate/native.c" "$crate/link.c"
+# An embedded source path must stay stable across fresh staging directories.
+echo 'const char fixture_source[] = __FILE__;' >>"$crate/link.c"
 manifest=$crate/snek.toml
 list=$crate/imports.axioms
 git init -q .
@@ -69,6 +71,15 @@ rebuilt
 build 42 --hosted --unproved
 jq -e 'all(.crates[]; .status == "unproved")' result.json >/dev/null || fail "unproved build claimed a proof"
 reused
+# The native replacement has no verified list. It must retire its predecessor's.
+if [ "$(uname -m)" = x86_64 ]; then
+	"$snek" prove --json --foreign fixture >result.json || fail "native imports"
+	cc -o image "$crate/native.c" .tmp/proofs/fixture.foreign/imports.o
+	"$snek" prove --json --unproved --image image fixture >result.json || fail "native replacement"
+	[ ! -e .tmp/proofs/fixture-unproved.axioms ] || fail "stale hosted assumptions"
+	.tmp/proofs/fixture-unproved >actual
+	printf '42\n' | diff -u - actual
+fi
 sed -i 's/value + 1/value + 2/' "$crate/link.c"
 build 44 --hosted --unproved
 rebuilt

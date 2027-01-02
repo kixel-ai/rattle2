@@ -83,6 +83,7 @@ pub fn axioms(
         ));
     }
     let mut text = HEAD.to_owned();
+    let mut symbols = BTreeMap::new();
     for path in reached {
         let module = stand_ins
             .get(crate_of(path))
@@ -90,7 +91,13 @@ pub fn axioms(
         let it = interface.declared.get(path).ok_or_else(|| {
             format!("{path} has no declaration whose contract {AXIOMS} could have, as a trait's method or what a macro makes. Rust can only stand in for a public function")
         })?;
-        let _ = writeln!(text, "\naxiom {path}, of `::{module}::{}`", short(path));
+        let symbol = format!("::{module}::{}", short(path));
+        if let Some(other) = symbols.insert(symbol.clone(), path) {
+            return Err(format!(
+                "{path} and {other} have the same stand-in `{symbol}`"
+            ));
+        }
+        let _ = writeln!(text, "\naxiom {path}, of `{symbol}`");
         add_contract(&mut text, it.is_total, &it.source);
     }
     Ok(text)

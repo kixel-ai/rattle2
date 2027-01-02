@@ -301,6 +301,78 @@ fn a_crate_with_aliases_is_no_repository() {
 }
 
 #[test]
+fn only_nonempty_root_manifests_are_roots() {
+    for text in ["", "# crate", "deps = []"] {
+        assert!(repository(text).unwrap().is_none(), "{text}");
+    }
+    for text in [
+        "targets = ['host']",
+        "[upstream]",
+        "[external]",
+        "crates = ['libs/*']",
+    ] {
+        assert!(repository(text).unwrap().is_some(), "{text}");
+    }
+    for text in [
+        "crates-dir = '../outside'",
+        "crates = ['../outside/*']",
+        "targets = []\ndeps = []",
+    ] {
+        assert!(repository(text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn pins_and_build_inputs_are_local_and_unambiguous() {
+    let rev = "abcdef6789012345678901234567890123456789";
+    let pin = |path: &str, rev: &str| {
+        format!("[external.lib]\ngit = 'https://example.org/lib'\nrev = '{rev}'\npath = '{path}'")
+    };
+    repository(&pin("libs/lib", rev)).unwrap();
+    for bad in ["main", &rev[..39], &rev.to_uppercase()] {
+        assert!(repository(&pin("libs/lib", bad)).is_err());
+    }
+    for bad in [
+        "",
+        "../x",
+        "nested/../x",
+        "a//b",
+        "/x",
+        "C:/x",
+        r"..\x",
+        "./x",
+    ] {
+        assert!(repository(&pin(bad, rev)).is_err(), "{bad}");
+        for field in ["drivers", "sources"] {
+            let text = format!("[c]\nexports = {{}}\n{field} = ['{bad}']");
+            assert!(toml::from_str::<Entry>(&text).is_err(), "{text}");
+        }
+        for field in ["image", "sources", "axioms"] {
+            let text =
+                "[foreign]\nimage = 'image'\nsources = ['sources']\naxioms = 'axioms'\nstack = 1"
+                    .replace(&format!("'{field}'"), &format!("'{bad}'"));
+            assert!(toml::from_str::<Entry>(&text).is_err(), "{text}");
+        }
+    }
+    let text = format!("{ENTRY}[rs.types]\n'a::A' = 'Same'\n'b::B' = 'Same'");
+    assert!(
+        toml::from_str::<Entry>(&text)
+            .unwrap_err()
+            .to_string()
+            .contains("Same")
+    );
+}
+
+#[test]
+fn aliases_leave_hyphenated_mir_identifiers_whole() {
+    let all = aliases("T = 'U', foo = 'bar', extern = 'other'").unwrap();
+    assert_eq!(
+        all.apply("impl-T::extern-foo<T, foo>"),
+        "impl-T::extern-foo<U, bar>"
+    );
+}
+
+#[test]
 fn glob_ends_cannot_overlap() {
     for parent in ["", "rattle/"] {
         let pattern = CratePattern::parse(&format!("{parent}foo*foo")).unwrap();

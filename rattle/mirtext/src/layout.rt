@@ -16,12 +16,20 @@ fn is_word(it: u8) -> bool {
     it.is_ascii_alphanumeric() || it == b'_'
 }
 
-/// The words of types that have an address. A type of a crate, an alias and a generic type may have one too, and aren't recorded.
-const ADDRESSES: [&str; 12] = ["Arc", "Box", "NonNull", "Rc", "String", "Vec", "VecDeque", "dyn", "fn", "isize", "str", "usize"];
-
-/// Whether a type names an address, or a macro's parameter that could be one.
-fn has_address(ty: &str) -> bool {
-    ty.contains('&') || ty.contains('*') || ty.contains('$') || ADDRESSES.iter().any(|it| !places(ty, it).is_empty())
+/// Calls the package may omit entirely, as in private or unused functions.
+/// For applications of named types a type argument may be a phantom.
+fn direct_address(ty: &str) -> bool {
+    let ty = ty.trim();
+    if ty.starts_with('&') || ty.starts_with('*') || ty.starts_with("fn(") {
+        return true;
+    }
+    if let Some(array) = ty.strip_prefix('[')
+        && let Some((element, _)) = array.rsplit_once(';')
+    {
+        return direct_address(element);
+    }
+    let name = ty.split('<').next().unwrap_or("");
+    matches!(crate::checked::last(name), "HashMap" | "BTreeMap" | "BTreeSet" | "Slots" | "RefSlice" | "MutSlice" | "RefStr" | "Arc" | "Box" | "NonNull" | "Rc" | "String" | "Vec" | "VecDeque" | "isize" | "str" | "usize")
 }
 
 /// Where this whole word is in the text.
@@ -41,30 +49,46 @@ fn places(text: &str, word: &str) -> Vec<usize> {
 
 /// The text of a macro, which no parser says more of.
 fn inspect_macro(wide: &mut Vec<String>, module: &str, text: &str) {
-    for at in places(text, "BITS") {
-        let before = text[..at].trim_end();
-        if !before.ends_with("::") {
-            continue;
-        }
-        let owner = before[..before.len() - 2].trim_end();
-        let bytes = owner.as_bytes();
-        let mut start = bytes.len();
-        while start > 0 && is_word(bytes[start - 1]) {
-            start -= 1;
-        }
-        let name = &owner[start..];
-        // A macro's parameter can have the name of a type.
-        let is_parameter = start > 0 && bytes[start - 1] == b'$';
-        if is_parameter || !(fixed(name) || matches!(name, "Ipv4Addr" | "Ipv6Addr")) {
-            wide.push(format!("{module}: {name}::BITS in a macro"));
+    for word in [
+        "BITS",
+        "MAX",
+        "MIN",
+        "from_le_bytes",
+        "from_be_bytes",
+        "from_ne_bytes",
+    ] {
+        for at in places(text, word) {
+            let before = text[..at].trim_end();
+            if !before.ends_with("::") {
+                continue;
+            }
+            let owner = before[..before.len() - 2].trim_end();
+            let bytes = owner.as_bytes();
+            let mut start = bytes.len();
+            while start > 0 && is_word(bytes[start - 1]) {
+                start -= 1;
+            }
+            let name = &owner[start..];
+            // A macro's parameter can have the name of a type.
+            let is_parameter = start > 0 && bytes[start - 1] == b'$';
+            if (is_parameter && !word.starts_with("from_"))
+                || name == "isize"
+                || (name == "usize" && word != "MIN")
+                || (word == "BITS" && !(fixed(name) || matches!(name, "Ipv4Addr" | "Ipv6Addr")))
+            {
+                wide.push(format!("{module}: {name}::{word} in a macro"));
+            }
         }
     }
-    for word in ["size_of", "align_of"] {
+    for word in ["size_of", "align_of", "size_of_val", "align_of_val"] {
         for at in places(text, word) {
             let rest = &text[at + word.len()..];
             // The type may have parentheses too.
             let end = rest.find(">(").or(rest.find('(')).unwrap_or(rest.len());
-            if has_address(&rest[..end]) {
+            let ty = rest[..end].trim().strip_prefix("::<").unwrap_or("").trim();
+            if word.starts_with("align") && matches!(ty, "u64" | "i64" | "f64") {
+                wide.push(format!("Narrow4: {module}: {word} in a macro"));
+            } else if !fixed(ty) {
                 wide.push(format!("{module}: {word} in a macro"));
             }
         }
@@ -76,38 +100,102 @@ fn inspect_macro(wide: &mut Vec<String>, module: &str, text: &str) {
     }
 }
 
-pub fn inspect(wide: &mut Vec<String>, module: &str, text: &str, root: AnyNode<'_>) -> Result<(), String> {
-    let mut pending = vec![root];
-    while let Some(node) = pending.pop() {
-        if matches!(node.form(), Form::MacroRules | Form::Macro | Form::MacroItem | Form::MacroPattern | Form::MacroType) {
+pub fn inspect(
+    wide: &mut Vec<String>,
+    module: &str,
+    text: &str,
+    root: AnyNode<'_>,
+) -> Result<(), String> {
+    walk(wide, module, text, root, true)
+}
+
+fn walk(
+    wide: &mut Vec<String>,
+    module: &str,
+    text: &str,
+    root: AnyNode<'_>,
+    folded: bool,
+) -> Result<(), String> {
+    let mut pending = vec![(root, folded)];
+    while let Some((node, folded)) = pending.pop() {
+        let folded = folded
+            || matches!(node.form(), Form::ConstBlock | Form::ConstArgument | Form::Const);
+        if matches!(node.form(), Form::MacroRules | Form::Macro | Form::MacroItem | Form::MacroPattern | Form::MacroType)
+        {
             inspect_macro(wide, module, source(text, node));
             continue;
         }
         let children = node.children();
         if let Some(body) = node.function_body() {
             let body = body.as_str();
-            let parsed = syntax::parse_body(body).map_err(|_| format!("cannot parse a function body in {module}"))?;
-            inspect(wide, module, body, parsed.root())?;
+            let parsed = syntax::parse_body(body).map_err(
+                |_| format!("cannot parse a function body in {module}"),
+            )?;
+            walk(wide, module, body, parsed.root(), false)?;
         }
-        if node.form() == Form::Item && children.get(6).is_some_and(|it| source(text, it) == "asm") {
+        if node.form() == Form::Item
+            && children.get(6).is_some_and(|it| source(text, it) == "asm")
+        {
             wide.push(format!("{module}: asm fn"));
             continue;
+        }
+        if folded
+            && node.form() == Form::Call
+            && let Some(callee) = children.get(0)
+        {
+            let path = source(text, callee);
+            if matches!(crate::checked::last(path), "size_of_val" | "align_of_val") {
+                wide.push(format!("{module}: {path}"));
+            }
         }
         if node.form() == Form::Path && !children.is_empty() {
             let last = children.get(children.len() - 1).unwrap();
             let name = last.children().get(0).unwrap_or(last);
             // A turbofish on an imported function has just one segment.
-            let owner = if children.len() > 1 { source(text, children.get(children.len() - 2).unwrap()) } else { "" };
-            let sensitive = match source(text, name) {
+            let owner = if children.len() > 1 {
+                source(text, children.get(children.len() - 2).unwrap())
+            } else {
+                ""
+            };
+            let owner = owner.trim_start_matches('<').trim_end_matches('>').trim();
+            let word = source(text, name);
+            let sensitive = match word {
                 // By itself, it is a constant of the crate, or a function.
-                "BITS" | "to_le_bytes" | "to_be_bytes" | "to_ne_bytes" if owner.is_empty() => false,
+                "MAX" => matches!(owner, "usize" | "isize"),
+                "MIN" => owner == "isize",
+                "BITS"
+                | "to_le_bytes"
+                | "to_be_bytes"
+                | "to_ne_bytes"
+                | "from_le_bytes"
+                | "from_be_bytes"
+                | "from_ne_bytes"
+                    if owner.is_empty() => false,
                 "BITS" => !fixed(owner) && !matches!(owner, "Ipv4Addr" | "Ipv6Addr"),
-                "size_of" | "align_of" => {
+                "size_of" | "align_of" | "size_of_val" | "align_of_val" => {
                     let args = last.children().get(1);
                     let ty = args.and_then(|it| it.children().get(0));
-                    ty.is_some_and(|it| has_address(source(text, it)))
+                    if let Some(it) = ty {
+                        let ty = source(text, it);
+                        if word.starts_with("align") && matches!(ty, "u64" | "i64" | "f64") {
+                            wide.push(format!("Narrow4: {module}: {}", source(text, node)));
+                        }
+                        // For calls with a MIR body the outer type decides. A pointer as a
+                        // type argument alone says nothing about an enclosing type's layout.
+                        (if folded {
+                            !fixed(ty)
+                        } else {
+                            direct_address(ty)
+                        })
+                    } else {
+                        false
+                    }
                 }
-                "to_le_bytes" | "to_be_bytes" | "to_ne_bytes" => !fixed(owner),
+                "to_le_bytes"
+                | "to_be_bytes"
+                | "to_ne_bytes" => !fixed(owner),
+                // An alias, a macro parameter or a SIMD type is resolved at its MIR call.
+                "from_le_bytes" | "from_be_bytes" | "from_ne_bytes" => matches!(owner, "usize" | "isize"),
                 _ => false,
             };
             if sensitive {
@@ -117,7 +205,7 @@ pub fn inspect(wide: &mut Vec<String>, module: &str, text: &str, root: AnyNode<'
         let mut index = 0;
         while let Some(child) = children.get(index) {
             index += 1;
-            pending.push(child);
+            pending.push((child, folded));
         }
     }
     Ok(())

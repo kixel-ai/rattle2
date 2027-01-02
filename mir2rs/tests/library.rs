@@ -40,7 +40,7 @@ struct Repo(tempfile::TempDir);
 impl Repo {
     fn new() -> Self {
         let it = Self(tempfile::tempdir().expect("a folder"));
-        it.write("snek.toml", "");
+        it.write("snek.toml", "crates = [\"rattle/*\"]\n");
         it.write("rattle/d/snek.toml", "");
         it
     }
@@ -469,11 +469,12 @@ fn names_that_the_crates_give() {
         &all,
         "the `[rs.types]` of a calls d::Plain `Flat`, and that of b calls it `Even`",
     );
-    own("a", "\"d::Plain\" = \"Flat\"\n\"d::T\" = \"Flat\"\n");
-    own("b", "");
+    // Both manifests are valid alone. Together their aliases collide in edge.
+    own("b", "\"d::T\" = \"Flat\"\n");
     repo.refuses(&all, "which have one name in Rust of the module `edge`");
 
     // A listed crate without a proof has names too.
+    own("b", "");
     own("a", "");
     let rs = "[rs]\nexports = []\n[rs.types]\n";
     repo.write("rattle/d/snek.toml", &format!("{rs}\"d::T\" = \"Edge\""));

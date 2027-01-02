@@ -351,7 +351,8 @@ fn a_constant_has_to_fit() {
     of_static("4294967295").expect("it fits");
     let error = of_static("4294967296").expect_err("a static that doesn't fit");
     assert!(
-        error.contains("4294967296 doesn't fit in the 32 bits"),
+        error
+            .contains("in t::f: no translation on wasm32 for what Rattle proves only with 64 bits"),
         "{error}"
     );
 }
@@ -390,7 +391,8 @@ fn what_a_switch_looks_for_has_to_fit() {
     };
     let error = switch("usize", "4294967296").expect_err("33 bits");
     assert!(
-        error.contains("the constant 4294967296 doesn't fit in the 32 bits of wasm32's usize"),
+        error
+            .contains("in t::f: no translation on wasm32 for what Rattle proves only with 64 bits"),
         "{error}"
     );
     switch("isize", "2147483648").expect_err("32 bits and a sign");
@@ -466,6 +468,13 @@ fn what_needs_64_bits_is_refused() {
 /// No source files are needed to refuse a folded width-dependent constant.
 #[test]
 fn recorded_layout_requirements_block_wasm32() {
+    let mut package = rattle_fixtures::package("t", "", "").expect("a package");
+    package
+        .interface
+        .needs_64bit
+        .push("Narrow4: t: align_of::<u64>".into());
+    Source::new(package, vec![], vec![], Default::default())
+        .expect("wasm32 aligns u64 to eight bytes");
     for what in [
         "usize::BITS",
         "isize::BITS",

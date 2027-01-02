@@ -250,7 +250,10 @@ impl<'p> Types<'p> {
     /// Refuses to lay out this type from now on, and so all code that reads, copies, measures or drops one. An address of one is as
     /// any other.
     pub fn hide(&mut self, path: &str) {
-        self.hidden.insert(path.into());
+        if self.hidden.insert(path.into()) {
+            // A cached layout may contain this type inside another aggregate.
+            self.layouts.clear();
+        }
     }
 
     /// Whether this type is opaque to a foreign binding.
@@ -372,8 +375,26 @@ impl<'p> Types<'p> {
     }
 
     pub fn add_terms(&mut self, terms: &[Term], environment: &mut Environment, depth: usize) {
+        self.add_after(terms, environment, depth, 0);
+    }
+
+    /// The terms an item resolves on its own, without allocating slots for
+    /// its (possibly unknown) number of parameters.
+    pub(crate) fn own_terms(&mut self, generics: &Generics) -> Environment {
+        let mut environment = Vec::new();
+        self.add_after(&generics.terms, &mut environment, 0, generics.parameters);
+        environment
+    }
+
+    fn add_after(
+        &mut self,
+        terms: &[Term],
+        environment: &mut Environment,
+        depth: usize,
+        offset: usize,
+    ) {
         for term in terms {
-            let value = self.term(term, environment, depth);
+            let value = self.term(term, environment, depth, offset);
             environment.push(value);
         }
     }
@@ -409,35 +430,54 @@ impl<'p> Types<'p> {
         }
     }
 
-    fn term(&mut self, term: &Term, known: &Environment, depth: usize) -> Result<Id> {
+    fn term(
+        &mut self,
+        term: &Term,
+        known: &Environment,
+        depth: usize,
+        offset: usize,
+    ) -> Result<Id> {
+        let at = |index: usize| {
+            lookup(
+                known,
+                index
+                    .checked_sub(offset)
+                    .ok_or("unknown generic parameter")?,
+            )
+        };
+        let ids = |indices: &[usize]| indices.iter().copied().map(at).collect::<Result<Vec<_>>>();
+        let resolve = |types: &mut Self, ty: Ty| match ty.known() {
+            Ok(it) => Ok(types.intern(it)),
+            Err(index) => at(index),
+        };
         let ty = match term {
-            Term::Type(ty) => return self.resolve(*ty, known),
+            Term::Type(ty) => return resolve(self, *ty),
             Term::Const(number) => Type::Const(*number),
-            Term::FixedArray(element, len) => Type::Array(self.resolve(*element, known)?, *len),
+            Term::FixedArray(element, len) => Type::Array(resolve(self, *element)?, *len),
             Term::Array(element, len) => {
-                let len = self.number(lookup(known, *len)?)?;
-                Type::Array(lookup(known, *element)?, len)
+                let len = self.number(at(*len)?)?;
+                Type::Array(at(*element)?, len)
             }
-            Term::MaybeUninit(ty) => Type::MaybeUninit(self.resolve(*ty, known)?),
+            Term::MaybeUninit(ty) => Type::MaybeUninit(resolve(self, *ty)?),
             Term::FixedSimd(lane, count) => {
-                let lane = self.resolve(*lane, known)?;
+                let lane = resolve(self, *lane)?;
                 self.simd(lane, *count)?
             }
             Term::Simd(lane, count) => {
-                let count = self.number(lookup(known, *count)?)?;
-                self.simd(lookup(known, *lane)?, count)?
+                let count = self.number(at(*count)?)?;
+                self.simd(at(*lane)?, count)?
             }
-            Term::Named(name, arguments) => Type::Named(name.clone(), pick(known, arguments)?),
-            Term::Impl(name, arguments) => Type::Witness(name.clone(), pick(known, arguments)?),
+            Term::Named(name, arguments) => Type::Named(name.clone(), ids(arguments)?),
+            Term::Impl(name, arguments) => Type::Witness(name.clone(), ids(arguments)?),
             Term::Apply(witness, arguments) => {
-                let witness = lookup(known, *witness)?;
+                let witness = at(*witness)?;
                 let Type::Witness(name, first) = self.get(witness).clone() else {
                     return Err(format!("{} isn't a witness", self.name(witness)));
                 };
-                Type::Witness(name, [first, pick(known, arguments)?].concat())
+                Type::Witness(name, [first, ids(arguments)?].concat())
             }
             Term::Part(witness, index) => {
-                return self.part(lookup(known, *witness)?, *index, depth + 1);
+                return self.part(at(*witness)?, *index, depth + 1);
             }
         };
         Ok(self.intern(ty))

@@ -108,7 +108,7 @@ pub fn module(folder: &Path, binding: &Binding, options: &NativeOptions) -> Resu
         .verify(package.folder(), &package.program, &package.interface)?;
     // A report does without them, and most crates have none.
     let has_lines = options.has_simd_report && folder.join(LINES).exists();
-    let lines = (options.has_debug || has_lines).then(|| Lines::read(folder));
+    let lines = (options.has_debug || has_lines).then(|| Lines::read(folder, &package.program));
     let lines = lines.transpose()?;
     let model_only = rattle_lower::library::config::model_only(package.folder())?;
     let request = Request {

@@ -379,7 +379,10 @@ fn what_is_not_there_is_refused() {
     ];
     let floats = world.commit("codecs", &files);
     let said = refused(&external("rbsp", CODECS, &floats));
-    assert!(said.contains("[external.base] has a `rev`"), "{said}");
+    assert!(
+        said.contains("snek.toml") && said.contains("invalid `rev`"),
+        "{said}"
+    );
 }
 
 #[test]

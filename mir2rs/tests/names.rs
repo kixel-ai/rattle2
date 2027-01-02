@@ -415,12 +415,12 @@ fn types_of_one_name_get_their_own() {
 fn names_that_types_cannot_get() {
     let (interface, mir) = twins();
     for (from, to, why) in [
+        ("TapOp", "NodeOp", "`[rs.types]` names two types `NodeOp`"),
         (
             "TapOp",
-            "NodeOp",
-            "which have one name in Rust. `[rs.types]`",
+            "TapReply",
+            "`[rs.types]` names two types `TapReply`",
         ),
-        ("TapOp", "TapReply", "which have one name in Rust"),
         // A borrow of the other is called so.
         (
             "TapOp",

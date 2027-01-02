@@ -75,7 +75,7 @@ impl Crates {
         names
     }
 
-    fn add_names(&self, table: &Table, ty: Ty, names: &mut Vec<String>) {
+    pub fn add_names(&self, table: &Table, ty: Ty, names: &mut Vec<String>) {
         if let Head::Named(id) = table.head_at(ty) {
             if let Some(item) = self.all().iter().filter_map(|it| it.own_by_id(id)).next() {
                 names.push(String::from(item.path().as_str()));
@@ -187,11 +187,21 @@ impl Checked {
     }
 
     /// The path of the function that drops the type, and then its fields.
-    pub fn drop_of(&self, ty: &Item) -> Option<(String, bool)> {
+    pub fn drop_of(&self, names: &Names, ty: &Item) -> Result<Option<(String, bool)>, String> {
         let drop = ItemId::root("core").child("ops").child("Drop");
-        let item = self.impl_of(ty, drop)?;
-        let ItemKind::Impl(it) = item.kind() else { return None };
-        Some((format!("{}::drop", item.path().as_str()), matches!(it.origin(), types::Origin::Derived)))
+        let Some(item) = self.impl_of(ty, drop) else {
+            return Ok(None)
+        };
+        let ItemKind::Impl(it) = item.kind() else {
+            return Ok(None)
+        };
+        let [method] = it.members() else {
+            return Err(format!("expected one destructor in {}", item.path().as_str()))
+        };
+        Ok(Some((
+            names.get(*method),
+            matches!(it.origin(), types::Origin::Derived),
+        )))
     }
 
     /// Whether the crate says itself what the type's values are, for any of its lifetimes. That can be an invariant.

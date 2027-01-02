@@ -15,7 +15,7 @@ Verified baseline on `main`:
 Implementation steps:
 
 1. **Port all `rattle-lower` passes (`rattle/rattle_lower`):**
-   - Port monomorphization (`mono`), witness/dispatch arm resolution, export/boundary surface classification (including any soundness fixes landed from [`/quest/m9/fix-rattle-lower-model-only-and-32bit-soundness.md`](/quest/m9/fix-rattle-lower-model-only-and-32bit-soundness.md)), 32-bit `needs_64bit` analysis, `stand-ins` / `model-only` guards, and source-line map lowering (`lines`).
+   - Port monomorphization (`mono`), witness/dispatch arm resolution, export/boundary surface classification (including the soundness fixes in [#923](https://github.com/kixel-ai/snek/pull/923)), 32-bit `needs_64bit` analysis, `stand-ins` / `model-only` guards, and source-line map lowering (`lines`).
    - Add `specs/Allows.antt` proving zero syscalls and zero panics across the pure lowering crate.
 2. **Differential verification & performance check (proven vs tested):**
    - **Proven (64-bit Rattle MIR):** `rattle/rattle_lower` proves panic-free, memory-safe, and syscall-free via `just mir --upload rattle_lower`.

@@ -43,8 +43,11 @@ pub fn before(text: &str, from: usize, to: usize, attributes: List<'_, Attribute
         let (_, len) = syntax::first_token(rest.as_bytes());
         let word = &rest[..len];
         at += len;
-        if word == "pub" && text[at..to].starts_with('(') {
-            at += group_len(&text[at..to]);
+        let after = text[at..to].trim_start();
+        if word == "pub" && after.starts_with('(') {
+            at = to - after.len() + group_len(after);
+        } else if word == "extern" && after.starts_with('"') {
+            at = to - after.len() + syntax::unit_len(after.as_bytes());
         } else if !MODIFIERS.contains(&word) {
             // It belongs to what comes before.
             lines.clear();

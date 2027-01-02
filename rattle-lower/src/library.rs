@@ -353,7 +353,7 @@ impl Library {
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
         let repository = config::root(&here)?.to_owned();
-        let model_only = config::model_only_in(config::root(&here)?)?;
+        let model_only = config::model_only_in(&repository)?;
         let mut library: Option<Library> = None;
         let mut configs = Vec::new();
         let mut crate_folders = BTreeMap::new();
@@ -558,7 +558,10 @@ fn modules(
                     }
                 }
                 None => {
-                    if let Some(other) = others.insert(path.clone(), at).filter(|it| *it != at) {
+                    if let Some(other) = others.insert(path.clone(), at) {
+                        if other == at {
+                            continue;
+                        }
                         let names = [other, at].map(|it| modules[it].name.as_str());
                         return Err(twice(&path, names));
                     }
@@ -676,17 +679,43 @@ pub mod config {
 
     /// The root of the repository that has this folder, which may be a proven crate's.
     pub fn root(here: &Path) -> Result<&Path> {
+        find_root(here)?.ok_or_else(|| {
+            format!(
+                "no folder above {} has a snek.toml with repository settings",
+                here.display()
+            )
+        })
+    }
+
+    /// An unnamed release may be a nested repository or a misplaced crate
+    /// setting. Refuse the latter before it can shadow any model-only entries.
+    fn find_root(here: &Path) -> Result<Option<&Path>> {
+        let mut release: Option<&Path> = None;
         for folder in here.ancestors() {
             let config = folder.join("snek.toml");
-            if config.exists()
-                && snek_manifest::repository(&read(&config)?)
+            if config
+                .try_exists()
+                .map_err(|error| format!("{}: {error}", config.display()))?
+                && let Some(table) = snek_manifest::repository(&read(&config)?)
                     .map_err(|error| format!("{}: {error}", config.display()))?
-                    .is_some()
             {
-                return Ok(folder);
+                if let Some(below) = release {
+                    return Err(format!(
+                        "{} has a [release], which only the repository's root {} may have",
+                        below.join("snek.toml").display(),
+                        config.display()
+                    ));
+                }
+                if table.repository.is_some() || table.release.is_none() {
+                    return Ok(Some(folder));
+                }
+                release = Some(folder);
+            }
+            if release.is_some() && folder.join(".git").exists() {
+                break;
             }
         }
-        Err("no folder above it has the snek.toml of a repository".into())
+        Ok(release)
     }
 
     /// The `[rs]` of the crate in this folder.
@@ -697,6 +726,10 @@ pub mod config {
     /// The same for bindings if `ffi`, where a facade's exports are those of its `[ffi]`, with its drivers.
     pub(super) fn read_for(folder: &Path, ffi: bool) -> Result<(Option<Config>, Option<Binding>)> {
         let manifest = parse_config(&folder.join("snek.toml"))?;
+        manifest.check_ffi()?;
+        if let Some(it) = &manifest.rs {
+            it.avx2.check(&it.avx2_roots)?;
+        }
         if ffi
             && let Some(facade) = manifest.ffi
             && !facade.exports.is_empty()
@@ -705,15 +738,11 @@ pub mod config {
             let exports = facade.exports;
             let config = Config {
                 exports,
-                ..Config::default()
+                ..manifest.rs.unwrap_or_default()
             };
             return Ok((Some(config), Some(Binding::from(&c))));
         }
-        let rs = manifest.rs;
-        if let Some(it) = &rs {
-            it.avx2.check(&it.avx2_roots)?;
-        }
-        Ok((rs, None))
+        Ok((manifest.rs, None))
     }
 
     /// What the bindings of the crate in this folder call the modules of others.
@@ -725,17 +754,8 @@ pub mod config {
     /// knows those of other repositories too, and keeps no MIR that reaches one.
     pub fn model_only(folder: &Path) -> Result<Vec<String>> {
         let here = std::path::absolute(folder).map_err(|error| error.to_string())?;
-        for root in here.ancestors() {
-            let config = root.join("snek.toml");
-            if !config.is_file() {
-                continue;
-            }
-            let own = snek_manifest::repository(&read(&config)?)
-                .map_err(|error| format!("{}: {error}", config.display()))?;
-            // A crate without any key looks like a root that says nothing.
-            if own.is_some_and(|it| it.repository.is_some() || it.release.is_some()) {
-                return model_only_in(root);
-            }
+        if let Some(root) = find_root(&here)? {
+            return model_only_in(root);
         }
         // Outside of a repository there is no other crate that could say so, and nothing that `snek` proved.
         Ok(Vec::new())
@@ -770,3 +790,6 @@ pub mod config {
         toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
     }
 }
+
+#[cfg(test)]
+mod test;

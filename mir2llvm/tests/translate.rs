@@ -539,7 +539,7 @@ fn an_opaque_type_is_only_an_address() {
         (
             "t::Object",
             "\"Object\" \"t::Object\"",
-            "t::Object in C: a struct needs `repr(C)`",
+            "only C knows what is in t::Object",
         ),
         (
             "t::Array",
@@ -1994,6 +1994,13 @@ fn a_binding_names_what_there_is() {
         ),
         (
             &|it| insert(&mut it.imports, "c_abi::nth", "nth"),
+            "c_abi::nth is both an import and an export",
+        ),
+        (
+            &|it| {
+                it.exports.remove("c_abi::nth");
+                insert(&mut it.imports, "c_abi::nth", "nth");
+            },
             "c_abi::nth isn't declared in an `unsafe extern \"Rattle\"`, so C's nth can't take its place",
         ),
         (

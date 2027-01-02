@@ -15,18 +15,14 @@ read -ra exports <<<"$3"
 read -ra shown <<<"$4"
 read -ra interpreted <<<"$5"
 calls=$6
-work=$(mktemp -d)
 cd /proofs
 # What it prints is in calls.txt too.
 if [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ]; then
 	"./$crate" >/dev/null
 fi
 
-./mirtext list "$crate.mir" >"$work/list.txt"
-# How safe Rust makes a type that has an invariant, and reads it.
-mapfile -t conversions < <(grep -E "^$crate::(.*::)?impl-(TryFrom|From)-.*::(try_)?from\$" "$work/list.txt" || true)
 others=()
 for library in "${libraries[@]}"; do others+=("${library##*/}" "/ours/$library/src/lib.rt" "${library##*/}.rti"); done
 ./mirtext package "$crate.mir" "$crate" "/ours/$folder/src/main.rt" "$crate.expansion" "$crate.rti" "${others[@]}" \
-	-- "${exports[@]}" "${conversions[@]}" "${shown[@]}" >&3
+	-- "${exports[@]}" "${shown[@]}" >&3
 for name in "${interpreted[@]}" ${calls:+"$calls"}; do ./mirtext slice "$crate.mir" "$name" "$crate.${name##*::}.slice"; done

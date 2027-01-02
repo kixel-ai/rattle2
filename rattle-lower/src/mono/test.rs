@@ -369,6 +369,11 @@ fn finalize_refuses_each_deferred_error() {
     let body =
         |text: &str, more: &str| format!("fn c::f() -> u32 {{ {text} return 0:u32 }} {more}");
     assert_eq!(finalized(&body("", "")), Ok(()));
+    assert_eq!(finalized(&body("block { exit 0 }", "")), Ok(()));
+    for invalid in ["exit 0", "block { exit 1 }", "block { loop { exit 2 } }"] {
+        let error = finalized(&body(invalid, "")).unwrap_err();
+        assert!(error.contains("outside"), "{invalid}: {error}");
+    }
     for (mir, why) in [
         (
             "fn c::g() -> u32 { return 0:u32 }".to_string(),
@@ -416,5 +421,60 @@ fn finalize_refuses_each_deferred_error() {
     ] {
         let error = finalized(&mir).expect_err(&mir);
         assert!(error.contains(why), "{mir}: {error}");
+    }
+}
+
+#[test]
+fn opaque_types_only_exist_behind_addresses() {
+    let binding = crate::binding::Binding {
+        opaque: ["c::Hidden".into()].into(),
+        ..Default::default()
+    };
+    for body in [
+        "let _0: t0",
+        "let _0: non_null with_storage _0: t0 {}",
+        "let _0: usize _0 = size_of t0",
+        "let _0: usize _0 = align_of t0",
+    ] {
+        let mir = format!(
+            "fn c::f() -> unit {{ term t0 = c::Hidden {body} return 0:unit }} type c::Hidden {{ variant(u32) }}"
+        );
+        let program = parse(&mir).unwrap();
+        let schema = ExportSchema::new(Vec::new(), Some(&binding), &[]);
+        let request = Request {
+            entries: &[("c::f".into(), vec![])],
+            ..Default::default()
+        };
+        let mut types = Types::new(&program);
+        let hidden = types.intern(Type::Named("c::Hidden".into(), vec![]));
+        for abi in rattle_ir::layout::Abi::ALL {
+            types.layout(hidden, abi).unwrap();
+        }
+        let error = lower(types, schema, &request).finalize().unwrap_err();
+        assert!(
+            error.contains("only C knows what is in c::Hidden"),
+            "{body}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_witness_can_supply_a_wide_number() {
+    use super::effects::EffectFlags;
+    for (number, expected) in [
+        (4294967295u64, EffectFlags::NONE),
+        (4294967296, EffectFlags::NEEDS_64BIT),
+    ] {
+        let mir = format!(
+            r#"fn c::f() -> usize {{
+            term t0 = const {number} term t1 = impl "c::one"<t0>
+            let _0: usize _0 = call c::read<t1>() return _0 }}
+            fn c::read<t0>() -> usize {{ let _0: usize _0 = read_constant t0.c::Has.0 return _0 }}
+            impl "c::one"<t0> {{ trait c::Has constant parameter t0 }}"#
+        );
+        lowered(&mir, Request::default(), |unit, id| {
+            let callee = direct(&calls(unit, id)[0]);
+            assert_eq!(unit.effects[callee], expected, "{number}");
+        });
     }
 }

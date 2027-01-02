@@ -557,3 +557,20 @@ fn joined(all: &[Type]) -> String {
     let all: Vec<String> = all.iter().map(|it| it.to_string()).collect();
     all.join(", ")
 }
+
+/// Prefix of a layout requirement that only applies when eight-byte scalars have four-byte alignment.
+pub const NARROW4: &str = "Narrow4: ";
+
+impl Interface {
+    /// A diagnostic for the first requirement this target violates. Unknown requirements
+    /// are conservatively treated as applying to every narrow target.
+    pub fn width_error(&self, abi: crate::layout::Abi) -> Option<&str> {
+        use crate::layout::Abi;
+        match abi {
+            Abi::Wide => None,
+            Abi::Narrow4 => self.needs_64bit.first(),
+            Abi::Narrow8 => self.needs_64bit.iter().find(|it| !it.starts_with(NARROW4)),
+        }
+        .map(String::as_str)
+    }
+}

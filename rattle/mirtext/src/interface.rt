@@ -97,7 +97,7 @@ pub fn read(
         reader.file(name, root, folder_of(root), true)?;
     }
     let mut roots = reader.roots;
-    let impls = conversions(&reader.crates, &mut roots)?;
+    let impls = conversions(&reader.crates, &reader.types, functions, &mut roots)?;
     roots.extend(functions.to_vec());
     let mut reached = Vec::new();
     let program = crate::print::package(units, hints, &roots, &reader.type_ids, &mut reader.wide, &mut reached)?;
@@ -135,11 +135,72 @@ fn folder_of(root: &str) -> &str {
 }
 
 /// How safe Rust makes a type with an invariant, and reads it. Rattle refuses clauses on their methods.
-fn conversions(crates: &Crates, roots: &mut Vec<String>) -> Result<String, String> {
+fn conversions(
+    crates: &Crates,
+    public: &[(String, String)],
+    functions: &[String],
+    roots: &mut Vec<String>,
+) -> Result<String, String> {
+    // A conversion can expose another type, whose fields and conversions in turn become public.
+    let mut wanted = Vec::new();
+    for path in functions {
+        for checked in crates.all() {
+            if let Some(item) = checked.find(path) {
+                for ty in Crates::signature_of(item) {
+                    crates.add_names(item.table(), ty, &mut wanted);
+                }
+            }
+        }
+    }
+    let impls = crates.own.impls_of(&[
+        id_of("core::convert::From"),
+        id_of("core::convert::fallible::TryFrom"),
+    ]);
+    let mut seen = Vec::new();
+    let mut selected = Vec::new();
+    while let Some(path) = wanted.pop() {
+        if seen.contains(&path) || !public.iter().any(|it| it.0 == path) {
+            continue;
+        }
+        for checked in crates.all() {
+            if let Some(item) = checked.find(&path)
+                && let types::ItemKind::Type(ty) = item.kind()
+            {
+                for variant in ty.variants() {
+                    for field in variant.fields() {
+                        crates.add_names(item.table(), field.ty(), &mut wanted);
+                    }
+                }
+            }
+        }
+        for (_, item, _, bound) in &impls {
+            if selected.contains(&item.id()) {
+                continue;
+            }
+            let mut names = Vec::new();
+            crates.add_names(item.table(), *bound, &mut names);
+            if names.contains(&path)
+                && names
+                    .iter()
+                    .all(|name| public.iter().any(|it| it.0 == *name))
+            {
+                selected.push(item.id());
+                wanted.extend(names);
+            }
+        }
+        seen.push(path);
+    }
     let mut texts = Vec::new();
-    for (module, item, it, bound) in crates.own.impls_of(&[id_of("core::convert::From"), id_of("core::convert::fallible::TryFrom")]) {
-        let Head::Bound { trait_id, .. } = item.table().head_at(bound) else { continue };
-        let [method] = it.members() else { return Err(format!("expected one conversion method in {}", item.path().as_str())) };
+    for (module, item, it, bound) in impls {
+        if !selected.contains(&item.id()) {
+            continue;
+        }
+        let Head::Bound { trait_id, .. } = item.table().head_at(bound) else {
+            continue
+        };
+        let [method] = it.members() else {
+            return Err(format!("expected one conversion method in {}", item.path().as_str()))
+        };
         let path = crates.names.get(*method);
         let table = item.table();
         let error = if trait_id == id_of("core::convert::fallible::TryFrom") {
@@ -403,8 +464,28 @@ impl Reader<'_> {
                         return Err(format!("no translation for the `#[path]` of {inner}"));
                     }
                     match items {
-                        Some(inside) => self.items(&inner, inside, &inner_folder, is_public, (text, start))?,
-                        None => self.file(&inner, &format!("{folder}/{name}.rt"), &inner_folder, is_public)?,
+                        Some(inside) => self.items(
+                            &inner,
+                            inside,
+                            &inner_folder,
+                            is_public,
+                            (text, start),
+                        )?,
+                        None => {
+                            let flat = format!("{inner_folder}.rt");
+                            let nested = format!("{inner_folder}/mod.rt");
+                            let path = if fs::metadata(&nested).is_ok() {
+                                if fs::metadata(&flat).is_ok() {
+                                    return Err(
+                                        format!("two files for {inner}: {flat} and {nested}"),
+                                    );
+                                }
+                                nested
+                            } else {
+                                flat
+                            };
+                            self.file(&inner, &path, &inner_folder, is_public)?;
+                        }
                     }
                 }
                 _ => {}
@@ -558,7 +639,13 @@ impl Reader<'_> {
                 is_non_exhaustive = true;
             }
             if matches!(attribute.name().as_str(), "derive" | "derive_where") {
-                derives.extend(expressions(attribute.arguments())?);
+                for path in expressions(attribute.arguments())? {
+                    let normalized = match path.trim_start_matches("::") {
+                        "core::marker::Copy" | "std::marker::Copy" => String::from("Copy"),
+                        _ => path,
+                    };
+                    derives.push(normalized);
+                }
             }
             if attribute.name().as_str() == "repr" {
                 let mut at = 0;
@@ -584,7 +671,7 @@ impl Reader<'_> {
                     implements.push(String::from(name));
                 }
             }
-            let (drop, derived) = match checked.drop_of(ty) {
+            let (drop, derived) = match checked.drop_of(&self.crates.names, ty)? {
                 Some((path, derived)) => (Some(path), derived),
                 None => (None, false),
             };
@@ -643,7 +730,7 @@ impl Reader<'_> {
                     };
                     let name = match name {
                         Some(name) => String::from(name.as_str()),
-                        None => format!("{index}"),
+                        None => format!("{}", members.order.len()),
                     };
                     let docs = docs::before(text, members.end, to, it.attributes())?;
                     members.end = docs::end(ty.span());

@@ -311,11 +311,26 @@ fn widths_are_recorded_before_they_are_folded() {
         "loudness::width: size_of::<fn()>",
         "loudness::width: t::BITS in a macro",
         "loudness::width: usize::BITS",
+        "loudness::width: usize::MAX",
+        "loudness::width: isize::MIN",
+        "loudness::width: isize::MAX",
+        "loudness::width: usize::from_le_bytes",
+        "loudness::width: isize::from_be_bytes",
+        "loudness::width: usize::from_ne_bytes",
+        "Narrow4: loudness::width: std::mem::align_of::<u64>",
+        "Narrow4: loudness::width::layouts: core::mem::align_of::<u64>",
+        "loudness::width::layouts: core::mem::size_of::<loudness::width::WordCount>",
+        "loudness::width::layouts: core::mem::size_of_val::<loudness::width::WordCount>",
+        "loudness::width::layouts: core::mem::align_of_val::<loudness::width::WordCount>",
         "loudness: isize::BITS",
     ];
     assert_eq!(recorded, BTreeSet::from(expected));
-    let narrow = Package::read(&package_of("slab")).expect("a package");
-    assert!(narrow.interface.needs_64bit.is_empty());
+    // A fixed-layout struct, a macro over fixed-width integers, and SIMD lanes.
+    for name in ["slab", "kuic_base", "wire_simd", "mir2rs_portability"] {
+        let narrow = Package::read(&package_of(name)).expect("a package");
+        let flags = narrow.interface.needs_64bit;
+        assert!(flags.is_empty(), "{name}: {flags:?}");
+    }
 }
 
 /// A type that may have a function pointer has only invariant lifetimes, and MIR has a private reference as the same address.
@@ -357,13 +372,34 @@ fn lifetimes_vary_only_as_the_logic_allows() {
 
 /// `main` doesn't reach this one.
 #[test]
-fn an_unreached_conversion_is_in_the_package() {
+fn only_conversions_of_exposed_types_are_in_the_package() {
     let own = Package::read(&package_of("loudness")).expect("a package");
     let [it] = &own.interface.impls[..] else {
         panic!("{:?}", own.interface.impls);
     };
     assert_eq!(it.module, "loudness::vary");
+    let word = &own.interface.types["loudness::width::WordCount"];
+    assert!(word.derives.iter().any(|it| it == "Copy"));
+    assert!(
+        !own.program
+            .functions
+            .keys()
+            .any(|path| path.starts_with("loudness::width::impl-") && path.ends_with("::from"))
+    );
     assert!(own.program.functions.contains_key(&it.method_path));
+}
+
+#[test]
+fn destructors_use_the_resolved_method_name() {
+    let own = Package::read(&package_of("loudness")).unwrap();
+    let names = ["left", "right"].map(|module| {
+        let shape = &own.interface.types[&format!("loudness::width::{module}::Token")];
+        let name = shape.drop.as_deref().unwrap();
+        assert!(!shape.is_derived_drop);
+        assert!(own.program.functions.contains_key(name), "{name}");
+        name
+    });
+    assert_ne!(names[0], names[1]);
 }
 
 #[test]

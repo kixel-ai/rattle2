@@ -10,7 +10,7 @@ pub struct Slice<'a> {
     rest: &'a [u8],
 }
 
-/// Nothing calls it, and the package has it all the same.
+/// The variance tests use this to construct a borrowed value.
 impl<'a> From<&'a [u8]> for Slice<'a> {
     fn from(rest: &'a [u8]) -> Slice<'a> {
         Slice { rest }
@@ -111,4 +111,10 @@ pub struct Hashed<'a> {
 pub struct Nested<'a> {
     rest: &'a [u8],
     more: Vec<Nested<'a>>,
+}
+
+/// Make the conversion of Slice part of the interface exercised by the variance tests.
+#[total]
+pub fn length(slice: &Slice<'_>) -> usize {
+    slice.rest.len()
 }

@@ -24,6 +24,7 @@
 mod decode;
 mod hosted;
 mod text;
+mod width;
 pub(crate) mod wire;
 
 use crate::interface::Interface;
@@ -109,7 +110,7 @@ impl Package {
     /// Reads what `mirtext package` wrote.
     pub fn read(json: &[u8]) -> Result<Package> {
         let whole: Whole = parse(json)?;
-        let interface = Interface {
+        let mut interface = Interface {
             targets: whole.targets,
             ..whole.interface
         };
@@ -122,10 +123,9 @@ impl Package {
                 ));
             }
         }
-        Ok(Package {
-            program: decode::program(&whole.program)?,
-            interface,
-        })
+        let program = decode::program(&whole.program)?;
+        width::record(&program, &mut interface.needs_64bit);
+        Ok(Package { program, interface })
     }
 }
 

@@ -1172,7 +1172,11 @@ impl Emitter<'_, '_> {
             .collect();
         crates.extend(self.modules.all.iter().map(|module| module.of.as_str()));
         let mut text = String::new();
-        if !self.interface.needs_64bit.is_empty() {
+        if self
+            .interface
+            .width_error(rattle_ir::layout::Abi::Narrow8)
+            .is_some()
+        {
             let message = format!(
                 "Rattle recorded 64-bit layout-sensitive code: {}",
                 self.interface.needs_64bit.join(", ")
@@ -1180,6 +1184,12 @@ impl Emitter<'_, '_> {
             let _ = writeln!(
                 text,
                 "#[cfg(target_pointer_width = \"32\")]\ncompile_error!({message:?});"
+            );
+        } else if let Some(flag) = self.interface.width_error(rattle_ir::layout::Abi::Narrow4) {
+            let message = format!("Rattle recorded layout-sensitive code: {flag}");
+            let _ = writeln!(
+                text,
+                "#[cfg(target_pointer_width = \"32\")]\nconst _: () = assert!(core::mem::align_of::<u64>() != 4, {message:?});"
             );
         }
         for name in crates {

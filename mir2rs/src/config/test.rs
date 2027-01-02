@@ -13,7 +13,7 @@ fn repository() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     let rs = "[rs]\nexports = []\n";
     for (path, text) in [
-        ("snek.toml", ""),
+        ("snek.toml", "crates = [\"rattle/*\"]\n"),
         ("rattle/plain/snek.toml", rs),
         ("rattle/outer/snek.toml", ""),
         (

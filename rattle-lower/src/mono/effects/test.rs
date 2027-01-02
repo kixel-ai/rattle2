@@ -343,7 +343,12 @@ fn what_needs_64_bits() {
 fn a_static_that_needs_64_bits() {
     let wide = EffectFlags::NEEDS_64BIT;
     let (least, most) = (1u64 << 63, (1u64 << 63) - 1);
-    for (word, own) in [(least, wide), (most, NONE)] {
+    for (word, own) in [
+        (least, wide),
+        (most, wide),
+        (2147483647, NONE),
+        (2147483648, wide),
+    ] {
         let statics = format!(
             r#"static c::LEAST: isize {{ initial {word}:isize }}
                static c::INNER: t0 {{ term t0 = c::Pair initial construct t0.0(1:u32, {word}:isize) }}
@@ -377,6 +382,14 @@ fn a_number_that_needs_64_bits() {
     let wide = EffectFlags::NEEDS_64BIT;
     for (body, own) in [
         ("term t0 = const 4294967295", NONE),
+        (
+            "let _1: usize switch _1 { 4294967295 => {} otherwise => {} }",
+            NONE,
+        ),
+        (
+            "let _1: usize switch _1 { 4294967296 => {} otherwise => {} }",
+            wide,
+        ),
         ("term t0 = const 4294967296", wide),
         (
             "let _1: isize switch _1 { 2147483647 => { } otherwise => { } }",
@@ -393,5 +406,85 @@ fn a_number_that_needs_64_bits() {
     ] {
         let f = format!("fn c::f(_0: u32) -> u32 {{ {body} return _0 }}");
         assert_eq!(effects_at("c::f", &f), own, "{body}");
+    }
+}
+
+#[test]
+fn static_words_and_terms_use_their_resolved_width() {
+    for (item, expected) in [
+        ("usize { initial 4294967295:usize }", NONE),
+        (
+            "usize { initial 4294967296:usize }",
+            EffectFlags::NEEDS_64BIT,
+        ),
+        (
+            "t0 { term t0 = usize initial 4294967296:t0 }",
+            EffectFlags::NEEDS_64BIT,
+        ),
+        (
+            "t0 { term t0 = isize initial 2147483648:t0 }",
+            EffectFlags::NEEDS_64BIT,
+        ),
+        ("u64 { initial 4294967296:u64 }", NONE),
+        (
+            "u32 { term t0 = const 4294967296 initial 0:u32 }",
+            EffectFlags::NEEDS_64BIT,
+        ),
+    ] {
+        let mir = format!(
+            "fn c::f() -> non_null {{ let _0: non_null _0 = static_pointer c::S return _0 }} static c::S: {item}"
+        );
+        assert_eq!(effects_at("c::f", &mir), expected, "{item}");
+        let program = parse::parse(&mir).unwrap();
+        assert_eq!(
+            super::Wide::new(&program).needs_64_bits(&program.functions["c::f"]),
+            expected != NONE,
+            "{item}"
+        );
+    }
+}
+
+#[test]
+fn witness_terms_and_locals_use_the_opened_environment() {
+    for (body, expected) in [
+        ("term t2 = const 4294967296", true),
+        (
+            "term t2 = usize let _2: t2 switch _2 { 4294967296 => {} otherwise => {} }",
+            true,
+        ),
+        (
+            "term t2 = usize let _2: t2 switch _2 { 4294967295 => {} otherwise => {} }",
+            false,
+        ),
+        ("term t2 = isize let _2: t2 _2 = 2147483648:t2", true),
+        (
+            "term t2 = u64 let _2: t2 _2 = intrinsic atomic_load.acquire_release<t2>(_1)",
+            true,
+        ),
+        (
+            "term t2 = u32 let _2: t2 _2 = intrinsic atomic_load.acquire_release<t2>(_1)",
+            false,
+        ),
+    ] {
+        let mir = format!(
+            r#"fn c::f(_0: raw_pointer, _1: non_null) -> u32 {{
+            term t0 = impl "c::one" _0 = table_pointer t0
+            with_witness _0: c::Has as t1 {{ {body} }} return 0:u32 }}
+            impl "c::one" {{ trait c::Has term t0 = usize part t0 }}"#
+        );
+        let program = parse::parse(&mir).unwrap();
+        assert_eq!(
+            super::Wide::new(&program).needs_64_bits(&program.functions["c::f"]),
+            expected,
+            "{body}"
+        );
+        let flag = if expected {
+            EffectFlags::NEEDS_64BIT
+        } else {
+            NONE
+        };
+        assert_eq!(effects_at("c::f", &mir), flag, "{body}");
+        let associated = mir.replace("term t2 = usize", "term t2 = part t1.0");
+        assert_eq!(effects_at("c::f", &associated), flag, "{body}");
     }
 }
